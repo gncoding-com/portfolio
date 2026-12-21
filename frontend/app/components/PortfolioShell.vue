@@ -102,10 +102,13 @@ async function transition(toDetail: boolean, slug: string) {
       const axis = matchMedia('(max-width: 767px)').matches ? 'scaleY' : 'scaleX'
       tl.fromTo(listBg.value, { [axis]: 0 }, { [axis]: 1, duration: 0.4, clearProps: 'transform' }, 0.1)
     }
-    const readme = shell.value!.querySelector('.pf-readme')
-    const viewport = shell.value!.querySelector('.pf-viewport')
-    if (readme && !readmeClosed.value) tl.fromTo(readme, { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.35, clearProps: 'opacity,transform' }, 0.33)
-    if (viewport) tl.fromTo(viewport, { opacity: 0 }, { opacity: 1, duration: 0.3, clearProps: 'opacity' }, readmeClosed.value ? 0.33 : 0.5)
+    // 메인 창은 위로 20px 올라오며, 작은 카드는 조금 뒤에 나타난다
+    const mainPane = shell.value!.querySelector('.pf-pane.is-main')
+    const pip = shell.value!.querySelector('.pf-pane.is-pip')
+    const badge = shell.value!.querySelector('.pf-stage__badge')
+    if (mainPane) tl.fromTo(mainPane, { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.35, clearProps: 'opacity,transform' }, 0.33)
+    if (pip) tl.fromTo(pip, { opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1, duration: 0.3, clearProps: 'opacity,transform' }, 0.5)
+    if (badge) tl.fromTo(badge, { opacity: 0 }, { opacity: 1, duration: 0.3, clearProps: 'opacity' }, 0.45)
     tl.fromTo('.pf-nav__all', { opacity: 0 }, { opacity: 1, duration: 0.3, clearProps: 'opacity' }, 0.3)
   } else {
     const toHeights = thumbs.map((t) => t.offsetHeight)
@@ -126,7 +129,8 @@ function onKey(e: KeyboardEvent) {
   if (e.key !== 'Escape' || view.value !== 'detail') return
   const t = e.target as HTMLElement | null
   if (t?.closest('input, textarea, select, [contenteditable]')) return
-  if (!readmeClosed.value) setReadme(true)
+  // README가 메인이면 사이트를 메인으로, 사이트가 메인이면(또는 사이트가 없으면) 갤러리로
+  if (!readmeClosed.value && current.value?.embed !== 'none') setReadme(true)
   else router.push('/')
 }
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -166,17 +170,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <main v-if="view === 'detail' && current" ref="detailEl" class="pf-detail">
       <Transition name="pf-xfade" mode="out-in">
         <div :key="current.slug" class="pf-detail__inner">
-          <ReadmePanel :project="current" :closed="readmeClosed" @toggle="setReadme(!readmeClosed)" />
-          <ProjectViewport :project="current" :readme-closed="readmeClosed" />
+          <DetailStage :project="current" :main="readmeClosed ? 'site' : 'readme'" @swap="setReadme(!readmeClosed)" />
         </div>
       </Transition>
-      <button
-        type="button" class="pf-fab" :class="{ 'is-shown': readmeClosed }" :tabindex="readmeClosed ? 0 : -1"
-        :aria-hidden="!readmeClosed" aria-label="README 펼치기" aria-controls="readme-panel" :aria-expanded="false"
-        @click="setReadme(false)"
-      >
-        <Icon name="doc" />
-      </button>
     </main>
   </div>
 </template>

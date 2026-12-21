@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { Project } from '~~/shared/types'
 
-const props = defineProps<{ project: Project; closed: boolean }>()
-defineEmits<{ toggle: [] }>()
+const props = defineProps<{ project: Project }>()
 
 const LINK_LABELS: Record<string, { label: string; icon: 'external' | 'github' | 'play' | 'doc' }> = {
   demo: { label: '사이트', icon: 'external' },
@@ -36,16 +35,7 @@ watch(() => props.project.slug, () => nextTick(drawMermaid))
 </script>
 
 <template>
-  <section id="readme-panel" class="pf-readme" :class="{ 'is-closed': closed }" aria-labelledby="readme-title" :inert="closed || undefined">
-    <div class="pf-readme__clip">
-      <div ref="body" class="pf-readme__body">
-        <button
-          type="button" class="pf-readme__toggle" aria-controls="readme-panel" :aria-expanded="!closed"
-          aria-label="README 접기" title="README 접기 (Esc)" @click="$emit('toggle')"
-        >
-          <Icon name="collapse" />
-        </button>
-
+  <div ref="body" class="pf-readme__body">
         <header class="pf-rd-head">
           <h1 id="readme-title" tabindex="-1">{{ project.title }}</h1>
           <p class="pf-rd-head__summary">{{ project.summary }}</p>
@@ -121,7 +111,5 @@ watch(() => props.project.slug, () => nextTick(drawMermaid))
             </li>
           </ul>
         </section>
-      </div>
-    </div>
-  </section>
+  </div>
 </template>

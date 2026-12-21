@@ -96,7 +96,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-listbg { position: fixed; inset: 0 auto 0 0; width: var(--list-w); background: var(--panel); border-right: 1px solid var(--line); transform-origin: left center; z-index: 0; }
 
 .pf--detail .pf-nav { position: relative; z-index: 1; overflow-y: auto; padding: 20px 12px 32px; overscroll-behavior: contain; }
-.pf.is-animating .pf-nav, .pf.is-animating .pf-detail { overflow: visible; }
+.pf.is-animating .pf-nav { overflow: visible; }
 .pf.is-animating .pf-card { z-index: 2; }
 .pf-nav__all { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin-bottom: 12px; border-radius: var(--r-md); color: var(--ink-2); font-weight: 600; font-size: 0.9375rem; text-decoration: none; }
 .pf-nav__all:hover { background: rgb(26 27 30 / 0.05); color: var(--ink); }
@@ -113,37 +113,54 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-xfade-enter-active, .pf-xfade-leave-active { transition: opacity 0.125s var(--quint); }
 .pf-xfade-enter-from, .pf-xfade-leave-to { opacity: 0; }
 
-/* README: grid-template-rows 0fr ↔ 1fr 로 높이 애니메이션 */
-.pf-readme { display: grid; grid-template-rows: 1fr; margin-bottom: 12px; transition: grid-template-rows 0.45s var(--quint), margin-bottom 0.45s var(--quint); }
-.pf-readme.is-closed { grid-template-rows: 0fr; margin-bottom: 0; transition-duration: 0.4s; }
-.pf-readme__clip { min-height: 0; overflow: hidden; }
-.pf-readme__body {
-  position: relative; max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain;
-  background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1);
-  padding: clamp(24px, 3vw, 40px) clamp(20px, 3.2vw, 48px) 40px;
-  transition: opacity 0.2s var(--quint) 0.45s;
+/* 상세 무대: 메인 창 하나 + 작은 카드 하나 + 고정 GitHub 배지 */
+.pf-stage { position: relative; height: 100%; }
+.pf-stage__badge { position: absolute; top: 12px; right: 12px; z-index: 10; }
+.pf-pane { display: flex; flex-direction: column; overflow: hidden; }
+.pf-pane.is-main { position: absolute; inset: 0; border-radius: var(--r-lg); }
+.pf-pane--readme.is-main { background: var(--surface); box-shadow: var(--shadow-1); }
+.pf-pane--site.is-main { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.pf-pane.is-pip {
+  position: absolute; z-index: 5; border-radius: 12px;
+  background: var(--surface); box-shadow: 0 0 0 1px rgb(26 27 30 / 0.06), var(--shadow-2);
+  visibility: hidden;
 }
-.pf-readme.is-closed .pf-readme__body { opacity: 0; transition: opacity 0.15s var(--quint); }
+.pf-stage.is-placed .pf-pane.is-pip { visibility: visible; }
+.pf-stage.is-dragging .pf-pane.is-pip { box-shadow: 0 0 0 1px rgb(26 27 30 / 0.08), 0 24px 48px -16px rgb(26 27 30 / 0.4); }
+.pf-pane__content { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.pf-readme__body { padding: clamp(24px, 3vw, 40px) clamp(20px, 3.2vw, 48px) 48px; }
+@media (min-width: 1024px) { .pf-rd-head { padding-right: 320px; } }
+@media (min-width: 768px) and (max-width: 1023px) { .pf-rd-head { padding-right: 260px; } }
 
-.pf-readme__toggle {
-  position: sticky; top: 0; float: right; margin: -8px -16px 0 16px;
-  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px;
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; z-index: 2;
-  transition: background-color 0.2s var(--quint), color 0.2s var(--quint), transform 0.16s var(--quint);
+.pf-pane__handle {
+  flex: none; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  font-size: 0.8125rem; font-weight: 600; color: var(--ink-2);
+  border-bottom: 1px solid var(--line); background: var(--surface);
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
 }
-.pf-readme__toggle:hover { color: var(--ink); background: #fff; }
-.pf-readme__toggle:active { transform: scale(0.94); }
+.pf-pane__handle:focus-visible { outline-offset: -2px; border-radius: 12px 12px 0 0; }
+.pf-stage.is-dragging .pf-pane__handle { cursor: grabbing; }
+.pf-grip { width: 10px; height: 14px; flex: none; background: radial-gradient(circle, currentColor 1.2px, transparent 1.4px) 0 0 / 5px 5px; opacity: 0.6; }
 
-.pf-fab {
-  position: fixed; top: 20px; right: 20px; z-index: 20;
-  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px;
-  border: 0; background: var(--ink); color: var(--surface); cursor: pointer; box-shadow: var(--shadow-2);
-  opacity: 0; transform: translateY(-6px) scale(0.92); pointer-events: none; visibility: hidden;
-  transition: opacity 0.3s var(--quint), transform 0.3s var(--quint), visibility 0s linear 0.3s;
+.pf-pane__mini {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px;
+  border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 0.2s var(--quint);
 }
-.pf-fab.is-shown { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition-delay: 0.15s, 0.15s, 0s; }
-.pf-fab:active { transform: scale(0.94); }
-.pf-fab .icon { width: 20px; height: 20px; }
+.pf-pane__mini:hover { background: var(--paper); }
+.pf-pane__mini strong { font-size: 1rem; font-weight: 680; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-pane__mini span { font-size: 0.8125rem; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pf-pane__mini small { margin-top: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; font-weight: 600; color: var(--accent-ink); }
+.pf-pane__mini small .icon { width: 15px; height: 15px; }
+@media (max-width: 767px) { .pf-pane__mini { padding: 8px 10px; } .pf-pane__mini span { display: none; } }
+
+.pf-pane__site { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.pf-pane__scaler { width: 100%; height: 100%; }
+.pf-pane__scaler .pf-viewport { height: 100%; min-height: 0; border-radius: 0; box-shadow: none; }
+.pf-pane.is-pip .pf-viewport__hint { display: none; }
+.pf-pane__cover { position: absolute; inset: 0; z-index: 4; border: 0; padding: 0; background: transparent; cursor: pointer; transition: background-color 0.2s var(--quint); }
+.pf-pane__cover:hover { background: rgb(26 27 30 / 0.06); }
+.pf-pane__open { position: absolute; left: 12px; bottom: 12px; z-index: 5; }
 
 /* README 내용 */
 .pf-rd-head h1 { font-size: clamp(1.75rem, 2.6vw, 2.25rem); font-weight: 720; letter-spacing: -0.03em; line-height: 1.15; outline: none; }
@@ -203,9 +220,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-roadmap li.is-done .icon { color: var(--accent); }
 
 /* 프로젝트 영역 */
-.pf-viewport { position: relative; flex: 1 1 auto; min-height: 240px; border-radius: var(--r-lg); overflow: hidden; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
-.pf-viewport__tools { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; gap: 8px; transition: right 0.4s var(--quint); }
-.pf-readme.is-closed + .pf-viewport .pf-viewport__tools { right: 72px; }
+.pf-viewport { position: relative; border-radius: var(--r-lg); overflow: hidden; background: var(--panel); }
 .pf-viewport__frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; opacity: 0; transition: opacity 0.3s var(--quint); z-index: 1; }
 .pf-viewport__frame.is-loaded { opacity: 1; }
 .pf-viewport__hint { position: absolute; inset: auto 24px 24px; margin: 0; max-width: 46ch; color: var(--ink-3); font-size: 0.875rem; z-index: 0; }
@@ -226,15 +241,12 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
   .pf--detail .pf-card__link { border-radius: var(--r-md); }
   .pf--detail .pf-card.is-current .pf-card__link { box-shadow: inset 0 -2px 0 var(--accent); }
   .pf-detail { height: 100%; min-height: 0; padding: 8px; }
-  .pf-readme__body { max-height: 60dvh; }
-  .pf-fab { top: auto; bottom: calc(20px + env(safe-area-inset-bottom)); }
-  .pf-readme.is-closed + .pf-viewport .pf-viewport__tools { right: 12px; }
   .pf-intro__links a { padding: 10px 0; }
 }
 
 /* ---------- 동작 줄이기 ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.15s !important; transition-delay: 0s !important; animation: none !important; }
-  .pf--gallery .pf-card__link:hover, .pf-fab { transform: none !important; }
+  .pf--gallery .pf-card__link:hover { transform: none !important; }
   .pf--gallery .pf-card__link:hover .pf-card__thumb img { transform: none; }
 }
