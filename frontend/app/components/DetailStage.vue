@@ -11,6 +11,7 @@ const emit = defineEmits<{ swap: [] }>()
 const hasSite = computed(() => props.project.embed !== 'none')
 // 사이트가 없으면 README만 메인으로 보여준다
 const mainPane = computed(() => (hasSite.value ? props.main : 'readme'))
+const siteLabel = computed(() => (props.project.embed === 'iframe' ? '사이트' : props.project.embed === 'video' ? '영상' : '화면'))
 const pipPane = computed(() => (!hasSite.value ? null : mainPane.value === 'readme' ? 'site' : 'readme'))
 
 const stage = ref<HTMLElement>()
@@ -19,12 +20,13 @@ const readmeEl = ref<HTMLElement>()
 const siteEl = ref<HTMLElement>()
 
 // ---------- 카드 크기와 위치 ----------
-const POS_KEY = 'pf:pip-pos'
+const POS_KEY = 'pf:pill-pos'
 const GAP = 12
 const stageSize = reactive({ w: 0, h: 0 })
-const pipW = computed(() => (stageSize.w < 640 ? 168 : stageSize.w < 1024 ? 236 : 288))
-const HANDLE_H = 32
-const pipH = computed(() => Math.round(pipW.value * 10 / 16) + HANDLE_H)
+// 작은 카드 = GitHub 배지와 같은 높이의 알약. 폭은 글자에 맞춰 잰다.
+const PIP_H = 36
+const pipW = ref(120)
+const pipH = computed(() => PIP_H)
 // 우측 상단 기준 거리. 창 크기가 바뀌어도 오른쪽에 붙어 있게 한다.
 const pos = reactive({ right: GAP, top: 0 })
 const placed = ref(false)
@@ -51,7 +53,13 @@ function constrain(right: number, top: number) {
   return { right: W - left - w, top }
 }
 
+function measurePill() {
+  const el = stage.value?.querySelector<HTMLElement>('.pf-pane.is-pip .pf-pill')
+  if (el) pipW.value = Math.ceil(el.getBoundingClientRect().width)
+}
+
 function measure() {
+  measurePill()
   if (!stage.value) return
   const r = stage.value.getBoundingClientRect()
   stageSize.w = r.width
@@ -65,7 +73,10 @@ onMounted(() => {
   let saved: { right: number; top: number } | null = null
   try { saved = JSON.parse(localStorage.getItem(POS_KEY) ?? 'null') } catch { /* 무시 */ }
   // 기본값: 데스크톱은 배지 바로 아래(constrain이 밀어냄), 모바일은 글을 가리지 않게 우측 하단
-  const start = saved ?? { right: GAP, top: stageSize.w < 640 ? stageSize.h : 0 }
+  measurePill()
+  // 기본값: GitHub 배지 바로 왼쪽
+  const bb = badgeBox()
+  const start = saved ?? { right: bb ? stageSize.w - bb.left : GAP, top: GAP }
   Object.assign(pos, constrain(start.right, start.top))
   placed.value = true
   ro = new ResizeObserver(measure)
@@ -73,14 +84,9 @@ onMounted(() => {
 })
 onBeforeUnmount(() => ro?.disconnect())
 
+// 알약 상태에서도 안의 내용은 메인 크기를 유지한다 (줄어드는 동안 글이 다시 줄바꿈되지 않게)
+const frozenStyle = computed(() => ({ width: `${stageSize.w}px`, height: `${stageSize.h}px` }))
 const pipStyle = computed(() => ({ width: `${pipW.value}px`, height: `${pipH.value}px`, right: `${pos.right}px`, top: `${pos.top}px` }))
-// 사이트 카드 안의 실제 화면은 메인 크기 그대로 두고 줄여서 보여준다 (iframe을 다시 불러오지 않게)
-const siteInnerStyle = computed(() => {
-  if (pipPane.value !== 'site') return {}
-  const s = pipW.value / Math.max(stageSize.w, 1)
-  // 카드 비율(16:10)에 맞춰 메인 폭 그대로의 화면 윗부분을 줄여 보여준다
-  return { width: `${stageSize.w}px`, height: `${Math.round(stageSize.w * 10 / 16)}px`, transform: `scale(${s})`, transformOrigin: '0 0' }
-})
 
 // ---------- 핸들로 옮기기 ----------
 let drag: { id: number; x: number; y: number; right: number; top: number } | null = null
@@ -120,10 +126,15 @@ watch(mainPane, async () => {
   busy = true
   const state = Flip.getState([readmeEl.value, siteEl.value])
   await nextTick()
-  const inner = [readmeEl.value.querySelector('.pf-pane__content'), readmeEl.value.querySelector('.pf-pane__mini')].filter(Boolean)
-  gsap.timeline({ onComplete: () => { busy = false } })
-    .add(Flip.from(state, { duration: 0.5, ease: 'quint', scale: true, absolute: true, zIndex: 6 }), 0)
-    .fromTo(inner, { opacity: 0 }, { opacity: 1, duration: 0.25, clearProps: 'opacity' }, 0.2)
+  measurePill()
+  Object.assign(pos, constrain(pos.right, pos.top))
+  await nextTick()
+  const pill = stage.value!.querySelector('.pf-pane.is-pip .pf-pill')
+  // 창 배경은 끊김 없이 크기만 바뀌고, 안의 내용만 짧게 겹쳐 바뀐다
+  gsap.timeline({ defaults: { ease: 'quint' }, onComplete: () => { busy = false } })
+    .add(Flip.from(state, { duration: 0.5, ease: 'quint', absolute: true, zIndex: 6, props: 'borderRadius,boxShadow' }), 0)
+    .fromTo(pill, { opacity: 0 }, { opacity: 1, duration: 0.2, clearProps: 'opacity' }, 0.25)
+
 }, { flush: 'pre' })
 
 function swap() {
@@ -139,51 +150,50 @@ defineExpose({ readmeEl, siteEl })
       <Icon name="github" />GitHub
     </a>
 
-    <!-- README 창 -->
+    <!-- README 창: 메인이거나, 배지 크기의 알약 -->
     <section
       ref="readmeEl" class="pf-pane pf-pane--readme" data-flip-id="readme"
       :class="mainPane === 'readme' ? 'is-main' : 'is-pip'" :style="mainPane === 'readme' ? undefined : pipStyle"
       aria-labelledby="readme-title"
     >
-      <template v-if="mainPane === 'readme'">
-        <div class="pf-pane__content pf-readme"><ReadmePanel :project="project" /></div>
-      </template>
-      <template v-else>
-        <div
-          class="pf-pane__handle" role="button" tabindex="0" aria-label="README 카드 옮기기 (방향키)"
+      <!-- README 내용도 알약이 되는 동안 사라지지 않고 흐려지도록 늘 DOM에 둔다 -->
+      <div class="pf-pane__content pf-readme" :style="mainPane === 'readme' ? undefined : frozenStyle" :inert="mainPane !== 'readme' || undefined">
+        <ReadmePanel :project="project" />
+      </div>
+      <div v-if="mainPane !== 'readme'" class="pf-pill">
+        <span
+          class="pf-pill__grip" role="button" tabindex="0" aria-label="README 버튼 옮기기 (방향키)" title="끌어서 옮기기"
           @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onHandleKey"
-        >
-          <span class="pf-grip" aria-hidden="true" />README
-        </div>
-        <button type="button" class="pf-pane__mini" :aria-label="`README 크게 보기: ${project.title}`" @click="swap">
-          <strong id="readme-title">{{ project.title }}</strong>
-          <span>{{ project.summary }}</span>
-          <small><Icon name="doc" />README 크게 보기</small>
+        ><span class="pf-grip" aria-hidden="true" /></span>
+        <button type="button" class="pf-pill__btn" @click="swap">
+          <Icon name="doc" />README
+          <span class="sr-only">{{ project.title }} 크게 보기</span>
         </button>
-      </template>
+      </div>
     </section>
 
-    <!-- 사이트 창 -->
+    <!-- 사이트 창: iframe은 한 번 불러온 뒤 알약이 되어도 DOM에 남겨 다시 불러오지 않는다 -->
     <section
       v-if="hasSite" ref="siteEl" class="pf-pane pf-pane--site" data-flip-id="site"
       :class="mainPane === 'site' ? 'is-main' : 'is-pip'" :style="mainPane === 'site' ? undefined : pipStyle"
     >
-      <div
-        v-if="mainPane !== 'site'" class="pf-pane__handle" role="button" tabindex="0" aria-label="사이트 카드 옮기기 (방향키)"
-        @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onHandleKey"
-      >
-        <span class="pf-grip" aria-hidden="true" />{{ project.embed === 'iframe' ? '사이트' : project.embed === 'video' ? '영상' : '화면' }}
+      <div class="pf-pane__site" :style="mainPane === 'site' ? undefined : frozenStyle" :aria-hidden="mainPane !== 'site'" :inert="mainPane !== 'site' || undefined">
+        <ProjectViewport :project="project" :active="mainPane === 'site'" />
+        <a
+          v-if="project.links.demo" :href="project.links.demo" target="_blank" rel="noopener noreferrer"
+          class="pf-btn pf-btn--float pf-pane__open"
+        ><Icon name="external" />새 탭에서 열기</a>
       </div>
-      <div class="pf-pane__site">
-        <div class="pf-pane__scaler" :style="siteInnerStyle">
-          <ProjectViewport :project="project" :active="mainPane === 'site'" />
-        </div>
-        <button v-if="mainPane !== 'site'" type="button" class="pf-pane__cover" :aria-label="`${project.title} 사이트 크게 보기`" @click="swap" />
+      <div v-if="mainPane !== 'site'" class="pf-pill">
+        <span
+          class="pf-pill__grip" role="button" tabindex="0" :aria-label="`${siteLabel} 버튼 옮기기 (방향키)`" title="끌어서 옮기기"
+          @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onHandleKey"
+        ><span class="pf-grip" aria-hidden="true" /></span>
+        <button type="button" class="pf-pill__btn" @click="swap">
+          <Icon :name="project.embed === 'video' ? 'play' : 'external'" />{{ siteLabel }}
+          <span class="sr-only">크게 보기</span>
+        </button>
       </div>
-      <a
-        v-if="mainPane === 'site' && project.links.demo" :href="project.links.demo" target="_blank" rel="noopener noreferrer"
-        class="pf-btn pf-btn--float pf-pane__open"
-      ><Icon name="external" />새 탭에서 열기</a>
     </section>
   </div>
 </template>

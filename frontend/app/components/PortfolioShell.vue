@@ -32,6 +32,7 @@ const linkTo = (slug: string) => {
 }
 
 function setReadme(closed: boolean) {
+  if (closed === readmeClosed.value) return
   localStorage.setItem(README_KEY, closed ? '1' : '0')
   rememberClosed.value = closed
   router.replace({ query: { ...route.query, readme: closed ? 'closed' : undefined } })
@@ -163,6 +164,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             </span>
             <span class="pf-card__title">{{ p.title }}</span>
           </NuxtLink>
+          <div v-if="view === 'detail' && p.slug === shownSlug && p.embed !== 'none'" class="pf-mode" role="group" :aria-label="`${p.title} 보기 전환`">
+            <button type="button" :aria-pressed="readmeClosed" @click="setReadme(true)">{{ p.embed === 'iframe' ? '사이트' : p.embed === 'video' ? '영상' : '화면' }}</button>
+            <button type="button" :aria-pressed="!readmeClosed" @click="setReadme(false)">README</button>
+          </div>
         </li>
       </ul>
     </nav>
