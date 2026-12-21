@@ -123,26 +123,28 @@ const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x)
 const smooth = (x: number) => x * x * (3 - 2 * x)
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 
+// 지니: 창의 왼쪽·오른쪽 옆선을 여러 점으로 나눠, 위쪽 점부터 차례로 배지 쪽으로 끌려가게 한다.
+// 점마다 출발이 조금씩 늦어서 옆선이 매끄러운 깔때기 곡선이 되고, 아래쪽이 마지막에 빨려 들어간다.
+const SAMPLES = 14
 function genie(pane: HTMLElement, inner: HTMLElement | null, t: number, T: Rect) {
   const W = stageSize.w, H = stageSize.h
-  const neck = smooth(clamp01(t / 0.55))
-  const body = smooth(clamp01((t - 0.28) / 0.72))
   const p = (x: number, y: number) => `${x.toFixed(1)}px ${y.toFixed(1)}px`
-  const TL = p(lerp(0, T.l, neck), lerp(0, T.t, neck))
-  const TR = p(lerp(W, T.r, neck), lerp(0, T.t, neck))
-  // 옆선의 가운데 점이 늦게 따라와 허리가 잘록한 곡선처럼 보이게 한다
-  const RM = p(lerp(W, T.r, Math.max(body, neck * 0.3)), lerp(H * 0.42, T.b, body))
-  const LM = p(lerp(0, T.l, Math.max(body, neck * 0.62)), lerp(H * 0.58, T.b, body))
-  const BR = p(lerp(W, T.r, body), lerp(H, T.b, body))
-  const BL = p(lerp(0, T.l, body), lerp(H, T.b, body))
-  pane.style.clipPath = `polygon(${TL}, ${TR}, ${RM}, ${BR}, ${BL}, ${LM})`
-  // 마지막에는 창 전체(배경 포함)가 배지 속으로 녹아들어 네모난 모서리가 남지 않게 한다
-  pane.style.opacity = String(1 - smooth(clamp01((t - 0.72) / 0.24)))
+  const prog = (s: number) => smooth(clamp01((t - s * 0.42) / 0.58)) // s=0 위쪽 먼저, s=1 아래쪽 나중
+  const right: string[] = [], left: string[] = []
+  for (let i = 0; i <= SAMPLES; i++) {
+    const s = i / SAMPLES, k = prog(s)
+    const y = lerp(s * H, T.t + s * T.h, k)
+    right.push(p(lerp(W, T.r, k), y))
+    left.unshift(p(lerp(0, T.l, k), y))
+  }
+  pane.style.clipPath = `polygon(${right.join(', ')}, ${left.join(', ')})`
+  // 마지막에는 창 전체가 배지 속으로 녹아들어 네모난 모서리가 남지 않게 한다
+  pane.style.opacity = String(1 - smooth(clamp01((t - 0.78) / 0.22)))
   if (inner) {
-    const sx = lerp(1, T.w / W, body), sy = lerp(1, T.h / H, body)
+    // 내용은 창 가운데 높이의 진행도를 따라 한 덩어리로 줄어든다 (흐림 필터는 버벅임 때문에 쓰지 않는다)
+    const k = prog(0.5)
     inner.style.transformOrigin = '0 0'
-    inner.style.transform = `translate(${lerp(0, T.l, body)}px, ${lerp(0, T.t, body)}px) scale(${sx}, ${sy})`
-    inner.style.filter = body > 0.02 ? `blur(${(body * 3).toFixed(2)}px)` : ''
+    inner.style.transform = `translate(${lerp(0, T.l, k)}px, ${lerp(0, T.t, k)}px) scale(${lerp(1, T.w / W, k)}, ${lerp(1, T.h / H, k)})`
   }
 }
 function clearGenie(pane?: HTMLElement | null) {
@@ -170,11 +172,14 @@ function runSwap(out: Pane, inn: Pane) {
   const T = slotRect()
   const outInner = outEl.querySelector<HTMLElement>('.pf-pane__body')
   const inInner = inEl.querySelector<HTMLElement>('.pf-pane__body')
-  const a = { t: 0 }, b = { t: 1 }
-  genie(inEl, inInner, 1, T)
+  const a = { t: 0 }
+  if (inInner) inInner.style.willChange = 'transform'
+  if (outInner) outInner.style.willChange = 'transform'
   tl = gsap.timeline({
     onComplete: () => {
       clearGenie(outEl); clearGenie(inEl)
+      if (inInner) inInner.style.willChange = ''
+      if (outInner) outInner.style.willChange = ''
       leaving.value = null
       tl = null
     },
@@ -183,10 +188,10 @@ function runSwap(out: Pane, inn: Pane) {
   const pill = stage.value?.querySelector('.pf-pill')
   if (pill) {
     gsap.set(pill, { opacity: 0, scale: 0.9 })
-    tl.to(pill, { opacity: 1, scale: 1, duration: 0.24, ease: 'out', clearProps: 'transform,opacity' }, 0.46)
+    tl.to(pill, { opacity: 1, scale: 1, duration: 0.3, ease: 'out', clearProps: 'transform,opacity' }, 0.5)
   }
-  tl.to(a, { t: 1, duration: 0.6, ease: 'inout', onUpdate: () => genie(outEl, outInner, a.t, T) }, 0)
-  tl.to(b, { t: 0, duration: 0.6, ease: 'out', onUpdate: () => genie(inEl, inInner, b.t, T) }, 0.12)
+  tl.to(a, { t: 1, duration: 0.72, ease: 'genie', onUpdate: () => genie(outEl, outInner, a.t, T) }, 0)
+  tl.fromTo(inEl, { opacity: 0, scale: 0.985 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'out', clearProps: 'opacity,transform' }, 0.16)
 }
 
 function swap() {

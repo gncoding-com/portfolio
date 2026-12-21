@@ -42,7 +42,6 @@ const detailEl = ref<HTMLElement>()
 let active: gsap.core.Timeline | null = null
 const animating = ref(false)
 const reduced = prefersReducedMotion
-const NEON_COLORS = NEON
 
 function focusAfter(toDetail: boolean, prevSlug: string) {
   nextTick(() => {
@@ -96,7 +95,7 @@ async function transition(toDetail: boolean, slug: string) {
     gsap.set(items, { opacity: 0 })
     const { last } = addFlights(tl, items.map((item, i) => ({
       from: from[i]!, to: item.getBoundingClientRect(), item,
-      color: NEON[i % NEON.length]!, thumb: projects.value[i]?.thumbnail ?? '', delay: delayOf(i, 0.06),
+      color: randomNeon(), thumb: projects.value[i]?.thumbnail ?? '', delay: delayOf(i, 0.06), extra: randomExtra(),
     })))
     if (listBg.value) {
       // 데스크톱은 좌측 패널이 옆으로, 모바일은 상단 탭 바가 아래로 펼쳐진다
@@ -104,12 +103,11 @@ async function transition(toDetail: boolean, slug: string) {
       tl.fromTo(listBg.value, { [axis]: 0 }, { [axis]: 1, duration: 0.4, clearProps: 'transform' }, 0.05)
     }
     tl.fromTo('.pf-nav__all', { opacity: 0 }, { opacity: 1, duration: 0.3, clearProps: 'opacity' }, 0.2)
-    // 첫 비행기가 날아가는 동안 메인 창이 위로 20px 올라오며 나타나고, 배지는 그 뒤에 자리 잡는다
+    // 마지막 비행기가 꽂힌 뒤에 메인 창이 위로 20px 올라오며 나타나고, 배지가 이어서 자리 잡는다
     const mainPane = shell.value!.querySelector('.pf-pane.is-main')
     const badges = shell.value!.querySelectorAll('.pf-stage__badge, .pf-pill')
-    if (mainPane) tl.fromTo(mainPane, { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.45, clearProps: 'opacity,transform' }, 0.45)
-    if (badges.length) tl.fromTo(badges, { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.25, stagger: 0.05, ease: 'out', clearProps: 'opacity,transform' }, 0.75)
-    tl.to({}, { duration: 0 }, last)
+    if (mainPane) { gsap.set(mainPane, { opacity: 0 }); tl.fromTo(mainPane, { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.45, clearProps: 'opacity,transform' }, last) }
+    if (badges.length) { gsap.set(badges, { opacity: 0 }); tl.fromTo(badges, { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.25, stagger: 0.05, ease: 'out', clearProps: 'opacity,transform' }, last + 0.25) }
     return
   }
 
@@ -126,10 +124,99 @@ async function transition(toDetail: boolean, slug: string) {
   tl.fromTo('.pf-intro', { opacity: 0, y: -12 }, { opacity: 1, y: 0, duration: 0.4, clearProps: 'opacity,transform' }, 0.2)
 }
 
+// 사이드바에서 다른 프로젝트를 고르면, 사이에 있는 프로젝트들을 필름 넘기듯 위아래로 스쳐 지나간다.
+// 지금 화면과 새 화면은 실제 DOM을 복제해 띠에 붙이고, 사이 프로젝트는 썸네일과 제목으로 그린다.
+let film: gsap.core.Timeline | null = null
+function cloneFrame(src: HTMLElement) {
+  const c = src.cloneNode(true) as HTMLElement
+  c.querySelectorAll('iframe').forEach((f) => { const d = document.createElement('div'); d.className = 'pf-film__iframe'; f.replaceWith(d) })
+  c.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'))
+  // 스크롤 위치를 그대로 옮긴다
+  const a = src.querySelectorAll<HTMLElement>('*'), b = c.querySelectorAll<HTMLElement>('*')
+  const scrolls: [HTMLElement, number][] = []
+  a.forEach((el, i) => { if (el.scrollTop > 0 && b[i]) scrolls.push([b[i]!, el.scrollTop]) })
+  return { el: c, restore: () => scrolls.forEach(([el, y]) => { el.scrollTop = y }) }
+}
+function midFrame(p: Project) {
+  const d = document.createElement('div')
+  d.className = 'pf-film__card'
+  const head = document.createElement('div')
+  const h = document.createElement('h2'); h.textContent = p.title
+  const sum = document.createElement('p'); sum.textContent = p.summary ?? ''
+  head.append(h, sum)
+  const img = document.createElement('img'); img.src = p.thumbnail; img.alt = ''
+  d.append(head, img)
+  return d
+}
+async function filmTo(slug: string) {
+  const i0 = projects.value.findIndex((p) => p.slug === shownSlug.value)
+  const i1 = projects.value.findIndex((p) => p.slug === slug)
+  const host = detailEl.value
+  const srcA = host?.querySelector<HTMLElement>('.pf-detail__inner')
+  if (film) { film.progress(1); film = null }
+  if (!host || !srcA || i0 < 0 || i1 < 0 || i0 === i1 || reduced()) { shownSlug.value = slug; return }
+
+  const r = srcA.getBoundingClientRect()
+  const A = cloneFrame(srcA)
+  const GAP = 28
+  const box = document.createElement('div')
+  box.className = 'pf-film'
+  box.setAttribute('aria-hidden', 'true')
+  Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` })
+  box.style.setProperty('--film-gap', `${GAP}px`)
+  const strip = document.createElement('div')
+  strip.className = 'pf-film__strip'
+  box.appendChild(strip)
+  const frameOf = (el: HTMLElement) => {
+    const fr = document.createElement('div')
+    fr.className = 'pf-film__frame'
+    fr.style.height = `${r.height}px`
+    fr.appendChild(el)
+    return fr
+  }
+  // 새 화면이 준비되는 동안 지금 화면의 복제본을 먼저 띄워 빈 화면이 보이지 않게 한다
+  const frA = frameOf(A.el)
+  strip.appendChild(frA)
+  document.body.appendChild(box)
+  A.restore()
+
+  shownSlug.value = slug
+  await nextTick()
+  const srcB = host.querySelector<HTMLElement>('.pf-detail__inner')
+  if (!srcB) { box.remove(); return }
+  srcB.style.visibility = 'hidden'
+  // 구성도(mermaid)가 그려진 뒤에 복제해야 띠에서 빈칸으로 보이지 않는다 (최대 300ms 기다림)
+  for (let w = 0; w < 300 && srcB.querySelector('.mermaid:not([data-processed])'); w += 30) await new Promise((r) => setTimeout(r, 30))
+  const B = cloneFrame(srcB)
+  B.el.style.visibility = ''
+
+  const dir = i1 > i0 ? 1 : -1
+  const mids: Project[] = []
+  for (let i = i0 + dir; i !== i1; i += dir) mids.push(projects.value[i]!)
+  // 띠는 위에서 아래 순서: 내려가면 [지금, 사이..., 새], 올라가면 [새, 사이(가까운 순)..., 지금]
+  const midFrames = mids.map((p) => frameOf(midFrame(p)))
+  const frB = frameOf(B.el)
+  if (dir > 0) strip.append(...midFrames, frB)
+  else strip.prepend(frB, ...midFrames.reverse())
+  B.restore()
+  const frames = [frA, ...midFrames, frB]
+
+  const step = r.height + GAP
+  const span = (frames.length - 1) * step
+  const fromY = dir > 0 ? 0 : -span, toY = dir > 0 ? -span : 0
+  gsap.set(strip, { y: fromY })
+  const done = () => { srcB.style.visibility = ''; box.remove(); film = null }
+  film = gsap.timeline({ onComplete: done, onInterrupt: done })
+  // 살짝 물러났다가(필름이 보이게), 사이 프로젝트 수만큼 길게 넘기고, 다시 제자리로
+  film.to(box, { scale: 0.94, duration: 0.2, ease: 'out' }, 0)
+  film.fromTo(strip, { y: fromY }, { y: toY, duration: 0.45 + 0.14 * mids.length, ease: 'inout' }, 0.08)
+  film.to(box, { scale: 1, duration: 0.24, ease: 'out' }, '>-0.12')
+}
+
 watch(routeSlug, (slug) => {
   if (!import.meta.client) return
   const toDetail = !!slug && projects.value.some((p) => p.slug === slug)
-  if (toDetail && view.value === 'detail') { shownSlug.value = slug; return } // 레이아웃 그대로, 내용만 크로스페이드
+  if (toDetail && view.value === 'detail') { filmTo(slug); return } // 레이아웃 그대로, 필름 넘기듯 이동
   if (!toDetail && view.value === 'gallery') return
   transition(toDetail, slug)
 })
@@ -170,7 +257,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <span class="pf-card__thumb">
               <img :src="p.thumbnail" :alt="`${p.title} 화면`" loading="lazy" decoding="async" width="1600" height="1000">
             </span>
-            <span class="pf-card__dot" aria-hidden="true" :style="{ '--neon': NEON_COLORS[i % NEON_COLORS.length] }" />
             <span class="pf-card__title">{{ p.title }}</span>
           </NuxtLink>
           <div v-if="view === 'detail' && p.slug === shownSlug && p.embed !== 'none'" class="pf-mode" :class="{ 'is-site': readmeClosed }" role="group" :aria-label="`${p.title} 보기 전환`">
@@ -183,11 +269,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </nav>
 
     <main v-if="view === 'detail' && current" ref="detailEl" class="pf-detail">
-      <Transition name="pf-xfade" mode="out-in">
-        <div :key="current.slug" class="pf-detail__inner">
-          <DetailStage :project="current" :main="readmeClosed ? 'site' : 'readme'" @swap="setReadme(!readmeClosed)" />
-        </div>
-      </Transition>
+      <div :key="current.slug" class="pf-detail__inner">
+        <DetailStage :project="current" :main="readmeClosed ? 'site' : 'readme'" @swap="setReadme(!readmeClosed)" />
+      </div>
     </main>
   </div>
 </template>
