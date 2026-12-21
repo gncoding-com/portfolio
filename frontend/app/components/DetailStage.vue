@@ -1,34 +1,36 @@
 <script setup lang="ts">
-// 상세 화면 무대: README와 사이트 중 하나가 메인, 다른 하나는 작은 카드(우측 상단)로 뜬다.
-// 카드를 누르면 둘이 자리를 바꾸고, 카드는 핸들로 옮길 수 있다. GitHub 배지는 우측 상단 고정이고 카드가 침범할 수 없다.
+// 상세 화면 무대: README와 화면 중 하나가 메인 창, 다른 하나는 GitHub 배지와 같은 모양의 배지가 된다.
+// 배지(또는 왼쪽 목록의 토글)를 누르면 메인 창이 지니처럼 배지 자리로 빨려 들어가고, 배지였던 쪽이 거꾸로 흘러나와 메인이 된다.
+// 배지는 왼쪽 점 핸들로 옮길 수 있고, GitHub 배지 자리는 침범할 수 없다.
 import { gsap } from 'gsap'
-import { Flip } from 'gsap/Flip'
 import type { Project } from '~~/shared/types'
 
-const props = defineProps<{ project: Project; main: 'readme' | 'site' }>()
+type Pane = 'readme' | 'site'
+const props = defineProps<{ project: Project; main: Pane }>()
 const emit = defineEmits<{ swap: [] }>()
 
 const hasSite = computed(() => props.project.embed !== 'none')
-// 사이트가 없으면 README만 메인으로 보여준다
-const mainPane = computed(() => (hasSite.value ? props.main : 'readme'))
-const siteLabel = computed(() => (props.project.embed === 'iframe' ? '사이트' : props.project.embed === 'video' ? '영상' : '화면'))
-const pipPane = computed(() => (!hasSite.value ? null : mainPane.value === 'readme' ? 'site' : 'readme'))
+const mainPane = computed<Pane>(() => (hasSite.value ? props.main : 'readme'))
+
+// 화면에 그리는 상태. 전환 중에는 빨려 들어가는 창(leaving)도 메인 크기로 남아 있다.
+const shownMain = ref<Pane>(mainPane.value)
+const leaving = ref<Pane | null>(null)
+const isMainLike = (p: Pane) => shownMain.value === p || leaving.value === p
+const pillOf = computed<Pane | null>(() => (!hasSite.value ? null : shownMain.value === 'readme' ? 'site' : 'readme'))
 
 const stage = ref<HTMLElement>()
 const badge = ref<HTMLElement>()
 const readmeEl = ref<HTMLElement>()
 const siteEl = ref<HTMLElement>()
+const paneEl = (p: Pane) => (p === 'readme' ? readmeEl.value : siteEl.value)
 
-// ---------- 카드 크기와 위치 ----------
+// ---------- 배지 자리 ----------
 const POS_KEY = 'pf:pill-pos'
 const GAP = 12
+const PILL_W = 116 // GitHub 배지와 같은 폭
+const PILL_H = 36
 const stageSize = reactive({ w: 0, h: 0 })
-// 작은 카드 = GitHub 배지와 같은 높이의 알약. 폭은 글자에 맞춰 잰다.
-const PIP_H = 36
-const pipW = ref(120)
-const pipH = computed(() => PIP_H)
-// 우측 상단 기준 거리. 창 크기가 바뀌어도 오른쪽에 붙어 있게 한다.
-const pos = reactive({ right: GAP, top: 0 })
+const pos = reactive({ right: GAP, top: GAP }) // 우측 상단 기준
 const placed = ref(false)
 
 function badgeBox() {
@@ -38,28 +40,26 @@ function badgeBox() {
   return { left: b.left - s.left - GAP, top: b.top - s.top - GAP, right: b.right - s.left + GAP, bottom: b.bottom - s.top + GAP }
 }
 
-/** 무대 안에 두고, GitHub 배지와 겹치면 가장 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
+/** 무대 안에 두고, GitHub 배지와 겹치면 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
 function constrain(right: number, top: number) {
-  const W = stageSize.w, H = stageSize.h, w = pipW.value, h = pipH.value
-  let left = Math.min(Math.max(W - right - w, GAP), Math.max(GAP, W - w - GAP))
-  top = Math.min(Math.max(top, GAP), Math.max(GAP, H - h - GAP))
+  const W = stageSize.w, H = stageSize.h
+  let left = Math.min(Math.max(W - right - PILL_W, GAP), Math.max(GAP, W - PILL_W - GAP))
+  top = Math.min(Math.max(top, GAP), Math.max(GAP, H - PILL_H - GAP))
   const bb = badgeBox()
-  if (bb && left < bb.right && left + w > bb.left && top < bb.bottom && top + h > bb.top) {
+  if (bb && left < bb.right && left + PILL_W > bb.left && top < bb.bottom && top + PILL_H > bb.top) {
     const down = bb.bottom - top
-    const leftShift = left + w - bb.left
-    if (down <= leftShift || bb.left - w < GAP) top = bb.bottom
-    else left = bb.left - w
+    const leftShift = left + PILL_W - bb.left
+    if (down <= leftShift || bb.left - PILL_W < GAP) top = bb.bottom
+    else left = bb.left - PILL_W
   }
-  return { right: W - left - w, top }
+  return { right: W - left - PILL_W, top }
 }
-
-function measurePill() {
-  const el = stage.value?.querySelector<HTMLElement>('.pf-pane.is-pip .pf-pill')
-  if (el) pipW.value = Math.ceil(el.getBoundingClientRect().width)
+const slotRect = () => {
+  const l = stageSize.w - pos.right - PILL_W
+  return { l, t: pos.top, r: l + PILL_W, b: pos.top + PILL_H, w: PILL_W, h: PILL_H }
 }
 
 function measure() {
-  measurePill()
   if (!stage.value) return
   const r = stage.value.getBoundingClientRect()
   stageSize.w = r.width
@@ -69,24 +69,22 @@ function measure() {
 
 let ro: ResizeObserver | null = null
 onMounted(() => {
+  setupMotion()
   measure()
   let saved: { right: number; top: number } | null = null
   try { saved = JSON.parse(localStorage.getItem(POS_KEY) ?? 'null') } catch { /* 무시 */ }
-  // 기본값: 데스크톱은 배지 바로 아래(constrain이 밀어냄), 모바일은 글을 가리지 않게 우측 하단
-  measurePill()
-  // 기본값: GitHub 배지 바로 왼쪽
   const bb = badgeBox()
-  const start = saved ?? { right: bb ? stageSize.w - bb.left : GAP, top: GAP }
-  Object.assign(pos, constrain(start.right, start.top))
+  // 기본값: GitHub 배지 바로 왼쪽
+  Object.assign(pos, constrain(saved?.right ?? (bb ? stageSize.w - bb.left : GAP), saved?.top ?? GAP))
   placed.value = true
   ro = new ResizeObserver(measure)
   if (stage.value) ro.observe(stage.value)
 })
-onBeforeUnmount(() => ro?.disconnect())
+onBeforeUnmount(() => { ro?.disconnect(); tl?.kill() })
 
-// 알약 상태에서도 안의 내용은 메인 크기를 유지한다 (줄어드는 동안 글이 다시 줄바꿈되지 않게)
+const pillStyle = computed(() => ({ right: `${pos.right}px`, top: `${pos.top}px` }))
+// 배지 상태에서도 안의 내용은 메인 크기로 둔다 (iframe을 다시 불러오지 않고, 다시 펼칠 때 줄바꿈이 튀지 않게)
 const frozenStyle = computed(() => ({ width: `${stageSize.w}px`, height: `${stageSize.h}px` }))
-const pipStyle = computed(() => ({ width: `${pipW.value}px`, height: `${pipH.value}px`, right: `${pos.right}px`, top: `${pos.top}px` }))
 
 // ---------- 핸들로 옮기기 ----------
 let drag: { id: number; x: number; y: number; right: number; top: number } | null = null
@@ -117,83 +115,127 @@ function onHandleKey(e: KeyboardEvent) {
   localStorage.setItem(POS_KEY, JSON.stringify({ right: pos.right, top: pos.top }))
 }
 
-// ---------- 자리 바꾸기 (FLIP) ----------
-let busy = false
-watch(mainPane, async () => {
-  if (!import.meta.client || !readmeEl.value || !siteEl.value) return
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  // 바뀌기 전 상태는 watch 시점의 DOM이다
-  busy = true
-  const state = Flip.getState([readmeEl.value, siteEl.value])
-  await nextTick()
-  measurePill()
-  Object.assign(pos, constrain(pos.right, pos.top))
-  await nextTick()
-  const pill = stage.value!.querySelector('.pf-pane.is-pip .pf-pill')
-  // 창 배경은 끊김 없이 크기만 바뀌고, 안의 내용만 짧게 겹쳐 바뀐다
-  gsap.timeline({ defaults: { ease: 'quint' }, onComplete: () => { busy = false } })
-    .add(Flip.from(state, { duration: 0.5, ease: 'quint', absolute: true, zIndex: 6, props: 'borderRadius,boxShadow' }), 0)
-    .fromTo(pill, { opacity: 0 }, { opacity: 1, duration: 0.2, clearProps: 'opacity' }, 0.25)
+// ---------- 지니 전환 ----------
+// t=0 이면 메인 창 그대로, t=1 이면 배지 자리(T)에 완전히 들어간 상태.
+// 위 모서리가 먼저 배지 쪽으로 모여 깔때기가 되고(목), 몸통이 뒤따라 빨려 들어간다.
+type Rect = ReturnType<typeof slotRect>
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x)
+const smooth = (x: number) => x * x * (3 - 2 * x)
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 
-}, { flush: 'pre' })
+function genie(pane: HTMLElement, inner: HTMLElement | null, t: number, T: Rect) {
+  const W = stageSize.w, H = stageSize.h
+  const neck = smooth(clamp01(t / 0.55))
+  const body = smooth(clamp01((t - 0.28) / 0.72))
+  const p = (x: number, y: number) => `${x.toFixed(1)}px ${y.toFixed(1)}px`
+  const TL = p(lerp(0, T.l, neck), lerp(0, T.t, neck))
+  const TR = p(lerp(W, T.r, neck), lerp(0, T.t, neck))
+  // 옆선의 가운데 점이 늦게 따라와 허리가 잘록한 곡선처럼 보이게 한다
+  const RM = p(lerp(W, T.r, Math.max(body, neck * 0.3)), lerp(H * 0.42, T.b, body))
+  const LM = p(lerp(0, T.l, Math.max(body, neck * 0.62)), lerp(H * 0.58, T.b, body))
+  const BR = p(lerp(W, T.r, body), lerp(H, T.b, body))
+  const BL = p(lerp(0, T.l, body), lerp(H, T.b, body))
+  pane.style.clipPath = `polygon(${TL}, ${TR}, ${RM}, ${BR}, ${BL}, ${LM})`
+  // 마지막에는 창 전체(배경 포함)가 배지 속으로 녹아들어 네모난 모서리가 남지 않게 한다
+  pane.style.opacity = String(1 - smooth(clamp01((t - 0.72) / 0.24)))
+  if (inner) {
+    const sx = lerp(1, T.w / W, body), sy = lerp(1, T.h / H, body)
+    inner.style.transformOrigin = '0 0'
+    inner.style.transform = `translate(${lerp(0, T.l, body)}px, ${lerp(0, T.t, body)}px) scale(${sx}, ${sy})`
+    inner.style.filter = body > 0.02 ? `blur(${(body * 3).toFixed(2)}px)` : ''
+  }
+}
+function clearGenie(pane?: HTMLElement | null) {
+  if (!pane) return
+  pane.style.clipPath = ''
+  pane.style.opacity = ''
+  const inner = pane.querySelector<HTMLElement>('.pf-pane__body')
+  if (inner) Object.assign(inner.style, { transform: '', transformOrigin: '', filter: '' })
+}
+
+let tl: gsap.core.Timeline | null = null
+watch(mainPane, (next, prev) => {
+  if (!import.meta.client) { shownMain.value = next; return }
+  tl?.progress(1)
+  const instant = !placed.value || prefersReducedMotion() || consumeInstant()
+  if (instant || next === prev) { shownMain.value = next; return }
+  leaving.value = prev
+  shownMain.value = next
+  nextTick(() => runSwap(prev, next))
+})
+
+function runSwap(out: Pane, inn: Pane) {
+  const outEl = paneEl(out), inEl = paneEl(inn)
+  if (!outEl || !inEl) { leaving.value = null; return }
+  const T = slotRect()
+  const outInner = outEl.querySelector<HTMLElement>('.pf-pane__body')
+  const inInner = inEl.querySelector<HTMLElement>('.pf-pane__body')
+  const a = { t: 0 }, b = { t: 1 }
+  genie(inEl, inInner, 1, T)
+  tl = gsap.timeline({
+    onComplete: () => {
+      clearGenie(outEl); clearGenie(inEl)
+      leaving.value = null
+      tl = null
+    },
+  })
+  // 새 배지는 창이 거의 다 빨려 들어갈 때 그 자리에서 살짝 커지며 나타난다 (scale 0에서 시작하지 않는다)
+  const pill = stage.value?.querySelector('.pf-pill')
+  if (pill) {
+    gsap.set(pill, { opacity: 0, scale: 0.9 })
+    tl.to(pill, { opacity: 1, scale: 1, duration: 0.24, ease: 'out', clearProps: 'transform,opacity' }, 0.46)
+  }
+  tl.to(a, { t: 1, duration: 0.6, ease: 'inout', onUpdate: () => genie(outEl, outInner, a.t, T) }, 0)
+  tl.to(b, { t: 0, duration: 0.6, ease: 'out', onUpdate: () => genie(inEl, inInner, b.t, T) }, 0.12)
+}
 
 function swap() {
-  if (busy) return
+  if (tl) return
   emit('swap')
 }
-defineExpose({ readmeEl, siteEl })
 </script>
 
 <template>
-  <div ref="stage" class="pf-stage" :class="{ 'is-dragging': dragging, 'is-placed': placed }">
-    <a v-if="project.links.github" ref="badge" :href="project.links.github" target="_blank" rel="noopener noreferrer" class="pf-btn pf-btn--float pf-stage__badge">
-      <Icon name="github" />GitHub
+  <div ref="stage" class="pf-stage" :class="{ 'is-dragging': dragging, 'is-placed': placed, 'is-swapping': !!leaving }">
+    <a v-if="project.links.github" ref="badge" :href="project.links.github" target="_blank" rel="noopener noreferrer" class="pf-badge pf-badge--github pf-stage__badge">
+      <Icon name="github" /><span>GitHub</span>
     </a>
 
-    <!-- README 창: 메인이거나, 배지 크기의 알약 -->
+    <!-- README 창 -->
     <section
-      ref="readmeEl" class="pf-pane pf-pane--readme" data-flip-id="readme"
-      :class="mainPane === 'readme' ? 'is-main' : 'is-pip'" :style="mainPane === 'readme' ? undefined : pipStyle"
+      ref="readmeEl" class="pf-pane pf-pane--readme"
+      :class="[isMainLike('readme') ? 'is-main' : 'is-pip', { 'is-leaving': leaving === 'readme' }]"
       aria-labelledby="readme-title"
     >
-      <!-- README 내용도 알약이 되는 동안 사라지지 않고 흐려지도록 늘 DOM에 둔다 -->
-      <div class="pf-pane__content pf-readme" :style="mainPane === 'readme' ? undefined : frozenStyle" :inert="mainPane !== 'readme' || undefined">
+      <div class="pf-pane__body pf-readme" :style="isMainLike('readme') ? undefined : frozenStyle" :inert="!isMainLike('readme') || undefined">
         <ReadmePanel :project="project" />
-      </div>
-      <div v-if="mainPane !== 'readme'" class="pf-pill">
-        <span
-          class="pf-pill__grip" role="button" tabindex="0" aria-label="README 버튼 옮기기 (방향키)" title="끌어서 옮기기"
-          @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onHandleKey"
-        ><span class="pf-grip" aria-hidden="true" /></span>
-        <button type="button" class="pf-pill__btn" @click="swap">
-          <Icon name="doc" />README
-          <span class="sr-only">{{ project.title }} 크게 보기</span>
-        </button>
       </div>
     </section>
 
-    <!-- 사이트 창: iframe은 한 번 불러온 뒤 알약이 되어도 DOM에 남겨 다시 불러오지 않는다 -->
+    <!-- 화면 창: iframe은 배지가 되어도 DOM에 남겨 다시 불러오지 않는다 -->
     <section
-      v-if="hasSite" ref="siteEl" class="pf-pane pf-pane--site" data-flip-id="site"
-      :class="mainPane === 'site' ? 'is-main' : 'is-pip'" :style="mainPane === 'site' ? undefined : pipStyle"
+      v-if="hasSite" ref="siteEl" class="pf-pane pf-pane--site"
+      :class="[isMainLike('site') ? 'is-main' : 'is-pip', { 'is-leaving': leaving === 'site' }]"
     >
-      <div class="pf-pane__site" :style="mainPane === 'site' ? undefined : frozenStyle" :aria-hidden="mainPane !== 'site'" :inert="mainPane !== 'site' || undefined">
-        <ProjectViewport :project="project" :active="mainPane === 'site'" />
+      <div class="pf-pane__body pf-pane__site" :style="isMainLike('site') ? undefined : frozenStyle" :inert="!isMainLike('site') || undefined">
+        <ProjectViewport :project="project" :active="isMainLike('site')" />
         <a
           v-if="project.links.demo" :href="project.links.demo" target="_blank" rel="noopener noreferrer"
           class="pf-btn pf-btn--float pf-pane__open"
         ><Icon name="external" />새 탭에서 열기</a>
       </div>
-      <div v-if="mainPane !== 'site'" class="pf-pill">
-        <span
-          class="pf-pill__grip" role="button" tabindex="0" :aria-label="`${siteLabel} 버튼 옮기기 (방향키)`" title="끌어서 옮기기"
-          @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onHandleKey"
-        ><span class="pf-grip" aria-hidden="true" /></span>
-        <button type="button" class="pf-pill__btn" @click="swap">
-          <Icon :name="project.embed === 'video' ? 'play' : 'external'" />{{ siteLabel }}
-          <span class="sr-only">크게 보기</span>
-        </button>
-      </div>
     </section>
+
+    <!-- 메인이 아닌 쪽의 배지. GitHub 배지와 같은 모양, 색으로 구분 -->
+    <div v-if="pillOf" class="pf-pill pf-badge" :class="`pf-badge--${pillOf}`" :style="pillStyle">
+      <span
+        class="pf-pill__grip" role="button" tabindex="0" :aria-label="`${pillOf === 'readme' ? 'README' : '화면'} 배지 옮기기 (방향키)`" title="끌어서 옮기기"
+        @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onHandleKey"
+      ><span class="pf-grip" aria-hidden="true" /></span>
+      <button type="button" class="pf-pill__btn" @click="swap">
+        <Icon :name="pillOf === 'readme' ? 'doc' : 'play'" /><span>{{ pillOf === 'readme' ? 'README' : '화면' }}</span>
+        <span class="sr-only">크게 보기</span>
+      </button>
+    </div>
   </div>
 </template>
