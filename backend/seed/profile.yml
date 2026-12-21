@@ -1,0 +1,5 @@
+# 메인 상단에 보이는 정보. 실제 값으로 바꿔 주세요.
+name: 대장
+intro: 직접 만든 사이드 프로젝트를 모아 두었어요. 카드를 누르면 설명과 실제 프로젝트를 볼 수 있어요.
+github: https://github.com/gncoding-com
+email: hello@example.com

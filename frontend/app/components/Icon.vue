@@ -1,0 +1,24 @@
+<script setup lang="ts">
+// 한 가지 선 두께(1.75)로 그린 아이콘. GitHub만 채운 마크.
+defineProps<{ name: 'github' | 'mail' | 'external' | 'collapse' | 'doc' | 'grid' | 'check' | 'circle' | 'play' | 'plus' | 'trash' | 'edit' | 'logout' }>()
+</script>
+
+<template>
+  <svg v-if="name === 'github'" class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+    <path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z" />
+  </svg>
+  <svg v-else class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <template v-if="name === 'mail'"><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></template>
+    <template v-else-if="name === 'external'"><path d="M14 4h6v6" /><path d="M20 4 11 13" /><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" /></template>
+    <template v-else-if="name === 'collapse'"><path d="m6 15 6-6 6 6" /></template>
+    <template v-else-if="name === 'doc'"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h4" /></template>
+    <template v-else-if="name === 'grid'"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></template>
+    <template v-else-if="name === 'check'"><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><path d="m8 12.5 2.5 2.5L16 9.5" /></template>
+    <template v-else-if="name === 'circle'"><rect x="3.5" y="3.5" width="17" height="17" rx="4" /></template>
+    <template v-else-if="name === 'play'"><path d="M8 5.5v13l10-6.5Z" /></template>
+    <template v-else-if="name === 'plus'"><path d="M12 5v14M5 12h14" /></template>
+    <template v-else-if="name === 'trash'"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></template>
+    <template v-else-if="name === 'edit'"><path d="M4 20h4L19 9l-4-4L4 16Z" /><path d="m13.5 6.5 4 4" /></template>
+    <template v-else-if="name === 'logout'"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="M10 16l-4-4 4-4M6 12h10" /></template>
+  </svg>
+</template>
