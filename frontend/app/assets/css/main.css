@@ -192,7 +192,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 
 /* 상세 무대: 메인 창 하나 + 배지(GitHub, README 또는 화면) */
 .pf-stage { position: relative; height: 100%; }
-.pf-stage__badge { position: absolute; top: 12px; right: 12px; z-index: 10; }
+.pf-stage__badge { position: absolute; z-index: 10; }
 
 /* 배지 공통: 같은 크기·모양, 색만 다르다 */
 .pf-badge {
@@ -211,7 +211,17 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-badge--github { --neon: var(--neon-github); }
 .pf-badge--readme { --neon: var(--neon-readme); }
 .pf-badge--site { --neon: var(--neon-site); }
-a.pf-badge:active { transform: scale(0.97); }
+/* 배지는 모두 끌어서 옮길 수 있다 (손잡이 없이 배지 자체를 끈다) */
+.pf-stage .pf-badge { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; cursor: pointer; }
+.pf-stage .pf-badge:active { transform: scale(0.97); }
+.pf-stage .pf-badge.is-dragging { z-index: 11; transform: scale(1.04); transition: box-shadow 0.2s ease; box-shadow: inset 0 0 0 1px var(--neon), 0 0 22px -2px color-mix(in srgb, var(--neon) 60%, transparent), 0 16px 32px -12px rgb(21 23 28 / 0.55); }
+.pf-stage .pf-badge:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
+/* 마우스를 올리면 살짝 흔들린다 (끄는 중에는 멈춘다). transform 과 겹치지 않게 rotate 속성을 쓴다 */
+@keyframes pf-wiggle { 0%, 100% { rotate: 0deg; } 20% { rotate: -5deg; } 45% { rotate: 4deg; } 70% { rotate: -2.5deg; } 88% { rotate: 1deg; } }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .pf-stage .pf-badge:hover { animation: pf-wiggle 0.5s ease-in-out; }
+  .pf-stage.is-dragging .pf-badge { animation: none; }
+}
 
 .pf-pane { overflow: hidden; }
 .pf-pane.is-main { position: absolute; inset: 0; border-radius: var(--r-lg); }
@@ -226,22 +236,7 @@ a.pf-badge:active { transform: scale(0.97); }
 .pf-readme__body { padding: clamp(24px, 3vw, 40px) clamp(20px, 3.2vw, 48px) 48px; }
 @media (min-width: 768px) { .pf-rd-head { padding-right: 260px; } }
 
-.pf-pill { position: absolute; z-index: 9; gap: 0; justify-content: flex-start; padding: 0; }
-.pf-pill__grip {
-  display: grid; place-items: center; align-self: stretch; width: 26px; padding-left: 6px; flex: none;
-  color: #8d93a1; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 999px 0 0 999px;
-}
-.pf-pill__grip:hover { color: #f4f6fa; }
-.pf-stage.is-dragging .pf-pill__grip { cursor: grabbing; }
-.pf-stage.is-dragging .pf-pill { box-shadow: inset 0 0 0 1px var(--neon), 0 0 22px -2px color-mix(in srgb, var(--neon) 60%, transparent), 0 16px 32px -12px rgb(21 23 28 / 0.55); }
-.pf-pill__btn {
-  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 100%; padding: 0 14px 0 2px;
-  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 0 999px 999px 0;
-  transition: transform 0.16s var(--quint);
-}
-.pf-pill__btn:active { transform: scale(0.96); }
-.pf-pill__btn:focus-visible, .pf-pill__grip:focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
-.pf-grip { width: 9px; height: 14px; flex: none; background: radial-gradient(circle, currentColor 1.1px, transparent 1.3px) 0 0 / 4.5px 4.5px; }
+.pf-pill { position: absolute; z-index: 9; padding: 0; border: 0; font-family: inherit; }
 
 .pf-pane__site { position: relative; overflow: hidden; }
 .pf-pane__site .pf-viewport { position: absolute; inset: 0; border-radius: 0; }

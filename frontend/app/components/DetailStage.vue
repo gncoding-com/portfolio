@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 상세 화면 무대: README와 화면 중 하나가 메인 창, 다른 하나는 GitHub 배지와 같은 모양의 배지가 된다.
 // 배지(또는 왼쪽 목록의 토글)를 누르면 메인 창이 지니처럼 배지 자리로 빨려 들어가고, 배지였던 쪽이 거꾸로 흘러나와 메인이 된다.
-// 배지는 왼쪽 점 핸들로 옮길 수 있고, GitHub 배지 자리는 침범할 수 없다.
+// 배지(GitHub, README/화면)는 모두 배지 자체를 끌어서 옮길 수 있고, 서로 겹치지 않는다. 끌지 않고 누르면 원래 동작(링크 열기, 전환)을 한다.
 import { gsap } from 'gsap'
 import type { Project } from '~~/shared/types'
 
@@ -19,44 +19,51 @@ const isMainLike = (p: Pane) => shownMain.value === p || leaving.value === p
 const pillOf = computed<Pane | null>(() => (!hasSite.value ? null : shownMain.value === 'readme' ? 'site' : 'readme'))
 
 const stage = ref<HTMLElement>()
-const badge = ref<HTMLElement>()
 const readmeEl = ref<HTMLElement>()
 const siteEl = ref<HTMLElement>()
 const paneEl = (p: Pane) => (p === 'readme' ? readmeEl.value : siteEl.value)
 
 // ---------- 배지 자리 ----------
-const POS_KEY = 'pf:pill-pos'
+type BadgeId = 'gh' | 'pill'
+const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos', pill: 'pf:pill-pos' }
 const GAP = 12
-const PILL_W = 116 // GitHub 배지와 같은 폭
+const PILL_W = 116 // 배지는 모두 같은 크기
 const PILL_H = 36
 const stageSize = reactive({ w: 0, h: 0 })
-const pos = reactive({ right: GAP, top: GAP }) // 우측 상단 기준
+// 우측 상단 기준. 기본값: GitHub 배지가 구석, 다른 배지가 그 왼쪽
+const pos = reactive<Record<BadgeId, { right: number; top: number }>>({
+  gh: { right: GAP, top: GAP },
+  pill: { right: GAP * 2 + PILL_W, top: GAP },
+})
 const placed = ref(false)
+const exists = (id: BadgeId) => (id === 'gh' ? !!props.project.links.github : !!pillOf.value)
+const other = (id: BadgeId): BadgeId => (id === 'gh' ? 'pill' : 'gh')
 
-function badgeBox() {
-  if (!badge.value || !stage.value) return null
-  const s = stage.value.getBoundingClientRect()
-  const b = badge.value.getBoundingClientRect()
-  return { left: b.left - s.left - GAP, top: b.top - s.top - GAP, right: b.right - s.left + GAP, bottom: b.bottom - s.top + GAP }
-}
-
-/** 무대 안에 두고, GitHub 배지와 겹치면 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
-function constrain(right: number, top: number) {
+/** 무대 안에 두고, 다른 배지와 겹치면 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
+function constrain(id: BadgeId, right: number, top: number) {
   const W = stageSize.w, H = stageSize.h
   let left = Math.min(Math.max(W - right - PILL_W, GAP), Math.max(GAP, W - PILL_W - GAP))
   top = Math.min(Math.max(top, GAP), Math.max(GAP, H - PILL_H - GAP))
-  const bb = badgeBox()
-  if (bb && left < bb.right && left + PILL_W > bb.left && top < bb.bottom && top + PILL_H > bb.top) {
-    const down = bb.bottom - top
-    const leftShift = left + PILL_W - bb.left
-    if (down <= leftShift || bb.left - PILL_W < GAP) top = bb.bottom
-    else left = bb.left - PILL_W
+  const o = other(id)
+  if (exists(o)) {
+    const ol = W - pos[o].right - PILL_W
+    const bb = { left: ol - GAP, top: pos[o].top - GAP, right: ol + PILL_W + GAP, bottom: pos[o].top + PILL_H + GAP }
+    const E = 0.5 // 소수점 폭 때문에 딱 붙어 있는 배지를 겹친 것으로 보지 않게
+    if (left < bb.right - E && left + PILL_W > bb.left + E && top < bb.bottom - E && top + PILL_H > bb.top + E) {
+      const down = bb.bottom - top
+      const leftShift = left + PILL_W - bb.left
+      const canDown = bb.bottom + PILL_H + GAP <= H
+      const canLeft = bb.left - PILL_W >= GAP
+      if (canDown && (down <= leftShift || !canLeft)) top = bb.bottom
+      else if (canLeft) left = bb.left - PILL_W
+      else top = Math.max(GAP, bb.top - PILL_H) // 아래도 왼쪽도 자리가 없으면 위로
+    }
   }
   return { right: W - left - PILL_W, top }
 }
 const slotRect = () => {
-  const l = stageSize.w - pos.right - PILL_W
-  return { l, t: pos.top, r: l + PILL_W, b: pos.top + PILL_H, w: PILL_W, h: PILL_H }
+  const l = stageSize.w - pos.pill.right - PILL_W
+  return { l, t: pos.pill.top, r: l + PILL_W, b: pos.pill.top + PILL_H, w: PILL_W, h: PILL_H }
 }
 
 function measure() {
@@ -64,55 +71,71 @@ function measure() {
   const r = stage.value.getBoundingClientRect()
   stageSize.w = r.width
   stageSize.h = r.height
-  Object.assign(pos, constrain(pos.right, pos.top))
+  Object.assign(pos.gh, constrain('gh', pos.gh.right, pos.gh.top))
+  Object.assign(pos.pill, constrain('pill', pos.pill.right, pos.pill.top))
 }
 
 let ro: ResizeObserver | null = null
 onMounted(() => {
   setupMotion()
+  for (const id of ['gh', 'pill'] as const) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(POS_KEY[id]) ?? 'null')
+      if (saved && typeof saved.right === 'number' && typeof saved.top === 'number') Object.assign(pos[id], { right: saved.right, top: saved.top })
+    } catch { /* 무시 */ }
+  }
   measure()
-  let saved: { right: number; top: number } | null = null
-  try { saved = JSON.parse(localStorage.getItem(POS_KEY) ?? 'null') } catch { /* 무시 */ }
-  const bb = badgeBox()
-  // 기본값: GitHub 배지 바로 왼쪽
-  Object.assign(pos, constrain(saved?.right ?? (bb ? stageSize.w - bb.left : GAP), saved?.top ?? GAP))
   placed.value = true
   ro = new ResizeObserver(measure)
   if (stage.value) ro.observe(stage.value)
 })
 onBeforeUnmount(() => { ro?.disconnect(); tl?.kill() })
 
-const pillStyle = computed(() => ({ right: `${pos.right}px`, top: `${pos.top}px` }))
+const styleOf = (id: BadgeId) => ({ right: `${pos[id].right}px`, top: `${pos[id].top}px` })
 // 배지 상태에서도 안의 내용은 메인 크기로 둔다 (iframe을 다시 불러오지 않고, 다시 펼칠 때 줄바꿈이 튀지 않게)
 const frozenStyle = computed(() => ({ width: `${stageSize.w}px`, height: `${stageSize.h}px` }))
 
-// ---------- 핸들로 옮기기 ----------
-let drag: { id: number; x: number; y: number; right: number; top: number } | null = null
-const dragging = ref(false)
-function onDown(e: PointerEvent) {
+// ---------- 배지 끌어서 옮기기 ----------
+const DRAG_START = 5 // 이만큼(px) 움직여야 끌기로 본다. 그보다 적으면 그냥 누른 것
+let drag: { id: BadgeId; pointer: number; x: number; y: number; right: number; top: number; moved: boolean } | null = null
+let suppressClick = false
+const dragging = ref<BadgeId | null>(null)
+const save = (id: BadgeId) => localStorage.setItem(POS_KEY[id], JSON.stringify(pos[id]))
+function onDown(e: PointerEvent, id: BadgeId) {
   if (e.button !== 0) return
+  suppressClick = false
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, right: pos.right, top: pos.top }
-  dragging.value = true
+  drag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, right: pos[id].right, top: pos[id].top, moved: false }
 }
 function onMove(e: PointerEvent) {
-  if (!drag || e.pointerId !== drag.id) return
-  Object.assign(pos, constrain(drag.right - (e.clientX - drag.x), drag.top + (e.clientY - drag.y)))
+  if (!drag || e.pointerId !== drag.pointer) return
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+  if (!drag.moved) {
+    if (Math.hypot(dx, dy) < DRAG_START) return
+    drag.moved = true
+    dragging.value = drag.id
+  }
+  Object.assign(pos[drag.id], constrain(drag.id, drag.right - dx, drag.top + dy))
 }
 function onUp(e: PointerEvent) {
-  if (!drag || e.pointerId !== drag.id) return
+  if (!drag || e.pointerId !== drag.pointer) return
+  if (drag.moved) { suppressClick = true; save(drag.id) }
   drag = null
-  dragging.value = false
-  localStorage.setItem(POS_KEY, JSON.stringify({ right: pos.right, top: pos.top }))
+  dragging.value = null
 }
-function onHandleKey(e: KeyboardEvent) {
+/** 끌고 난 직후의 클릭은 막는다 (링크가 열리거나 전환되지 않게) */
+function onBadgeClick(e: MouseEvent, id: BadgeId) {
+  if (suppressClick) { suppressClick = false; e.preventDefault(); return }
+  if (id === 'pill') swap()
+}
+function onBadgeKey(e: KeyboardEvent, id: BadgeId) {
   const step = e.shiftKey ? 48 : 16
   const d: Record<string, [number, number]> = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
   const m = d[e.key]
   if (!m) return
   e.preventDefault()
-  Object.assign(pos, constrain(pos.right + m[0], pos.top + m[1]))
-  localStorage.setItem(POS_KEY, JSON.stringify({ right: pos.right, top: pos.top }))
+  Object.assign(pos[id], constrain(id, pos[id].right + m[0], pos[id].top + m[1]))
+  save(id)
 }
 
 // ---------- 지니 전환 ----------
@@ -201,8 +224,14 @@ function swap() {
 </script>
 
 <template>
-  <div ref="stage" class="pf-stage" :class="{ 'is-dragging': dragging, 'is-placed': placed, 'is-swapping': !!leaving }">
-    <a v-if="project.links.github" ref="badge" :href="project.links.github" target="_blank" rel="noopener noreferrer" class="pf-badge pf-badge--github pf-stage__badge">
+  <div ref="stage" class="pf-stage" :class="{ 'is-dragging': !!dragging, 'is-placed': placed, 'is-swapping': !!leaving }">
+    <a
+      v-if="project.links.github" :href="project.links.github" target="_blank" rel="noopener noreferrer" draggable="false"
+      class="pf-badge pf-badge--github pf-stage__badge" :class="{ 'is-dragging': dragging === 'gh' }" :style="styleOf('gh')"
+      title="누르면 GitHub 열기, 끌면 옮기기"
+      @pointerdown="onDown($event, 'gh')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
+      @click="onBadgeClick($event, 'gh')" @keydown="onBadgeKey($event, 'gh')"
+    >
       <Icon name="github" /><span>GitHub</span>
     </a>
 
@@ -232,15 +261,14 @@ function swap() {
     </section>
 
     <!-- 메인이 아닌 쪽의 배지. GitHub 배지와 같은 모양, 색으로 구분 -->
-    <div v-if="pillOf" class="pf-pill pf-badge" :class="`pf-badge--${pillOf}`" :style="pillStyle">
-      <span
-        class="pf-pill__grip" role="button" tabindex="0" :aria-label="`${pillOf === 'readme' ? 'README' : '화면'} 배지 옮기기 (방향키)`" title="끌어서 옮기기"
-        @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onHandleKey"
-      ><span class="pf-grip" aria-hidden="true" /></span>
-      <button type="button" class="pf-pill__btn" @click="swap">
-        <Icon :name="pillOf === 'readme' ? 'doc' : 'play'" /><span>{{ pillOf === 'readme' ? 'README' : '화면' }}</span>
-        <span class="sr-only">크게 보기</span>
-      </button>
-    </div>
+    <button
+      v-if="pillOf" type="button" class="pf-pill pf-badge" :class="[`pf-badge--${pillOf}`, { 'is-dragging': dragging === 'pill' }]" :style="styleOf('pill')"
+      title="누르면 크게 보기, 끌면 옮기기"
+      @pointerdown="onDown($event, 'pill')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
+      @click="onBadgeClick($event, 'pill')" @keydown="onBadgeKey($event, 'pill')"
+    >
+      <Icon :name="pillOf === 'readme' ? 'doc' : 'play'" /><span>{{ pillOf === 'readme' ? 'README' : '화면' }}</span>
+      <span class="sr-only">크게 보기</span>
+    </button>
   </div>
 </template>
