@@ -383,3 +383,8 @@ a.pf-badge:active { transform: scale(0.97); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.15s !important; transition-delay: 0s !important; animation: none !important; }
 }
+
+/* 별자리 커서 (plugins/cursor-trail.client.ts): 기본 포인터를 숨기고 캔버스에 그린다 */
+.pf-cursor { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 9999; pointer-events: none; }
+html.has-pf-cursor, html.has-pf-cursor * { cursor: none !important; }
+html.has-pf-cursor iframe { cursor: auto !important; }

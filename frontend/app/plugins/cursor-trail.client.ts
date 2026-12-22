@@ -1,0 +1,151 @@
+// 별자리 커서: 기본 마우스 포인터 대신, 빛나는 머리 점과 그 뒤로 흩어지며 서로 이어지는 작은 점들을 캔버스에 그린다.
+// 대장이 참고로 준 사이트의 포인터와 같은 느낌(보라색 머리, 1.5초 남는 꼬리 점, 가까운 점끼리 연결선)으로 직접 구현했다.
+// 마우스가 있는 환경에서만 켜고, 동작 줄이기 설정과 /admin(폼 입력 화면)에서는 끈다.
+const COLOR = [118, 63, 163] // #763fa3
+const DOT = 3 // 점 기본 크기(px)
+const PER_TICK = 6 // 한 번에 뿌리는 점 수
+const LIFE = 1.5 // 점이 남는 시간(초)
+const MAX_DOTS = 100
+const TICK = 1 / 60 // 주사율과 무관하게 초당 60번 뿌린다
+const IDLE_MS = 100 // 이 시간 동안 안 움직이면 뿌리기를 멈춘다
+const FOLLOW = 0.6 // 커서 속도를 점이 물려받는 정도
+const LINK = DOT * 5 // 이 거리 안의 점끼리 선으로 잇는다
+const TAU = Math.PI * 2
+
+interface Dot { x: number, y: number, vx: number, vy: number, size: number, age: number, alpha: number }
+
+const rgba = (a: number) => `rgba(${COLOR.join(', ')}, ${Math.max(0, Math.min(1, a))})`
+// 처음엔 또렷하다가 뒤로 갈수록 빨리 사라지는 곡선 (ease-in-out 계열)
+const fade = (k: number) => { const t = Math.max(0, Math.min(1, k)); return t * t * (3 - 2 * t) }
+
+export default defineNuxtPlugin(() => {
+  if (!matchMedia('(hover: hover) and (pointer: fine)').matches) return
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+  const canvas = document.createElement('canvas')
+  canvas.className = 'pf-cursor'
+  canvas.setAttribute('aria-hidden', 'true')
+  document.body.appendChild(canvas)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) { canvas.remove(); return }
+
+  const root = document.documentElement
+  const router = useRouter()
+  let enabled = false
+  const sync = () => {
+    enabled = !router.currentRoute.value.path.startsWith('/admin')
+    root.classList.toggle('has-pf-cursor', enabled)
+    if (!enabled) { dots = []; ctx.clearRect(0, 0, w, h) }
+  }
+
+  let w = 1, h = 1
+  let dots: Dot[] = []
+  let x = 0, y = 0, prevX = 0, prevY = 0, vx = 0, vy = 0
+  let seen = false, inside = false, lastMove = 0, budget = 0, raf = 0, lastT = 0
+
+  const wake = () => { if (!raf && enabled) { lastT = performance.now(); raf = requestAnimationFrame(frame) } }
+  const resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    w = window.innerWidth; h = window.innerHeight
+    canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    wake()
+  }
+
+  function emit() {
+    for (let i = 0; i < PER_TICK; i++) {
+      const ang = (TAU * i) / PER_TICK + Math.random() * 0.2
+      const off = DOT * 0.2 * Math.random()
+      dots.push({
+        x: x + Math.cos(ang) * off, y: y + Math.sin(ang) * off,
+        vx: vx * FOLLOW * 0.1 + (Math.random() - 0.5) * 8,
+        vy: vy * FOLLOW * 0.1 + (Math.random() - 0.5) * 8,
+        size: DOT * (0.8 + Math.random() * 0.4), age: 0, alpha: 1,
+      })
+    }
+    if (dots.length > MAX_DOTS) dots.splice(0, dots.length - MAX_DOTS)
+  }
+
+  function paint(dt: number, headX: number, headY: number) {
+    const drag = Math.pow(0.96, dt * 60)
+    for (const d of dots) {
+      d.vx *= drag; d.vy *= drag
+      d.x += d.vx * dt; d.y += d.vy * dt
+      const k = d.age / LIFE
+      d.alpha = 1 - fade(k)
+      const r = Math.max(0.5, d.size * (1 - k * 0.2))
+      const g = ctx!.createRadialGradient(d.x, d.y, 0, d.x, d.y, r)
+      g.addColorStop(0, rgba(d.alpha)); g.addColorStop(0.7, rgba(d.alpha * 0.6)); g.addColorStop(1, rgba(0))
+      ctx!.fillStyle = g
+      ctx!.beginPath(); ctx!.arc(d.x, d.y, r, 0, TAU); ctx!.fill()
+    }
+    // 가까운 점끼리 잇는 선 (별자리)
+    const n = Math.min(dots.length, 40)
+    ctx!.lineWidth = 1
+    for (let i = 0; i < n; i++) {
+      const a = dots[i]!
+      for (let j = i + 1; j < Math.min(i + 5, n); j++) {
+        const b = dots[j]!
+        const dist = Math.hypot(b.x - a.x, b.y - a.y)
+        if (dist >= LINK) continue
+        ctx!.strokeStyle = rgba((1 - dist / LINK) * a.alpha * b.alpha * 0.5)
+        ctx!.beginPath(); ctx!.moveTo(a.x, a.y); ctx!.lineTo(b.x, b.y); ctx!.stroke()
+      }
+    }
+    // 머리: 번지는 빛 + 흰 심지
+    if (!inside) return
+    const s = DOT * 1.5
+    const glow = ctx!.createRadialGradient(headX, headY, 0, headX, headY, s * 2.5)
+    glow.addColorStop(0, rgba(0.4)); glow.addColorStop(1, rgba(0))
+    ctx!.fillStyle = glow
+    ctx!.beginPath(); ctx!.arc(headX, headY, s * 2.5, 0, TAU); ctx!.fill()
+    const core = ctx!.createRadialGradient(headX, headY, 0, headX, headY, s)
+    core.addColorStop(0, 'rgba(255, 255, 255, 0.9)'); core.addColorStop(0.3, rgba(1)); core.addColorStop(1, rgba(0.8))
+    ctx!.fillStyle = core
+    ctx!.beginPath(); ctx!.arc(headX, headY, s, 0, TAU); ctx!.fill()
+  }
+
+  function frame(t: number) {
+    raf = 0
+    if (!enabled) return
+    const dt = Math.min(0.05, Math.max(0, (t - lastT) / 1000))
+    lastT = t
+    ctx!.clearRect(0, 0, w, h)
+    // 부드럽게 구한 커서 속도. 머리가 진행 방향으로 살짝 앞서 나간다.
+    if (dt > 0) {
+      const k = 1 - Math.exp(-dt / 0.05)
+      vx += ((x - prevX) / dt - vx) * k
+      vy += ((y - prevY) / dt - vy) * k
+    }
+    prevX = x; prevY = y
+    const lead = (v: number) => Math.max(-14, Math.min(14, v * 0.012))
+
+    const moving = inside && t - lastMove < IDLE_MS
+    budget += dt
+    while (budget >= TICK) { budget -= TICK; if (seen && moving) emit() }
+    for (const d of dots) d.age += dt
+    dots = dots.filter((d) => d.age < LIFE)
+
+    paint(dt, x + lead(vx), y + lead(vy))
+    // 점이 다 사라지고 멈추면 그리기를 쉰다 (마지막 장면은 남는다)
+    if (dots.length || moving || Math.abs(vx) + Math.abs(vy) > 1) raf = requestAnimationFrame(frame)
+  }
+
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return
+    if (!seen) { seen = true; prevX = e.clientX; prevY = e.clientY }
+    inside = true
+    x = e.clientX; y = e.clientY
+    lastMove = performance.now()
+    wake()
+  }, { passive: true })
+  // 창 밖이나 프로젝트 iframe 안으로 나가면 머리를 숨긴다 (그 안에서는 원래 포인터가 보인다)
+  const leave = () => { inside = false; wake() }
+  document.addEventListener('mouseout', (e) => { if (!e.relatedTarget) leave() })
+  document.addEventListener('pointerover', (e) => { if ((e.target as HTMLElement | null)?.tagName === 'IFRAME') leave() })
+  window.addEventListener('blur', leave)
+  window.addEventListener('resize', resize)
+  router.afterEach(sync)
+  resize()
+  sync()
+})
