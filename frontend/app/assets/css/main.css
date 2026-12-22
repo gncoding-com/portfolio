@@ -196,9 +196,9 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf-view button > .pf-view__ch { display: inline-flex; }
 @media (hover: hover) { .pf-view button[aria-pressed='false']:hover { color: var(--gray-700); } }
 @media (prefers-reduced-motion: no-preference) {
-  /* 물결은 두 글자 전체(아이콘 포함 8칸)를 가로지른다. ltr: 리스트의 왼쪽 → 그리드의 오른쪽, rtl: 그 반대 */
+  /* 물결은 두 글자 전체(아이콘 포함, 마지막 칸 번호 --n)를 가로지른다. ltr: 리스트의 왼쪽 → 그리드의 오른쪽, rtl: 그 반대 */
   .pf-view.is-wave-ltr .pf-view__ch { animation: pf-view-wave-a 0.6s var(--quint) both; animation-delay: calc(var(--i) * 55ms); }
-  .pf-view.is-wave-rtl .pf-view__ch { animation: pf-view-wave-b 0.6s var(--quint) both; animation-delay: calc((7 - var(--i)) * 55ms); }
+  .pf-view.is-wave-rtl .pf-view__ch { animation: pf-view-wave-b 0.6s var(--quint) both; animation-delay: calc((var(--n, 7) - var(--i)) * 55ms); }
 }
 /* 같은 움직임을 이름만 달리해 둔다: 방향이 바뀔 때마다 animation 이 새로 시작되게 */
 @keyframes pf-view-wave-a {
@@ -211,7 +211,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 }
 
 @media (max-width: 899px) {
-  .pf-view, .pf-home.is-grid .pf-index { display: none; }
+  .pf-index .pf-view, .pf-home.is-grid .pf-index { display: none; }
   .pf-home, .pf-home.is-grid { display: block; padding: 0; }
   .pf-home.is-grid .pf-reel { display: flex; }
   .pf-index, .pf-brief { display: none; }
@@ -242,12 +242,13 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf-nav__all { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin-bottom: 12px; border-radius: var(--r-md); color: var(--ink-2); font-weight: 600; font-size: 0.9375rem; text-decoration: none; }
 .pf-nav__all:hover { background: var(--fill); color: var(--ink); }
 .pf--detail .pf-cards { display: flex; flex-direction: column; gap: 2px; }
-.pf--detail .pf-card__link { padding: 9px 12px; border-radius: var(--r-md); color: var(--ink-2); transition: background-color 0.2s var(--quint), color 0.2s var(--quint); }
-.pf--detail .pf-card__link:hover { background: var(--fill); color: var(--ink); }
-.pf--detail .pf-card__title { font-weight: 500; font-size: 0.9375rem; }
+/* 사이드바 항목: 바탕 없이 글자로만 구분한다. 고르지 않은 항목은 조금 작고, 올리면 크기만 돌아온다 (색은 그대로) */
+.pf--detail .pf-card__link { padding: 9px 12px; border-radius: var(--r-md); color: var(--ink-2); }
+.pf--detail .pf-card__title { font-weight: 500; font-size: 0.875rem; transition: font-size 0.25s var(--quint), color 0.2s var(--quint); }
+.pf--detail .pf-card__link:hover .pf-card__title { font-size: 0.9375rem; }
 .pf--detail .pf-card__link { display: flex; align-items: center; gap: 10px; }
-.pf--detail .pf-card.is-current .pf-card__link { background: var(--blue-50); color: var(--blue-700); }
-.pf--detail .pf-card.is-current .pf-card__title { font-weight: 600; }
+.pf--detail .pf-card.is-current .pf-card__link { color: var(--blue-700); }
+.pf--detail .pf-card.is-current .pf-card__title { font-weight: 700; font-size: 0.9375rem; }
 
 .pf-detail { position: relative; min-width: 0; height: 100dvh; padding: 16px; }
 .pf-detail__inner { display: flex; flex-direction: column; height: 100%; }
@@ -273,7 +274,12 @@ body:has(.pf--gallery) { background: var(--surface); }
   .pf-badge:hover { color: var(--blue-700); box-shadow: var(--shadow-blue), inset 0 0 0 1.5px var(--blue-500); }
 }
 button.pf-badge { padding: 0; border: 0; font-family: inherit; }
-.pf-badge.is-on { color: var(--blue-700); background: var(--blue-50); box-shadow: var(--shadow-blue), inset 0 0 0 1.5px var(--blue-500); }
+.pf-badge.is-on { color: var(--blue-700); box-shadow: var(--shadow-blue), inset 0 0 0 2px var(--blue-500); }
+@media (prefers-reduced-motion: no-preference) { .pf-badge.is-on { animation: pf-badge-on 1.4s ease-in-out infinite alternate; } }
+@keyframes pf-badge-on {
+  from { box-shadow: var(--shadow-blue), inset 0 0 0 3px var(--blue-500); }
+  to { box-shadow: var(--shadow-blue), inset 0 0 0 1px var(--blue-500); }
+}
 /* 배지는 모두 끌어서 옮길 수 있다 (손잡이 없이 배지 자체를 끈다) */
 .pf-stage .pf-badge { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; cursor: pointer; }
 .pf-stage .pf-badge:active { transform: scale(0.97); }
@@ -283,6 +289,7 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 @keyframes pf-wiggle { 0%, 100% { rotate: 0deg; } 20% { rotate: -5deg; } 45% { rotate: 4deg; } 70% { rotate: -2.5deg; } 88% { rotate: 1deg; } }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .pf-stage .pf-badge:hover { animation: pf-wiggle 0.5s ease-in-out; }
+  .pf-stage .pf-badge.is-on:hover { animation: pf-wiggle 0.5s ease-in-out, pf-badge-on 1.4s ease-in-out infinite alternate; }
   .pf-stage.is-dragging .pf-badge { animation: none; }
 }
 
@@ -324,7 +331,8 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-logs-enter-from, .pf-logs-leave-to { height: 0; margin-bottom: 0; opacity: 0; }
 .pf-pane--log.is-main { z-index: 8; background: var(--surface); }
 /* 일지 닫기: 왼쪽 위, 빨간 테두리 1px 와 연한 빨간 그림자 */
-.pf-log-close { position: absolute; left: 12px; top: 12px; z-index: 5; box-shadow: var(--shadow-red), inset 0 0 0 1px var(--red-500); }
+/* 오른쪽 위, 기본 자리의 배지 두 칸(화면, GitHub) 바로 왼쪽 */
+.pf-log-close { position: absolute; right: 268px; top: 12px; z-index: 5; box-shadow: var(--shadow-red), inset 0 0 0 1px var(--red-500); }
 .pf-log-close .icon { color: var(--red-500); }
 .pf-log-close:hover { color: var(--red-500); background: var(--red-50); }
 .pf-pane--log .pf-readme__body { padding-top: 68px; }
@@ -336,26 +344,9 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-logpane-leave-to { opacity: 0; }
 @media (max-width: 767px) { .pf-logs { height: 84px; margin-bottom: 8px; } .pf-logs__card { width: 200px; } }
 
-/* 왼쪽 목록의 화면 / README 토글: 흰 손잡이가 미끄러지듯 옮겨 간다 (보기 토글과 같은 모양) */
-.pf-mode {
-  position: relative; display: grid; grid-template-columns: 1fr 1fr; margin: 6px 0 8px; padding: 4px;
-  border-radius: var(--r-md); background: var(--fill);
-}
-.pf-mode__thumb {
-  position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: var(--r-sm);
-  background: var(--surface); box-shadow: var(--shadow-1);
-  transform: translateX(100%);
-  transition: transform 0.26s cubic-bezier(0.77, 0, 0.175, 1);
-}
-.pf-mode.is-site .pf-mode__thumb { transform: translateX(0); }
-.pf-mode button {
-  position: relative; z-index: 1; height: 30px; border: 0; border-radius: var(--r-sm); background: transparent;
-  color: var(--ink-3); font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer;
-  transition: color 0.2s ease 0.05s, transform 0.16s var(--quint);
-}
-.pf-mode button:hover { color: var(--ink); }
-.pf-mode button:active { transform: scale(0.96); }
-.pf-mode button[aria-pressed='true'] { color: var(--ink); }
+/* 왼쪽 목록의 화면 / README 토글: 메인의 보기 토글(.pf-view)과 같은 모양. 여기서는 자리만 잡는다 */
+.pf-mode { display: flex; height: 32px; margin: 0 0 8px; padding: 0 12px; }
+.pf-mode button { height: 32px; }
 .pf--gallery .pf-mode { display: none; }
 
 /* 종이비행기 레이어 */

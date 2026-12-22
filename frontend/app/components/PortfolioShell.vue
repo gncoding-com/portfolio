@@ -64,14 +64,9 @@ function ghostOf(src: HTMLElement, layer: HTMLElement) {
   layer.appendChild(g)
   return g
 }
-// 보기 토글: 글자와 아이콘만. 바꾸면 파란 물결이 두 글자 전체를 한 번 가로지른다 (CSS animation).
-// 리스트→그리드는 왼쪽 끝에서 오른쪽 끝으로(ltr), 그리드→리스트는 반대로(rtl). start 는 물결 순서에서 그 버튼의 첫 칸 번호
-const VIEWS = [{ mode: 'list', label: '리스트', start: 0 }, { mode: 'grid', label: '그리드', start: 4 }] as const
-const viewWave = ref<'ltr' | 'rtl' | null>(null)
-function pickView(mode: 'list' | 'grid') {
-  if (mode !== homeMode.value) viewWave.value = mode === 'grid' ? 'ltr' : 'rtl'
-  setHomeMode(mode)
-}
+// 보기 토글과 화면/README 토글은 같은 TextToggle (글자와 아이콘만, 파란색이 한 번 흘러간다)
+const VIEWS = [{ value: 'list', label: '리스트', icon: 'list' }, { value: 'grid', label: '그리드', icon: 'grid' }] as const
+const PANES = [{ value: 'site', label: '화면', icon: 'play' }, { value: 'readme', label: 'README', icon: 'doc' }] as const
 
 async function setHomeMode(mode: 'list' | 'grid') {
   if (mode === homeMode.value) return
@@ -418,15 +413,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <p v-if="view === 'gallery' && !projects.length" class="pf-empty">아직 등록된 프로젝트가 없어요.</p>
     <section v-if="view === 'gallery' && projects.length" ref="homeEl" class="pf-home" :class="{ 'is-grid': homeMode === 'grid', 'is-flipping': homeFlipping }" aria-label="프로젝트">
       <nav class="pf-index" aria-label="프로젝트 이름">
-        <div class="pf-view" role="group" aria-label="보기 방식" :class="[{ 'is-grid': homeMode === 'grid' }, viewWave ? `is-wave-${viewWave}` : '']">
-          <button
-            v-for="v in VIEWS" :key="v.mode" type="button" :aria-pressed="homeMode === v.mode" :aria-label="v.label"
-            @click="pickView(v.mode)"
-          >
-            <span class="pf-view__ch" :style="{ '--i': v.start }" aria-hidden="true"><Icon :name="v.mode" /></span>
-            <span class="pf-view__label" aria-hidden="true"><span v-for="(ch, i) in v.label" :key="i" class="pf-view__ch" :style="{ '--i': v.start + i + 1 }">{{ ch }}</span></span>
-          </button>
-        </div>
+        <TextToggle :model-value="homeMode" :options="VIEWS" label="보기 방식" @update:model-value="setHomeMode" />
         <ol>
           <li v-for="(p, i) in projects" :key="p.slug" :class="{ 'is-active': p.slug === homeProject?.slug }">
             <button type="button" class="pf-index__link" :aria-current="p.slug === homeProject?.slug ? 'true' : undefined" @click="onIndexClick(p.slug)">
@@ -464,11 +451,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <NuxtLink :to="linkTo(p.slug)" class="pf-card__link" :aria-current="p.slug === shownSlug ? 'page' : undefined">
             <span class="pf-card__title">{{ p.title }}</span>
           </NuxtLink>
-          <div v-if="p.slug === shownSlug && p.embed !== 'none'" class="pf-mode" :class="{ 'is-site': readmeClosed }" role="group" :aria-label="`${p.title} 보기 전환`">
-            <span class="pf-mode__thumb" aria-hidden="true" />
-            <button type="button" :aria-pressed="readmeClosed" @click="setReadme(true)">화면</button>
-            <button type="button" :aria-pressed="!readmeClosed" @click="setReadme(false)">README</button>
-          </div>
+          <TextToggle
+            v-if="p.slug === shownSlug && p.embed !== 'none'" class="pf-mode" :model-value="readmeClosed ? 'site' : 'readme'" :options="PANES"
+            :label="`${p.title} 보기 전환`" @update:model-value="setReadme($event === 'site')"
+          />
         </li>
       </ul>
     </nav>
