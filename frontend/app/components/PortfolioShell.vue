@@ -1,9 +1,8 @@
 <script setup lang="ts">
-// 카드 갤러리와 좌측 목록은 같은 DOM이다.
+// 메인 화면은 세 열이다: 왼쪽 프로젝트 이름, 가운데 썸네일 띠, 오른쪽 지금 보는 프로젝트 설명.
 // 갤러리 → 상세: 고르지 않은 카드는 구겨져 별똥별로 사이드바에 꽂히고, 그 뒤 고른 카드가 커지며 상세 화면이 된다 (utils/starfall.ts).
-// 상세 → 갤러리: 그 역순으로, 목록 항목이 GSAP Flip으로 카드 자리로 돌아가며 썸네일이 펼쳐진다.
+// 상세 → 메인: 상세가 사라지고 메인의 세 열(이름 / 썸네일 / 설명)이 떠오른다.
 import { gsap } from 'gsap'
-import { Flip } from 'gsap/Flip'
 import type { Project } from '~~/shared/types'
 
 if (import.meta.client) setupMotion()
@@ -36,6 +35,47 @@ function setReadme(closed: boolean) {
   router.replace({ query: { ...route.query, readme: closed ? 'closed' : undefined } })
 }
 
+// 메인 화면: 가운데 썸네일 띠를 스크롤하면 화면 가운데에 가장 가까운 프로젝트가 '지금 보는 프로젝트'가 된다.
+const homeSlug = ref('')
+const homeProject = computed<Project | null>(() => projects.value.find((p) => p.slug === homeSlug.value) ?? projects.value[0] ?? null)
+const homeStack = (p: Project) => Object.values(p.stack ?? {}).flat().slice(0, 6)
+const pad2 = (n: number) => String(n + 1).padStart(2, '0')
+let homeRaf = 0
+function pickHome() {
+  homeRaf = 0
+  if (view.value !== 'gallery') return
+  const mid = window.innerHeight / 2
+  let best = '', bestD = Infinity
+  document.querySelectorAll<HTMLElement>('.pf-reel__item').forEach((el) => {
+    const r = el.getBoundingClientRect()
+    const d = Math.abs(r.top + r.height / 2 - mid)
+    if (d < bestD) { bestD = d; best = el.dataset.slug ?? '' }
+  })
+  if (best) homeSlug.value = best
+}
+const onHomeScroll = () => { if (!homeRaf) homeRaf = requestAnimationFrame(pickHome) }
+onMounted(() => {
+  pickHome()
+  window.addEventListener('scroll', onHomeScroll, { passive: true })
+  window.addEventListener('resize', onHomeScroll)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', onHomeScroll)
+  window.removeEventListener('resize', onHomeScroll)
+})
+// 왼쪽 이름을 누르면, 그 썸네일이 가운데로 온 뒤에 상세로 넘어간다 (전환이 화면 안에서 시작되도록)
+function onIndexClick(e: MouseEvent, slug: string) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+  const el = document.querySelector<HTMLElement>(`.pf-reel__item[data-slug="${slug}"]`)
+  if (!el || homeSlug.value === slug || reduced()) return
+  e.preventDefault()
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  let went = false
+  const go = () => { if (went) return; went = true; window.removeEventListener('scrollend', go); router.push(linkTo(slug)) }
+  window.addEventListener('scrollend', go, { once: true })
+  setTimeout(go, 700)
+}
+
 const shell = ref<HTMLElement>()
 const listBg = ref<HTMLElement>()
 const detailEl = ref<HTMLElement>()
@@ -49,7 +89,7 @@ function focusAfter(toDetail: boolean, prevSlug: string) {
       const el = readmeClosed.value ? document.querySelector<HTMLElement>('#viewport-title') : document.querySelector<HTMLElement>('#readme-title')
       el?.focus({ preventScroll: true })
     } else {
-      document.querySelector<HTMLElement>(`[data-slug="${prevSlug}"] a`)?.focus({ preventScroll: true })
+      document.querySelector<HTMLElement>(`.pf-reel__item[data-slug="${prevSlug}"]`)?.focus({ preventScroll: true })
     }
   })
 }
@@ -70,17 +110,8 @@ async function transition(toDetail: boolean, slug: string) {
     return
   }
 
-  if (!toDetail && detailEl.value) await gsap.to(detailEl.value, { opacity: 0, duration: 0.15, ease: 'quint' })
-
-  const cards = gsap.utils.toArray<HTMLElement>('.pf-card', shell.value!)
-  const thumbs = gsap.utils.toArray<HTMLElement>('.pf-card__thumb', shell.value!)
+  const cards = gsap.utils.toArray<HTMLElement>('.pf-reel__item', shell.value!)
   const clicked = projects.value.findIndex((p) => p.slug === (toDetail ? slug : prevSlug))
-  // 클릭한 카드가 먼저, 나머지는 60ms 간격 (최대 300ms)
-  const delayOf = (i: number, step: number) => {
-    if (i === clicked) return 0
-    const rank = clicked < 0 || i < clicked ? i + 1 : i
-    return Math.min(rank * step, 0.3)
-  }
 
   if (toDetail) {
     const from = cards.map((c) => c.getBoundingClientRect())
@@ -117,17 +148,18 @@ async function transition(toDetail: boolean, slug: string) {
     return
   }
 
-  if (detailEl.value) await gsap.to(detailEl.value, { opacity: 0, duration: 0.15, ease: 'quint' })
-  const state = Flip.getState(cards)
+  // 상세 → 메인: 상세가 사라지고, 메인의 세 열이 차례로 떠오른다. 보던 프로젝트가 가운데에 온다.
+  if (detailEl.value) await gsap.to(detailEl.value, { opacity: 0, duration: 0.18, ease: 'quint' })
   view.value = 'gallery'
   await nextTick()
+  document.querySelector<HTMLElement>(`.pf-reel__item[data-slug="${prevSlug}"]`)?.scrollIntoView({ block: 'center' })
+  pickHome()
   animating.value = true
   const tl = gsap.timeline({ defaults: { ease: 'quint' }, onComplete: () => { active = null; animating.value = false; focusAfter(false, prevSlug) } })
   active = tl
-  tl.add(Flip.from(state, { absolute: true, duration: 0.55, ease: 'quint', stagger: (i: number) => delayOf(i, 0.03), zIndex: 2 }), 0)
-  const toHeights = thumbs.map((t) => t.offsetHeight)
-  tl.fromTo(thumbs, { height: 0, opacity: 0 }, { height: (i: number) => toHeights[i]!, opacity: 1, duration: 0.45, clearProps: 'height,opacity' }, 0.05)
-  tl.fromTo('.pf-intro', { opacity: 0, y: -12 }, { opacity: 1, y: 0, duration: 0.4, clearProps: 'opacity,transform' }, 0.2)
+  tl.fromTo('.pf-intro', { opacity: 0, y: -12 }, { opacity: 1, y: 0, duration: 0.4, clearProps: 'opacity,transform' }, 0)
+  tl.fromTo('.pf-reel', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, clearProps: 'opacity,transform' }, 0.05)
+  tl.fromTo('.pf-index, .pf-brief', { opacity: 0 }, { opacity: 1, duration: 0.4, clearProps: 'opacity' }, 0.2)
 }
 
 // 사이드바에서 다른 프로젝트를 고르면, 사이에 있는 프로젝트들을 필름 넘기듯 위아래로 스쳐 지나간다.
@@ -254,18 +286,47 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
     <div v-if="view === 'detail'" ref="listBg" class="pf-listbg" aria-hidden="true" />
 
-    <nav class="pf-nav" aria-label="프로젝트">
-      <NuxtLink v-if="view === 'detail'" to="/" class="pf-nav__all"><Icon name="grid" />전체 보기</NuxtLink>
-      <p v-if="!projects.length" class="pf-empty">아직 등록된 프로젝트가 없어요.</p>
+    <p v-if="view === 'gallery' && !projects.length" class="pf-empty">아직 등록된 프로젝트가 없어요.</p>
+    <section v-if="view === 'gallery' && projects.length" class="pf-home" aria-label="프로젝트">
+      <nav class="pf-index" aria-label="프로젝트 이름">
+        <ol>
+          <li v-for="(p, i) in projects" :key="p.slug" :class="{ 'is-active': p.slug === homeProject?.slug }">
+            <NuxtLink :to="linkTo(p.slug)" class="pf-index__link" :aria-current="p.slug === homeProject?.slug ? 'true' : undefined" @click="onIndexClick($event, p.slug)">
+              <span class="pf-index__name">{{ p.title }}</span><sup class="pf-index__no">{{ pad2(i) }}</sup>
+            </NuxtLink>
+          </li>
+        </ol>
+      </nav>
+
+      <div class="pf-reel">
+        <NuxtLink v-for="p in projects" :key="p.slug" :to="linkTo(p.slug)" class="pf-reel__item" :class="{ 'is-active': p.slug === homeProject?.slug }" :data-slug="p.slug" :aria-label="`${p.title} 자세히 보기`">
+          <span class="pf-reel__thumb"><img :src="p.thumbnail" alt="" loading="lazy" decoding="async" width="1600" height="1000"></span>
+          <span class="pf-reel__cap"><strong>{{ p.title }}</strong><span>{{ p.summary }}</span></span>
+        </NuxtLink>
+      </div>
+
+      <aside class="pf-brief" aria-live="polite">
+        <Transition name="pf-brief" mode="out-in">
+          <div v-if="homeProject" :key="homeProject.slug" class="pf-brief__inner">
+            <p class="pf-brief__lead">{{ homeProject.summary }}</p>
+            <p class="pf-brief__meta">{{ [homeProject.status, homeProject.period, homeProject.role].filter(Boolean).join(' · ') }}</p>
+            <ul v-if="homeStack(homeProject).length" class="pf-brief__stack">
+              <li v-for="t in homeStack(homeProject)" :key="t">#{{ t }}</li>
+            </ul>
+            <NuxtLink :to="linkTo(homeProject.slug)" class="pf-brief__more">자세히 보기<Icon name="external" /></NuxtLink>
+          </div>
+        </Transition>
+      </aside>
+    </section>
+
+    <nav v-if="view === 'detail'" class="pf-nav" aria-label="프로젝트">
+      <NuxtLink to="/" class="pf-nav__all"><Icon name="grid" />전체 보기</NuxtLink>
       <ul class="pf-cards">
-        <li v-for="(p, i) in projects" :key="p.slug" class="pf-card" :class="{ 'is-current': view === 'detail' && p.slug === shownSlug }" :data-slug="p.slug" :data-flip-id="p.slug">
-          <NuxtLink :to="linkTo(p.slug)" class="pf-card__link" :aria-current="view === 'detail' && p.slug === shownSlug ? 'page' : undefined">
-            <span class="pf-card__thumb">
-              <img :src="p.thumbnail" :alt="`${p.title} 화면`" loading="lazy" decoding="async" width="1600" height="1000">
-            </span>
+        <li v-for="p in projects" :key="p.slug" class="pf-card" :class="{ 'is-current': p.slug === shownSlug }" :data-slug="p.slug">
+          <NuxtLink :to="linkTo(p.slug)" class="pf-card__link" :aria-current="p.slug === shownSlug ? 'page' : undefined">
             <span class="pf-card__title">{{ p.title }}</span>
           </NuxtLink>
-          <div v-if="view === 'detail' && p.slug === shownSlug && p.embed !== 'none'" class="pf-mode" :class="{ 'is-site': readmeClosed }" role="group" :aria-label="`${p.title} 보기 전환`">
+          <div v-if="p.slug === shownSlug && p.embed !== 'none'" class="pf-mode" :class="{ 'is-site': readmeClosed }" role="group" :aria-label="`${p.title} 보기 전환`">
             <span class="pf-mode__thumb" aria-hidden="true" />
             <button type="button" :aria-pressed="readmeClosed" @click="setReadme(true)">화면</button>
             <button type="button" :aria-pressed="!readmeClosed" @click="setReadme(false)">README</button>
