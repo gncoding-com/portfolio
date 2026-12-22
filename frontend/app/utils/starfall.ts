@@ -21,6 +21,7 @@ export interface Hero {
   to: DOMRect // 상세 메인 창
   thumb: string
   item: HTMLElement
+  slide: boolean // true 면 화면(썸네일)이 먼저 꽉 찬 뒤 오른쪽으로 밀려 나가며 아래의 README가 드러난다
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
@@ -121,9 +122,20 @@ export function addStarfall(tl: gsap.core.Timeline, stars: Star[], hero: Hero | 
       left: hero.to.left, top: hero.to.top, width: hero.to.width, height: hero.to.height, scale: 1,
       duration: GROW, ease: 'inout',
     }, start)
-    tl.to(heroEl, { opacity: 0, duration: GROW * 0.5, ease: 'none' }, start + GROW * 0.5)
-    end = Math.max(last, start + GROW)
-    return { last, heroStart: start, end, layer, done: () => layer.remove() }
+    let reveal = start + GROW * 0.5 // 아래 화면이 드러나기 시작하는 때
+    let heroEnd = start + GROW
+    if (hero.slide) {
+      // 카드의 그림은 프로젝트 화면이라서, 곧바로 README로 바뀌면 화면이 확 달라진다.
+      // 화면을 먼저 꽉 채워 잠깐 보여 준 뒤, 오른쪽으로 밀어내며 README를 드러낸다.
+      const HOLD = 0.3, SLIDE = 0.7
+      reveal = start + GROW + HOLD
+      heroEnd = reveal + SLIDE
+      tl.to(heroEl, { x: window.innerWidth - hero.to.left + 40, duration: SLIDE, ease: 'inout' }, reveal)
+    } else {
+      tl.to(heroEl, { opacity: 0, duration: GROW * 0.5, ease: 'none' }, reveal)
+    }
+    end = Math.max(last, heroEnd)
+    return { last, heroStart: start, reveal, heroEnd, slide: hero.slide, end, layer, done: () => layer.remove() }
   }
-  return { last, heroStart: last, end, layer, done: () => layer.remove() }
+  return { last, heroStart: last, reveal: last, heroEnd: last, slide: false, end, layer, done: () => layer.remove() }
 }

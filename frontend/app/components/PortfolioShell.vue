@@ -240,7 +240,7 @@ async function transition(toDetail: boolean, slug: string) {
       color: randomNeon(), thumb: projects.value[i]?.thumbnail ?? '', delay: 0, extra: randomExtra(),
     }))
     // 고른 카드는 남아서 커지고, 나머지는 구겨져 별똥별로 날아간다 (70ms 간격으로 출발)
-    const hero = clicked >= 0 && mainPane ? { ...flights[clicked]!, to: mainPane.getBoundingClientRect() } : null
+    const hero = clicked >= 0 && mainPane ? { ...flights[clicked]!, to: mainPane.getBoundingClientRect(), slide: !readmeClosed.value } : null
     const stars = flights.filter((_, i) => i !== clicked || !hero)
     stars.forEach((s, n) => { s.delay = Math.min(n * 0.07, 0.35) })
     const fx = addStarfall(tl, stars, hero)
@@ -252,8 +252,17 @@ async function transition(toDetail: boolean, slug: string) {
     }
     tl.fromTo('.pf-nav__all', { opacity: 0 }, { opacity: 1, duration: 0.3, clearProps: 'opacity' }, 0.3)
     // 커지는 카드 아래에서 실제 상세 화면이 겹쳐 나타나고, 배지가 이어서 자리 잡는다
-    if (mainPane) { gsap.set(mainPane, { opacity: 0 }); tl.fromTo(mainPane, { opacity: 0, scale: 0.97 }, { opacity: 1, scale: 1, duration: 0.35, ease: 'out', clearProps: 'opacity,transform' }, fx.heroStart + 0.2) }
-    if (badges.length) { gsap.set(badges, { opacity: 0 }); tl.fromTo(badges, { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.25, stagger: 0.05, ease: 'out', clearProps: 'opacity,transform' }, fx.heroStart + 0.45) }
+    if (mainPane) {
+      gsap.set(mainPane, { opacity: 0 })
+      // README가 메인이면: 화면이 오른쪽으로 밀려 나가는 동안 README가 왼쪽에서 살짝 따라 들어온다. 화면이 메인이면 그 자리에서 겹쳐 나타난다.
+      if (fx.slide) {
+        // 화면이 자리를 다 덮은 뒤에야 README를 켠다 (커지는 동안 뒤로 비치지 않게)
+        tl.set(mainPane, { opacity: 1, x: -48 }, fx.reveal - 0.05)
+        tl.to(mainPane, { x: 0, duration: 0.7, ease: 'inout', clearProps: 'opacity,transform' }, fx.reveal)
+      }
+      else tl.fromTo(mainPane, { opacity: 0, scale: 0.97 }, { opacity: 1, scale: 1, duration: 0.35, ease: 'out', clearProps: 'opacity,transform' }, fx.heroStart + 0.2)
+    }
+    if (badges.length) { gsap.set(badges, { opacity: 0 }); tl.fromTo(badges, { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.25, stagger: 0.05, ease: 'out', clearProps: 'opacity,transform' }, fx.slide ? fx.heroEnd - 0.25 : fx.heroStart + 0.45) }
     return
   }
 
