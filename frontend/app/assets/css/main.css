@@ -272,7 +272,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 
 /* 종이비행기 레이어 */
 /* 프로젝트 사이를 필름처럼 넘길 때 잠깐 띄우는 띠 */
-.pf-film { position: fixed; z-index: 40; overflow: hidden; border-radius: var(--r-lg); pointer-events: none; background: #15171c; }
+.pf-film { position: fixed; z-index: 40; overflow: hidden; border-radius: var(--r-lg); pointer-events: none; background: var(--paper); }
 .pf-film__strip { position: absolute; inset: 0 0 auto 0; will-change: transform; }
 .pf-film__frame { position: relative; overflow: hidden; border-radius: var(--r-lg); }
 .pf-film__frame + .pf-film__frame { margin-top: var(--film-gap); }
