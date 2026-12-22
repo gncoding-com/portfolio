@@ -60,16 +60,37 @@ type Item = (typeof projects.value)[number]
 const ordered = ref<Item[]>([])
 const listRef = ref<{ $el: HTMLElement } | null>(null)
 const listEl = computed(() => listRef.value?.$el ?? null)
-const drag = reactive({ id: 0, active: false, saving: false, message: '' })
-let dragStart = { y: 0, pointer: 0, before: '' }
+const drag = reactive({ id: 0, active: false, settling: 0, saving: false, message: '' })
+let dragStart = { y: 0, pointer: 0, before: '', grab: 0 }
+let lastY = 0
+const rowEls = () => [...(listEl.value?.children ?? [])] as HTMLElement[]
+const rowOf = (id: number) => rowEls().find((el) => Number(el.dataset.id) === id)
+const shiftOf = (el: HTMLElement) => Number.parseFloat(el.style.translate.split(' ')[1] ?? '0') || 0
+
+// 끄는 줄은 포인터를 따라다닌다. 줄의 원래 자리와 포인터 사이의 차이만큼 옮긴다.
+function follow() {
+  const el = rowOf(drag.id), list = listEl.value
+  if (!el || !list) return
+  const home = el.getBoundingClientRect().top - shiftOf(el)
+  const box = list.getBoundingClientRect()
+  const top = Math.min(Math.max(lastY - dragStart.grab, box.top - 12), box.bottom - el.offsetHeight + 12)
+  el.style.translate = `0 ${top - home}px`
+}
 watch(projects, (v) => { if (!drag.id) ordered.value = [...v] }, { immediate: true })
 const orderKey = () => ordered.value.map((p) => p.id).join(',')
+
+// 순서가 바뀐 줄이 미끄러지는 움직임은 Vue 의 <TransitionGroup> (move 클래스) 이 맡는다
+function reorder(from: number, to: number) {
+  moveItem(from, to)
+  return nextTick(() => { if (drag.id) follow() })
+}
 
 function onRowDown(e: PointerEvent, id: number) {
   if (e.button !== 0 || drag.saving || ordered.value.length < 2) return
   if ((e.target as HTMLElement).closest('button, input')) return
   drag.id = id; drag.active = false
-  dragStart = { y: e.clientY, pointer: e.pointerId, before: orderKey() }
+  const row = e.currentTarget as HTMLElement
+  dragStart = { y: e.clientY, pointer: e.pointerId, before: orderKey(), grab: e.clientY - row.getBoundingClientRect().top }
   window.addEventListener('pointermove', onRowMove)
   window.addEventListener('pointerup', onRowUp)
   window.addEventListener('pointercancel', onRowUp)
@@ -81,18 +102,23 @@ function onRowMove(e: PointerEvent) {
     drag.active = true
   }
   e.preventDefault()
-  const rows = [...(listEl.value?.children ?? [])] as HTMLElement[]
+  lastY = e.clientY
+  follow()
+  const rows = rowEls()
   const from = ordered.value.findIndex((p) => p.id === drag.id)
-  if (from < 0) return
-  // 포인터가 다른 줄의 가운데를 넘어가면 그 자리로 옮긴다
+  const me = rows[from]
+  if (from < 0 || !me) return
+  // 끄는 줄의 가운데가 다른 줄의 가운데를 넘어가면 그 자리로 옮긴다.
+  // 다른 줄은 미끄러지는 중일 수 있어서, 움직임이 끝난 자리(offsetTop)로 비교한다.
+  const listTop = listEl.value!.getBoundingClientRect().top - listEl.value!.offsetTop
+  const center = me.getBoundingClientRect().top + me.offsetHeight / 2
   let to = from
   for (let i = 0; i < rows.length; i++) {
-    const r = rows[i]!.getBoundingClientRect()
-    const mid = r.top + r.height / 2
-    if (i < from && e.clientY < mid) { to = i; break }
-    if (i > from && e.clientY > mid) to = i
+    const mid = listTop + rows[i]!.offsetTop + rows[i]!.offsetHeight / 2
+    if (i < from && center < mid) { to = i; break }
+    if (i > from && center > mid) to = i
   }
-  if (to !== from) moveItem(from, to)
+  if (to !== from) reorder(from, to)
 }
 function moveItem(from: number, to: number) {
   const next = [...ordered.value]
@@ -107,7 +133,16 @@ function onRowUp(e: PointerEvent) {
   window.removeEventListener('pointercancel', onRowUp)
   const changed = orderKey() !== dragStart.before
   // 끈 직후의 클릭으로 제목 링크가 열리지 않게 한다
-  if (drag.active) { skipClick = true; setTimeout(() => { skipClick = false }, 0) }
+  if (drag.active) {
+    skipClick = true; setTimeout(() => { skipClick = false }, 0)
+    // 놓으면 포인터 위치에서 제자리로 부드럽게 내려앉는다 (CSS transition, is-settling)
+    const id = drag.id, el = rowOf(id)
+    if (el && Math.abs(shiftOf(el)) > 0.5) {
+      drag.settling = id
+      requestAnimationFrame(() => { el.style.translate = '' })
+      setTimeout(() => { if (drag.settling === id) drag.settling = 0 }, 320)
+    } else if (el) el.style.translate = ''
+  }
   drag.id = 0; drag.active = false
   if (changed) saveOrder()
 }
@@ -120,8 +155,7 @@ function onRowKey(e: KeyboardEvent, id: number) {
   const to = from + d
   if (from < 0 || to < 0 || to >= ordered.value.length) return
   e.preventDefault()
-  moveItem(from, to)
-  nextTick(() => (listEl.value?.children[to] as HTMLElement | undefined)?.focus())
+  reorder(from, to).then(() => rowEls()[to]?.focus())
   saveOrder()
 }
 let skipClick = false
@@ -298,8 +332,8 @@ async function saveProfile() {
         </div>
         <TransitionGroup ref="listRef" tag="ul" name="ad-move" class="ad-list" :class="{ 'is-dragging': drag.active }">
           <li
-            v-for="p in ordered" :key="p.id"
-            :class="{ 'is-editing': form.id === p.id, 'is-dragged': drag.active && drag.id === p.id }"
+            v-for="p in ordered" :key="p.id" :data-id="p.id"
+            :class="{ 'is-editing': form.id === p.id, 'is-dragged': drag.active && drag.id === p.id, 'is-settling': drag.settling === p.id }"
             :tabindex="ordered.length > 1 ? 0 : undefined"
             :aria-label="ordered.length > 1 ? `${p.title}. 위아래 화살표로 순서를 바꿀 수 있어요` : undefined"
             @pointerdown="onRowDown($event, p.id)" @keydown="onRowKey($event, p.id)" @click.capture="onRowClick" @dragstart.prevent"
@@ -467,10 +501,15 @@ async function saveProfile() {
 .ad-list li[tabindex] img { touch-action: none; }
 .ad-list li:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ad-list.is-dragging, .ad-list.is-dragging li { cursor: grabbing; }
-.ad-list li.is-dragged { position: relative; z-index: 1; scale: 1.015; box-shadow: 0 0 0 2px var(--accent), 0 12px 28px rgb(0 0 0 / 0.16); }
-.ad-move-move { transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
-.ad-list li.is-dragged.ad-move-move { transition: none; }
-@media (prefers-reduced-motion: reduce) { .ad-move-move { transition: none; } }
+.ad-list li[tabindex] { transition: box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1), scale 0.26s cubic-bezier(0.22, 1, 0.36, 1); }
+.ad-list li.is-dragged, .ad-list li.is-settling { position: relative; z-index: 1; }
+.ad-list li.is-dragged { scale: 1.02; box-shadow: 0 0 0 2px var(--accent), 0 16px 32px rgb(0 0 0 / 0.18); will-change: translate; }
+.ad-list li.is-settling { transition: translate 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1), scale 0.26s cubic-bezier(0.22, 1, 0.36, 1); }
+.ad-list.is-dragging { user-select: none; }
+/* 자리가 바뀐 줄은 TransitionGroup 이 붙이는 move 클래스로 미끄러진다. 끄는 줄은 포인터를 따라가므로 제외 */
+.ad-list li.ad-move-move { transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1), scale 0.26s cubic-bezier(0.22, 1, 0.36, 1); }
+.ad-list li.is-dragged.ad-move-move { transition: box-shadow 0.26s, scale 0.26s; }
+@media (prefers-reduced-motion: reduce) { .ad-list li[tabindex], .ad-list li.ad-move-move, .ad-list li.is-settling { transition: none; } }
 .ad-list img { width: 96px; height: 60px; object-fit: cover; border-radius: 8px; flex: none; background: var(--panel); }
 .ad-list__text { display: grid; min-width: 0; flex: 1; }
 .ad-list__title { font-weight: 650; text-decoration: none; justify-self: start; }
