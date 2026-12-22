@@ -91,3 +91,26 @@ cd frontend && npm i && npm run dev   # NUXT_BACKEND_URL 기본값 http://localh
 | `COOKIE_SECURE` | HTTPS로 서비스하면 `true` |
 | `GITHUB_TOKEN` | 비공개 저장소 README를 폼에서 가져올 때만 (읽기 권한) |
 | `SEED_SAMPLES` | 처음 실행할 때 샘플 프로젝트를 넣을지 |
+
+## 백엔드 없이 정적 사이트로 올리기 (Netlify)
+
+보여주기용으로 프론트만 올릴 수 있어요. 내용은 `frontend/snapshot/` 에 구워 둔 스냅샷을 쓰고, `/admin` 은 빠져요.
+
+```sh
+cd frontend
+npm run snapshot          # 백엔드가 떠 있을 때. 지금 내용을 snapshot/ 에 굽는다 (BACKEND_URL 기본값 http://localhost:4000)
+npm run generate:static   # .output/public 에 정적 파일 생성
+```
+
+- Netlify에 저장소를 연결하면 루트의 `netlify.toml` 대로 빌드해요 (base `frontend`, 결과 `.output/public`).
+- 직접 올릴 때는 `frontend/.output/public` 폴더를 Netlify Drop에 끌어다 놓으면 돼요.
+- 프로젝트나 상단 문구를 바꾼 뒤에는 `npm run snapshot` 을 다시 실행하고 커밋해야 반영돼요.
+
+## 휴대폰에서 개발 서버 보기 (Tailscale)
+
+```sh
+cd frontend && npm run dev:host   # 모든 주소에서 접속 허용
+```
+
+같은 Tailscale 네트워크의 기기에서 `http://<PC의 Tailscale 주소>:3000` 으로 열어요.
+
