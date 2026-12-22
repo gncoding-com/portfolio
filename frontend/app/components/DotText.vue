@@ -20,7 +20,7 @@ onMounted(() => {
   const fine = matchMedia('(hover: hover) and (pointer: fine)')
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
 
-  let w = 0, h = 0, r = 1, n = 0, color = '#15171c'
+  let w = 0, h = 0, r = 1, n = 0, color = '#15171c', small = false
   let homeX = new Float32Array(0), homeY = new Float32Array(0) // 제자리
   let offX = new Float32Array(0), offY = new Float32Array(0) // 제자리에서 벗어난 정도
   let velX = new Float32Array(0), velY = new Float32Array(0)
@@ -39,8 +39,10 @@ onMounted(() => {
     const cs = getComputedStyle(el)
     const fontSize = parseFloat(cs.fontSize)
     color = cs.color // 글자색 그대로 (진짜 글자는 label 에서만 투명하게 한다)
-    const step = Math.max(1.15, fontSize / 24) // 작은 글자는 읽을 수 있게 아주 촘촘하게
-    r = step * (step < 2 ? 0.52 : 0.42)
+    // 작은 글자(소개 문장)는 점을 아주 작고 촘촘하게 찍어 글자 획이 또렷하게 보이게 한다
+    small = fontSize < 24
+    const step = small ? 0.7 : Math.max(1.15, fontSize / 24)
+    r = small ? step / 2 : step * (step < 2 ? 0.52 : 0.42)
     // 글자를 실제 글자와 같은 자리에 그려서 점 자리를 뽑는다 (2배로 그려 가장자리를 또렷하게)
     const S = 3
     const probe = document.createElement('canvas')
@@ -69,7 +71,7 @@ onMounted(() => {
     for (let y = step / 2; y < box.height; y += step) {
       for (let x = step / 2; x < box.width; x += step) {
         const a = data[(Math.floor(y * S) * probe.width + Math.floor(x * S)) * 4 + 3]!
-        if (a > (step < 2 ? 70 : 110)) cells.push(x + PAD, y + PAD)
+        if (a > (small ? 96 : step < 2 ? 70 : 110)) cells.push(x + PAD, y + PAD)
       }
     }
     n = cells.length / 2
@@ -90,6 +92,12 @@ onMounted(() => {
   function paint() {
     ctx!.clearRect(0, 0, w, h)
     ctx!.fillStyle = color
+    if (small) {
+      // 아주 작은 점은 네모로 찍는다 (원보다 가장자리가 덜 번지고 그리는 것도 빠르다)
+      const d = r * 2
+      for (let k = 0; k < n; k++) ctx!.fillRect(homeX[k]! + offX[k]! - r, homeY[k]! + offY[k]! - r, d, d)
+      return
+    }
     ctx!.beginPath()
     for (let k = 0; k < n; k++) {
       const x = homeX[k]! + offX[k]!, y = homeY[k]! + offY[k]!
