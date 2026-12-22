@@ -12,6 +12,8 @@ const FOLLOW = 0.6 // 커서 속도를 점이 물려받는 정도
 const LINK = DOT * 5 // 이 거리 안의 점끼리 선으로 잇는다
 const TAU = Math.PI * 2
 const HOT_SCALE = 5.75 // 누를 수 있는 요소 위에서 포인터 지름을 이만큼 키운다 (활성화 표시). 처음 정한 2.3배의 2.5배
+const HEAD = DOT * 3 // 평소 머리 반지름(px). 처음 크기의 2배
+const RING = DOT * 1.5 * HOT_SCALE // 커진 원의 반지름(px). 머리 크기와 상관없이 지름 약 52px
 const HOT_LINE = 1.5 // 커진 포인터의 테두리 두께(px). 커져도 굵어지지 않는다
 const HOT_EASE = 0.09 // 커지고 줄어드는 데 걸리는 시간 상수(초)
 // 클릭이나 hover 효과가 있는 요소
@@ -101,11 +103,11 @@ export default defineNuxtPlugin(() => {
     }
     // 머리: 번지는 빛 + 흰 심지
     if (!inside) return
-    const s = DOT * 1.5
+    const s = HEAD
     // 누를 수 있는 요소 위: 머리는 그대로 두고, 얇은 테두리의 원이 바깥으로 커진다 (안은 아주 옅게 비친다)
     if (scale > 1) {
       const k = (scale - 1) / (HOT_SCALE - 1)
-      ctx!.beginPath(); ctx!.arc(headX, headY, s * scale, 0, TAU)
+      ctx!.beginPath(); ctx!.arc(headX, headY, s + (RING - s) * k, 0, TAU)
       ctx!.fillStyle = rgba(0.08 * k); ctx!.fill()
       ctx!.lineWidth = HOT_LINE; ctx!.strokeStyle = rgba(0.9 * k); ctx!.stroke()
     }
