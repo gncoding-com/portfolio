@@ -323,6 +323,14 @@ app.register(async (admin) => {
     return { ok: true }
   })
 
+  // 입력 중인 내용을 저장 전에 미리 보기 (공개 화면과 같은 변환·걸러내기를 거친다)
+  admin.post<{ Body: { content?: string; readme_type?: string } }>('/api/admin/preview', async (req, reply) => {
+    const content = String(req.body?.content ?? ''), type = String(req.body?.readme_type ?? 'md')
+    if (!(README_TYPES as readonly string[]).includes(type)) return reply.code(422).send({ errors: ['형식은 md 또는 html 이어야 해요'] })
+    if (Buffer.byteLength(content) > MAX_README) return reply.code(422).send({ errors: ['내용이 너무 길어요 (200KB까지)'] })
+    return renderReadme(content, type as ReadmeType)
+  })
+
   // ---------- 작업일지 (processes) ----------
   admin.get<{ Params: { id: string } }>('/api/admin/projects/:id/logs', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })

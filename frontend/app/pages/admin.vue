@@ -412,16 +412,7 @@ async function saveProfile() {
                             <label class="ad-field"><span>제목 <em>필수</em></span><input v-model="logForm.title" maxlength="120" required></label>
                             <label class="ad-field"><span>날짜 <em>필수</em></span><input v-model="logForm.target_date" type="date" required></label>
                             <label class="ad-field ad-full"><span>부제</span><input v-model="logForm.sub_title" maxlength="200" placeholder="한 줄 요약"></label>
-                            <div class="ad-field ad-full">
-                              <div class="ad-readme-head">
-                                <span>내용</span>
-                                <div class="ad-tabs ad-tabs--small" role="group" aria-label="내용 형식">
-                                  <button type="button" :aria-pressed="logForm.readme_type === 'md'" @click="logForm.readme_type = 'md'">Markdown</button>
-                                  <button type="button" :aria-pressed="logForm.readme_type === 'html'" @click="logForm.readme_type = 'html'">HTML</button>
-                                </div>
-                              </div>
-                              <textarea v-model="logForm.content" rows="10" spellcheck="false" aria-label="내용" />
-                            </div>
+                            <ContentEditor v-model="logForm.content" v-model:type="logForm.readme_type" label="내용" :rows="10" />
                             <ul v-if="logState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in logState.errors" :key="e">{{ e }}</li></ul>
                             <div class="ad-full ad-actions">
                               <button type="button" class="pf-btn" @click="logState.editing = 0">취소</button>
@@ -503,23 +494,15 @@ async function saveProfile() {
             <label><span>인프라</span><input v-model="form.infra" placeholder="Docker, AWS"></label>
           </fieldset>
 
-          <div class="ad-field ad-full">
-            <div class="ad-readme-head">
-              <span>README</span>
-              <div class="ad-readme-tools">
-                <div class="ad-tabs ad-tabs--small" role="group" aria-label="README 형식">
-                  <button type="button" :aria-pressed="form.readme_type === 'md'" @click="form.readme_type = 'md'">Markdown</button>
-                  <button type="button" :aria-pressed="form.readme_type === 'html'" @click="form.readme_type = 'html'">HTML</button>
-                </div>
-                <label class="pf-btn ad-file"><Icon name="doc" />파일 불러오기<input type="file" accept=".md,.html,.htm,text/markdown,text/html,text/plain" @change="onReadmeFile"></label>
-              </div>
-            </div>
-            <textarea v-model="form.readme" rows="22" spellcheck="false" required />
+          <ContentEditor v-model="form.readme" v-model:type="form.readme_type" label="README" :rows="22" required>
+            <template #tools>
+              <label class="pf-btn ad-file"><Icon name="doc" />파일 불러오기<input type="file" accept=".md,.html,.htm,text/markdown,text/html,text/plain" @change="onReadmeFile"></label>
+            </template>
             <small class="ad-muted">
               <template v-if="form.readme_type === 'md'">Markdown으로 자유롭게 적어요. <code>```mermaid</code> 코드 블록은 그림으로 그려요. 이미지는 주소(https://...)로 넣어 주세요.</template>
               <template v-else>HTML을 그대로 보여주되 스크립트, iframe, 이벤트 속성 같은 위험한 부분은 걸러내요.</template>
             </small>
-          </div>
+          </ContentEditor>
 
           <ul v-if="formState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in formState.errors" :key="e">{{ e }}</li></ul>
           <div class="ad-full ad-actions">
@@ -583,7 +566,7 @@ async function saveProfile() {
 .ad-inline { display: flex; gap: 8px; }
 .ad-inline input { flex: 1; }
 .ad-inline .pf-btn { height: 48px; flex: none; }
-.ad-readme-head { display: flex; justify-content: space-between; align-items: center; }
+.ad-readme-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .ad-file { position: relative; overflow: hidden; }
 .ad-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .ad-thumb__drop { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: var(--r-md); border: 1px dashed var(--gray-300); background: var(--gray-50); overflow: hidden; text-align: center; font-size: 0.875rem; cursor: pointer; transition: border-color 0.2s var(--quint); }
@@ -657,6 +640,11 @@ async function saveProfile() {
 .ad-tabs--small button { height: 30px; padding: 0 12px; font-size: 0.8125rem; }
 .ad-login .ad-card { margin-top: 16px; }
 .ad-readme-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.ad-preview { border: 1px solid var(--gray-300); border-radius: var(--r-md); background: var(--surface); padding: 16px 20px; overflow: auto; max-height: 70vh; }
+.ad-preview > p { margin: 0; font-size: 0.875rem; }
+.ad-preview .pf-rd-body { max-width: 76ch; transition: opacity 0.2s var(--quint); }
+.ad-preview .pf-rd-body.is-loading { opacity: 0.5; }
+.ad-preview .pf-rd-body > :first-child { margin-top: 0; }
 .ad-skills { border: 0; padding: 0; margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; }
 .ad-skills legend { grid-column: 1 / -1; padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 0.875rem; color: var(--ink-2); }
 .ad-skills legend .ad-muted { font-size: 0.8125rem; margin-left: 6px; }
