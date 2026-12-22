@@ -241,15 +241,15 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf.is-animating .pf-card { z-index: 2; }
 .pf-nav__all { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin-bottom: 12px; border-radius: var(--r-md); color: var(--ink-2); font-weight: 600; font-size: 0.9375rem; text-decoration: none; }
 .pf-nav__all:hover { background: var(--fill); color: var(--ink); }
-.pf--detail .pf-cards { display: flex; flex-direction: column; gap: 2px; }
+.pf--detail .pf-cards { display: flex; flex-direction: column; gap: 0; }
 /* 사이드바 항목: 바탕 없이 글자로만 구분한다. 고르지 않은 항목은 조금 작고, 올리면 크기만 돌아온다 (색은 그대로) */
-.pf--detail .pf-card__link { padding: 5px 12px; border-radius: var(--r-md); color: var(--ink-2); }
+.pf--detail .pf-card__link { padding: 2px 12px; border-radius: var(--r-md); color: var(--ink-2); }
 .pf--detail .pf-card__title { font-weight: 400; font-size: 0.8125rem; transition: font-size 0.25s var(--quint), color 0.2s var(--quint); }
 .pf--detail .pf-card__link:hover .pf-card__title { font-size: 0.875rem; }
 .pf--detail .pf-card__link { display: flex; align-items: center; gap: 10px; }
 .pf--detail .pf-card.is-current .pf-card__link { color: var(--blue-700); }
 .pf--detail .pf-card.is-current .pf-card__link { padding-top: 8px; padding-bottom: 2px; }
-.pf--detail .pf-card.is-current .pf-card__title, .pf--detail .pf-card.is-current .pf-card__link:hover .pf-card__title { font-weight: 400; font-size: 1.0625rem; }
+.pf--detail .pf-card.is-current .pf-card__title, .pf--detail .pf-card.is-current .pf-card__link:hover .pf-card__title { font-weight: 700; font-size: 1.0625rem; }
 
 .pf-detail { position: relative; min-width: 0; height: 100dvh; padding: 16px; }
 .pf-detail__inner { display: flex; flex-direction: column; height: 100%; }
@@ -482,6 +482,8 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
   .pf-nav__all { font-size: 0; gap: 0; width: 40px; justify-content: center; padding: 0; }
   .pf--detail .pf-cards { flex-direction: row; }
   .pf--detail .pf-card { flex: none; }
+  .pf--detail .pf-cards { align-items: center; }
+  .pf--detail .pf-card.is-current .pf-card__link { padding: 2px 12px; }
   .pf-readme__body { padding-top: 64px; }
   .pf-mode { display: none; }
   .pf--detail .pf-card__link { border-radius: var(--r-md); }
