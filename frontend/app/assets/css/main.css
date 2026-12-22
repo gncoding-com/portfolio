@@ -100,6 +100,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 
 /* ---------- 메인 갤러리 ---------- */
 .pf { min-height: 100dvh; }
+/* 메인(프로젝트 목록) 화면의 바탕은 흰색. 상세와 관리 화면은 회색 바탕 위의 흰 면 그대로 */
+body:has(.pf--gallery) { background: var(--surface); }
 .pf--gallery { padding: clamp(28px, 5vw, 72px) clamp(20px, 4vw, 56px) 0; max-width: 1680px; margin: 0 auto; }
 
 .pf-intro { display: flex; align-items: flex-end; gap: 24px 32px; flex-wrap: wrap; }
@@ -183,13 +185,24 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 
 /* 보기 방식 토글: 왼쪽 목록 맨 위에 고정 */
 .pf-index .pf-view { position: absolute; top: 20px; left: 0; z-index: 2; }
-.pf-view { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: var(--r-md); background: var(--fill); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-.pf-view__thumb { position: absolute; inset: 4px auto 4px 4px; width: calc(50% - 4px); border-radius: var(--r-sm); background: var(--surface); box-shadow: var(--shadow-1); transition: transform 0.3s var(--quint); }
-.pf-view.is-grid .pf-view__thumb { transform: translateX(100%); }
-.pf-view button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; background: none; border-radius: var(--r-sm); color: var(--ink-3); font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: color 0.2s var(--quint), transform 0.15s var(--quint); }
-.pf-view button[aria-pressed='true'] { color: var(--ink); }
-.pf-view button:active { transform: scale(0.96); }
-.pf-view .icon { width: 16px; height: 16px; }
+.pf-view { position: relative; display: inline-flex; align-items: center; gap: 18px; height: 40px; }
+/* 글자와 아이콘만. 켜진 쪽은 글자가 커지고, 바뀌는 순간 파란색이 글자를 타고 한 번 흘러간다 */
+.pf-view button { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0; border: 0; background: none; color: var(--gray-500); font: inherit; font-size: 0.9375rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1; cursor: pointer; transition: color 0.3s var(--quint), font-size 0.35s var(--quint), font-weight 0.35s var(--quint); }
+.pf-view button[aria-pressed='true'] { color: var(--ink); font-size: 1.375rem; font-weight: 700; }
+.pf-view button:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 4px; border-radius: var(--r-sm); }
+.pf-view .icon { width: 0.95em; height: 0.95em; flex: none; }
+.pf-view__ch { display: inline-block; }
+.pf-view__label { display: inline-block; white-space: nowrap; }
+.pf-view button > .pf-view__ch { display: inline-flex; }
+@media (hover: hover) { .pf-view button[aria-pressed='false']:hover { color: var(--gray-700); } }
+@media (prefers-reduced-motion: no-preference) {
+  .pf-view button.is-wave .pf-view__ch { animation: pf-view-wave 0.62s var(--quint) both; animation-delay: calc(var(--i) * 70ms); }
+}
+@keyframes pf-view-wave {
+  0% { transform: translateY(0); color: inherit; }
+  40% { transform: translateY(-0.22em); color: var(--blue-500); }
+  100% { transform: translateY(0); color: inherit; }
+}
 
 @media (max-width: 899px) {
   .pf-view, .pf-home.is-grid .pf-index { display: none; }

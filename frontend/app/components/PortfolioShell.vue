@@ -64,6 +64,14 @@ function ghostOf(src: HTMLElement, layer: HTMLElement) {
   layer.appendChild(g)
   return g
 }
+// 보기 토글: 글자와 아이콘만. 누른 쪽에 파란 물결이 한 번 지나간다 (CSS animation, is-wave)
+const VIEWS = [{ mode: 'list', label: '리스트' }, { mode: 'grid', label: '그리드' }] as const
+const viewWave = ref<'list' | 'grid' | null>(null)
+function pickView(mode: 'list' | 'grid') {
+  if (mode !== homeMode.value) viewWave.value = mode
+  setHomeMode(mode)
+}
+
 async function setHomeMode(mode: 'list' | 'grid') {
   if (mode === homeMode.value) return
   localStorage.setItem(HOME_MODE_KEY, mode)
@@ -410,9 +418,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <section v-if="view === 'gallery' && projects.length" ref="homeEl" class="pf-home" :class="{ 'is-grid': homeMode === 'grid', 'is-flipping': homeFlipping }" aria-label="프로젝트">
       <nav class="pf-index" aria-label="프로젝트 이름">
         <div class="pf-view" role="group" aria-label="보기 방식" :class="{ 'is-grid': homeMode === 'grid' }">
-          <span class="pf-view__thumb" aria-hidden="true" />
-          <button type="button" :aria-pressed="homeMode === 'list'" @click="setHomeMode('list')"><Icon name="list" />리스트</button>
-          <button type="button" :aria-pressed="homeMode === 'grid'" @click="setHomeMode('grid')"><Icon name="grid" />그리드</button>
+          <button
+            v-for="v in VIEWS" :key="v.mode" type="button" :aria-pressed="homeMode === v.mode" :aria-label="v.label"
+            :class="{ 'is-wave': viewWave === v.mode }" @click="pickView(v.mode)"
+          >
+            <span class="pf-view__ch" style="--i: 0" aria-hidden="true"><Icon :name="v.mode" /></span>
+            <span class="pf-view__label" aria-hidden="true"><span v-for="(ch, i) in v.label" :key="i" class="pf-view__ch" :style="{ '--i': i + 1 }">{{ ch }}</span></span>
+          </button>
         </div>
         <ol>
           <li v-for="(p, i) in projects" :key="p.slug" :class="{ 'is-active': p.slug === homeProject?.slug }">
