@@ -28,7 +28,7 @@ type BadgeId = 'gh' | 'pill'
 const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos', pill: 'pf:pill-pos' }
 const GAP = 12
 const PILL_W = 116 // 배지는 모두 같은 크기
-const PILL_H = 36
+const PILL_H = 40
 const stageSize = reactive({ w: 0, h: 0 })
 // 우측 상단 기준. 기본값: GitHub 배지가 구석, 다른 배지가 그 왼쪽
 const pos = reactive<Record<BadgeId, { right: number; top: number }>>({

@@ -94,3 +94,6 @@ cd frontend && npm run dev:host   # 모든 주소에서 접속 허용
 
 같은 Tailscale 네트워크의 기기에서 `http://<PC의 Tailscale 주소>:3000` 으로 열어요.
 
+## 디자인
+
+색, 글자, 모양, 부품 기준은 [docs/design-guide.md](docs/design-guide.md)에 있어요. 흰색, 회색, 파란색만 쓰는 대시보드 컨셉이에요.

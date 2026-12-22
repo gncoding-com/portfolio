@@ -20,7 +20,7 @@ onMounted(() => {
   const fine = matchMedia('(hover: hover) and (pointer: fine)')
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
 
-  let w = 0, h = 0, r = 1, n = 0, color = '#15171c', small = false
+  let w = 0, h = 0, r = 1, n = 0, color = '#191f28', small = false
   let homeX = new Float32Array(0), homeY = new Float32Array(0) // 제자리
   let offX = new Float32Array(0), offY = new Float32Array(0) // 제자리에서 벗어난 정도
   let velX = new Float32Array(0), velY = new Float32Array(0)

@@ -20,7 +20,7 @@ async function drawMermaid() {
     securityLevel: 'strict',
     theme: 'base',
     fontFamily: 'Pretendard Variable, Pretendard, sans-serif',
-    themeVariables: { primaryColor: '#f4f2ee', primaryBorderColor: '#c9c3b8', primaryTextColor: '#1a1b1e', lineColor: '#8a857c', fontSize: '14px' },
+    themeVariables: { primaryColor: '#ffffff', primaryBorderColor: '#d1d6db', primaryTextColor: '#191f28', lineColor: '#8b95a1', fontSize: '14px' },
   })
   await mermaid.run({ nodes: Array.from(nodes) })
 }

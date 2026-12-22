@@ -3,7 +3,8 @@
 // 2) 고른 카드는 기다리지 않고 곧바로 커지며 상세 화면이 된다. 별똥별은 그 위로 날아간다.
 import { gsap } from 'gsap'
 
-export const NEON = ['#45e6ff', '#c4ff55', '#ff5bd6', '#a78bfa', '#ffbd5b', '#69f0ae']
+// 별똥별 색: 파란 계열만 쓴다 (docs/design-guide.md)
+export const NEON = ['#3182f6', '#4593fc', '#64a8ff', '#90c2ff', '#2272eb', '#1b64da']
 export const randomNeon = () => NEON[Math.floor(Math.random() * NEON.length)]!
 export const randomExtra = () => 0.1 + Math.random() * 0.2
 
@@ -73,7 +74,7 @@ export function addStarfall(tl: gsap.core.Timeline, stars: Star[], hero: Hero | 
 
     const star = document.createElement('div')
     star.className = 'pf-star'
-    star.style.setProperty('--neon', s.color)
+    star.style.setProperty('--star', s.color)
     layer.appendChild(star)
 
     const seed = RING.map(() => Math.random())
