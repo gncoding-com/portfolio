@@ -53,7 +53,7 @@ export function addStarfall(tl: gsap.core.Timeline, stars: Star[], hero: Hero | 
     heroEl.className = 'pf-flight-card pf-flight-hero'
     Object.assign(heroEl.style, { left: `${hero.from.left}px`, top: `${hero.from.top}px`, width: `${hero.from.width}px`, height: `${hero.from.height}px`, backgroundImage: `url("${hero.thumb}")` })
     layer.appendChild(heroEl)
-    tl.fromTo(heroEl, { scale: 1 }, { scale: 1.04, duration: 0.5, ease: 'out' }, 0)
+    tl.fromTo(heroEl, { scale: 1 }, { scale: 1.04, duration: 0.3, ease: 'out' }, 0)
   }
 
   for (const s of stars) {
@@ -77,8 +77,8 @@ export function addStarfall(tl: gsap.core.Timeline, stars: Star[], hero: Hero | 
     layer.appendChild(star)
 
     const seed = RING.map(() => Math.random())
-    const CRUMPLE = 0.62, FLY = 0.7 + s.extra
-    const t0 = 0.08 + s.delay
+    const CRUMPLE = 0.34, FLY = 0.36 + s.extra * 0.5 // 고른 카드가 기다리는 시간을 줄이려고 구겨짐과 비행을 절반으로
+    const t0 = 0.04 + s.delay
     const ball = Math.max(0.12, 46 / s.from.width) // 공 크기 약 46px
     const c = { k: 0 }
     // 구겨지기: 두 번 움켜쥐듯 (조금 → 꽉) 오그라들며 살짝 돈다
@@ -90,7 +90,7 @@ export function addStarfall(tl: gsap.core.Timeline, stars: Star[], hero: Hero | 
     tl.to(paper, { opacity: 1, duration: CRUMPLE * 0.8, ease: 'none' }, t0 + CRUMPLE * 0.1)
 
     // 별똥별: 공이 빛으로 바뀌며 곧바로 날아간다 (구겨짐이 끝나기 전에 출발해 이어진다)
-    const f0 = t0 + CRUMPLE - 0.1
+    const f0 = t0 + CRUMPLE - 0.08
     const p = { t: 0 }
     const place = () => {
       const u = p.t, v = 1 - u
@@ -114,7 +114,7 @@ export function addStarfall(tl: gsap.core.Timeline, stars: Star[], hero: Hero | 
   // 별똥별이 다 도착한 뒤, 고른 카드가 커지며 상세 화면 자리를 채운다
   let end = last
   if (hero && heroEl) {
-    const start = Math.max(0.5, last - 0.05)
+    const start = Math.max(0.3, last - 0.08)
     const GROW = 0.7
     tl.fromTo(hero.item, { opacity: 0, x: -8 }, { opacity: 1, x: 0, duration: 0.3, ease: 'out', clearProps: 'opacity,transform' }, start)
     tl.to(heroEl, {

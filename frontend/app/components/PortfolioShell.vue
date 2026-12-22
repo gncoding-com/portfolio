@@ -3,7 +3,6 @@
 // 갤러리 → 상세: 고르지 않은 카드는 구겨져 별똥별로 사이드바에 꽂히고, 그 뒤 고른 카드가 커지며 상세 화면이 된다 (utils/starfall.ts).
 // 상세 → 메인: 상세가 사라지고 메인의 세 열(이름 / 썸네일 / 설명)이 떠오른다.
 import { gsap } from 'gsap'
-import { Flip } from 'gsap/Flip'
 import type { Project } from '~~/shared/types'
 
 if (import.meta.client) setupMotion()
@@ -46,40 +45,122 @@ const HOME_MODE_KEY = 'pf:home-mode'
 const homeMode = ref<'list' | 'grid'>('list')
 const homeEl = ref<HTMLElement>()
 onMounted(() => { if (localStorage.getItem(HOME_MODE_KEY) === 'grid') homeMode.value = 'grid' })
+// 리스트 ↔ 그리드 전환.
+// 바꾸기 전과 후의 화면 위치를 재서, 모든 요소가 '지금 있는 자리'에서 출발해 새 자리로 한 번에 이어져 움직인다.
+// - 썸네일: 같은 요소가 위치와 크기를 바꾸며 이동
+// - 제목: 왼쪽 목록의 이름이 썸네일 아래 제목으로 날아가 합쳐지고, 반대로는 떨어져 나와 목록으로 돌아간다 (복제본이 이동)
+// - 오른쪽 설명: 서서히 사라지고 서서히 나타난다
+// - 머리말과 토글: 스크롤 위치가 바뀌어도 튀지 않게 같이 미끄러진다
 let homeFlip: gsap.core.Timeline | null = null
+const homeFlipping = ref(false) // 전환 중에는 CSS 전환을 끈다 (클래스는 Vue가 다시 쓰므로 반응형 값으로 붙인다)
+const SWITCH = 0.85
+type Box = { x: number, y: number, w: number, h: number }
+const boxOf = (el: Element): Box => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }
+function ghostOf(src: HTMLElement, layer: HTMLElement) {
+  const r = src.getBoundingClientRect(), cs = getComputedStyle(src)
+  const g = src.cloneNode(true) as HTMLElement
+  Object.assign(g.style, {
+    position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0',
+    font: cs.font, letterSpacing: cs.letterSpacing, color: cs.color, textAlign: cs.textAlign, lineHeight: cs.lineHeight,
+    whiteSpace: cs.whiteSpace, transformOrigin: '0 0', pointerEvents: 'none', opacity: cs.opacity,
+  })
+  layer.appendChild(g)
+  return g
+}
 async function setHomeMode(mode: 'list' | 'grid') {
   if (mode === homeMode.value) return
   localStorage.setItem(HOME_MODE_KEY, mode)
   const el = homeEl.value
-  if (!el || reduced()) { homeMode.value = mode; await nextTick(); pickHome(); return }
+  if (!el || reduced() || matchMedia('(max-width: 899px)').matches) { homeMode.value = mode; await nextTick(); pickHome(); return }
   homeFlip?.progress(1)
+  const q = <T extends HTMLElement>(sel: string) => Array.from(el.querySelectorAll<T>(sel))
+  const titleSel = (m: 'list' | 'grid') => (m === 'list' ? '.pf-index__name' : '.pf-reel__cap strong')
 
-  // 썸네일은 같은 요소라서, 지금 자리에서 새 자리로 미끄러지듯 옮겨 간다 (GSAP Flip).
-  // 리스트에만 있는 이름·설명은 먼저 물러나고, 새 배치에만 있는 글자는 썸네일이 자리 잡을 즈음 떠오른다.
-  const side = el.querySelectorAll('.pf-index ol, .pf-brief')
-  if (mode === 'grid') await gsap.to(side, { opacity: 0, duration: 0.16, ease: 'quint' })
-  const items = gsap.utils.toArray<HTMLElement>('.pf-reel__item', el)
-  const state = Flip.getState(items, { props: 'opacity' })
-  el.classList.add('is-flipping')
+  // 1) 바꾸기 전 위치
+  const items = q('.pf-reel__item')
+  const intro = shell.value?.querySelector<HTMLElement>('.pf-intro') ?? null
+  const toggle = el.querySelector<HTMLElement>('.pf-view')
+  const before = {
+    items: items.map((it) => ({ box: boxOf(it), opacity: Number(getComputedStyle(it).opacity) })),
+    intro: intro ? boxOf(intro) : null,
+    toggle: toggle ? boxOf(toggle) : null,
+  }
+  const layer = document.createElement('div')
+  layer.className = 'pf-switch-layer'
+  layer.setAttribute('aria-hidden', 'true')
+  document.body.appendChild(layer)
+  // 제목 복제본 (지금 모양 그대로), 사라질 글자들의 복제본
+  const titleGhosts = q(titleSel(homeMode.value)).map((t) => ghostOf(t, layer))
+  const fading = (homeMode.value === 'list' ? q('.pf-brief__inner, .pf-index__no') : q('.pf-reel__cap span')).map((t) => ghostOf(t, layer))
+
+  // 2) 배치 바꾸기 (CSS 전환은 끄고, 스크롤 위치를 맞춘다)
+  homeFlipping.value = true
   homeMode.value = mode
   await nextTick()
-  gsap.set(side, { clearProps: 'opacity' })
   if (mode === 'list') document.querySelector<HTMLElement>(`.pf-reel__item[data-slug="${homeSlug.value}"]`)?.scrollIntoView({ block: 'center' })
   else window.scrollTo(0, 0)
   pickHome()
   await nextTick()
 
-  const tl = gsap.timeline({ onComplete: () => { el.classList.remove('is-flipping'); gsap.set(items, { clearProps: 'all' }); homeFlip = null } })
+  // 3) 바꾼 뒤 위치를 (아무것도 움직이기 전에) 한꺼번에 잰 다음, 각 요소를 '전 위치'에 놓고 출발시킨다
+  const realTitles = q(titleSel(mode))
+  const after = {
+    items: items.map((it) => { const cs = getComputedStyle(it); return { box: boxOf(it), opacity: Number(cs.opacity), scale: new DOMMatrixReadOnly(cs.transform === 'none' ? undefined : cs.transform).a || 1 } }),
+    titles: realTitles.map((t) => { const cs = getComputedStyle(t); return { box: boxOf(t), fontSize: parseFloat(cs.fontSize), color: cs.color } }),
+    intro: intro ? boxOf(intro) : null,
+    toggle: toggle ? boxOf(toggle) : null,
+  }
+  const ease = 'switch'
+  const tl = gsap.timeline({
+    defaults: { duration: SWITCH, ease },
+    onComplete: () => {
+      layer.remove()
+      gsap.set([...items, ...q('.pf-index__name, .pf-reel__cap, .pf-reel__cap strong, .pf-reel__cap span, .pf-brief, .pf-index__no'), intro, toggle].filter(Boolean), { clearProps: 'all' })
+      // 인라인 변형을 지운 직후에 CSS 전환을 다시 켜면 그 차이가 전환으로 재생되어 튄다. 두 프레임 뒤에 켠다.
+      requestAnimationFrame(() => requestAnimationFrame(() => { homeFlipping.value = false }))
+      homeFlip = null
+    },
+  })
   homeFlip = tl
-  tl.add(Flip.from(state, { duration: 0.65, ease: 'inout', stagger: 0.035, scale: true, props: 'opacity', zIndex: 2 }), 0)
-  if (mode === 'grid') tl.fromTo(el.querySelectorAll('.pf-reel__cap'), { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.35, ease: 'out', stagger: 0.035, clearProps: 'opacity,transform' }, 0.4)
-  else tl.fromTo(el.querySelectorAll('.pf-index ol, .pf-brief'), { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'out', clearProps: 'opacity' }, 0.35)
+
+  items.forEach((it, i) => {
+    const b = before.items[i]!
+    const { box: a, opacity: o1, scale: s1 } = after.items[i]! // s1: 최종 CSS 배율 (리스트의 비활성 썸네일은 0.7)
+    // 변형이 없을 때의 배치 상자 (CSS 배율은 가운데 기준). 왼쪽 위를 기준점으로 삼아 직접 옮긴다.
+    const w0 = a.w / s1, h0 = a.h / s1
+    const x0 = a.x + a.w / 2 - w0 / 2, y0 = a.y + a.h / 2 - h0 / 2
+    // 썸네일은 항목의 맨 위에 있으므로, 왼쪽 위와 폭을 맞추면 썸네일이 전 위치와 정확히 겹친다
+    tl.fromTo(it,
+      { transformOrigin: '0 0', x: b.box.x - x0, y: b.box.y - y0, scale: b.box.w / w0, opacity: b.opacity, zIndex: 2 },
+      { x: a.x - x0, y: a.y - y0, scale: s1, opacity: o1 }, 0)
+  })
+
+  // 제목: 복제본이 새 제목 자리로 이동하며 글자 크기와 색이 바뀐다. 진짜 제목은 끝날 때 나타난다.
+  gsap.set(realTitles, { opacity: 0 })
+  titleGhosts.forEach((g, i) => {
+    const target = realTitles[i]
+    if (!target) { tl.to(g, { opacity: 0, duration: 0.3 }, 0); return }
+    const from = boxOf(g), to = after.titles[i]!
+    const k = to.fontSize / parseFloat(getComputedStyle(g).fontSize)
+    g.style.width = 'max-content'
+    tl.to(g, { x: to.box.x - from.x, y: to.box.y - from.y, scale: k, color: to.color, opacity: 1 }, 0)
+    tl.set(target, { opacity: 1 }, SWITCH)
+    tl.set(g, { opacity: 0 }, SWITCH)
+  })
+  // 사라지는 글자는 서서히, 새로 생기는 글자는 썸네일이 자리 잡을 즈음 서서히
+  tl.to(fading, { opacity: 0, duration: 0.5, ease: 'none' }, 0)
+  const appearing = mode === 'list' ? q('.pf-brief, .pf-index__no') : q('.pf-reel__cap span')
+  tl.fromTo(appearing, { opacity: 0 }, { opacity: (i, t) => Number(getComputedStyle(t as Element).opacity) || 1, duration: 0.55, ease: 'none' }, SWITCH * 0.45)
+
+  // 머리말과 토글은 스크롤이 바뀐 만큼 미끄러진다
+  if (intro && before.intro && after.intro) tl.fromTo(intro, { y: before.intro.y - after.intro.y }, { y: 0 }, 0)
+  if (toggle && before.toggle && after.toggle) tl.fromTo(toggle, { x: before.toggle.x - after.toggle.x, y: before.toggle.y - after.toggle.y }, { x: 0, y: 0 }, 0)
 }
 
 let homeRaf = 0
 function pickHome() {
   homeRaf = 0
-  if (view.value !== 'gallery') return
+  if (view.value !== 'gallery' || homeFlip) return // 전환 중에는 썸네일이 움직이고 있어 위치로 고를 수 없다
   const mid = window.innerHeight / 2
   let best = '', bestD = Infinity
   document.querySelectorAll<HTMLElement>('.pf-reel__item').forEach((el) => {
@@ -166,10 +247,10 @@ async function transition(toDetail: boolean, slug: string) {
       from: from[i]!, to: item.getBoundingClientRect(), item,
       color: randomNeon(), thumb: projects.value[i]?.thumbnail ?? '', delay: 0, extra: randomExtra(),
     }))
-    // 고른 카드는 남아서 커지고, 나머지는 구겨져 별똥별로 날아간다 (70ms 간격으로 출발)
+    // 고른 카드는 남아서 커지고, 나머지는 구겨져 별똥별로 날아간다 (35ms 간격으로 출발)
     const hero = clicked >= 0 && mainPane ? { ...flights[clicked]!, to: mainPane.getBoundingClientRect() } : null
     const stars = flights.filter((_, i) => i !== clicked || !hero)
-    stars.forEach((s, n) => { s.delay = Math.min(n * 0.07, 0.35) })
+    stars.forEach((s, n) => { s.delay = Math.min(n * 0.035, 0.18) })
     const fx = addStarfall(tl, stars, hero)
     tl.eventCallback('onComplete', () => { fx.done(); active = null; animating.value = false; focusAfter(true, prevSlug) })
     if (listBg.value) {
@@ -323,7 +404,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <div v-if="view === 'detail'" ref="listBg" class="pf-listbg" aria-hidden="true" />
 
     <p v-if="view === 'gallery' && !projects.length" class="pf-empty">아직 등록된 프로젝트가 없어요.</p>
-    <section v-if="view === 'gallery' && projects.length" ref="homeEl" class="pf-home" :class="{ 'is-grid': homeMode === 'grid' }" aria-label="프로젝트">
+    <section v-if="view === 'gallery' && projects.length" ref="homeEl" class="pf-home" :class="{ 'is-grid': homeMode === 'grid', 'is-flipping': homeFlipping }" aria-label="프로젝트">
       <nav class="pf-index" aria-label="프로젝트 이름">
         <div class="pf-view" role="group" aria-label="보기 방식" :class="{ 'is-grid': homeMode === 'grid' }">
           <span class="pf-view__thumb" aria-hidden="true" />

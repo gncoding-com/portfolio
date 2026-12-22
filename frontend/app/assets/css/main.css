@@ -128,7 +128,9 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 @media (hover: hover) { .pf-home.is-grid .pf-reel__item:hover .pf-reel__thumb { transform: translateY(-4px); box-shadow: var(--shadow-2); } }
 
 /* 보기 전환 중에는 Flip이 위치와 크기를 직접 움직이므로 CSS 전환을 끈다 */
-.pf-home.is-flipping .pf-reel__item { transition: none; }
+.pf-home.is-flipping .pf-reel__item, .pf-home.is-flipping .pf-reel__thumb, .pf-home.is-flipping .pf-index li, .pf-home.is-flipping .pf-index__link, .pf-home.is-flipping .pf-index__no { transition: none; }
+.pf-switch-layer { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
+.pf-switch-layer > * { will-change: transform, opacity; }
 
 /* 보기 방식 토글: 왼쪽 목록 맨 위에 고정 */
 .pf-index .pf-view { position: absolute; top: 20px; left: 0; z-index: 2; }
