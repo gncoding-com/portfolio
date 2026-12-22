@@ -79,6 +79,30 @@ function layoutDefaults() {
     row++
   }
 }
+/**
+ * 놓은 자리에 들어갈 수 없으면(다른 배지나 일지 닫기 버튼과 겹치거나 간격보다 가까우면) 거기서 가장 가까운 빈자리를 돌려준다.
+ * 가장 가까운 빈자리는 가로·세로 좌표가 각각 "놓은 그대로"이거나 "어떤 배지의 가장자리(간격 포함)나 무대 끝에 딱 붙은 값"인
+ * 조합 중에 있으므로, 그 조합을 모두 확인해서 제일 가까운 것을 고른다.
+ */
+function nearestFree(id: BadgeId, right: number, top: number) {
+  const W = stageSize.w, H = stageSize.h
+  const maxL = Math.max(GAP, W - PILL_W - GAP), maxT = Math.max(GAP, H - PILL_H - GAP)
+  const x0 = Math.min(Math.max(W - right - PILL_W, GAP), maxL), y0 = Math.min(Math.max(top, GAP), maxT)
+  const spots = BADGES.filter((o) => o !== id && exists(o)).map((o) => rest.value[o])
+  if (activeLog.value) spots.push(CLOSE_SLOT)
+  const boxes = spots.map((q) => { const l = W - q.right - PILL_W; return { l: l - GAP, t: q.top - GAP, r: l + PILL_W + GAP, b: q.top + PILL_H + GAP } })
+  const free = (x: number, y: number) => x >= GAP && x <= maxL && y >= GAP && y <= maxT && !boxes.some((o) => x < o.r - 0.5 && x + PILL_W > o.l + 0.5 && y < o.b - 0.5 && y + PILL_H > o.t + 0.5)
+  if (free(x0, y0)) return { right: W - x0 - PILL_W, top: y0 }
+  const xs = [x0, GAP, maxL, ...boxes.flatMap((o) => [o.l - PILL_W, o.r])]
+  const ys = [y0, GAP, maxT, ...boxes.flatMap((o) => [o.t - PILL_H, o.b])]
+  let best: { x: number; y: number; d: number } | null = null
+  for (const x of xs) for (const y of ys) {
+    if (!free(x, y)) continue
+    const d = Math.hypot(x - x0, y - y0)
+    if (!best || d < best.d) best = { x, y, d }
+  }
+  return best ? { right: W - best.x - PILL_W, top: best.y } : constrain(id, right, top)
+}
 const slotRect = () => {
   const l = stageSize.w - pos.pill.right - PILL_W
   return { l, t: pos.pill.top, r: l + PILL_W, b: pos.pill.top + PILL_H, w: PILL_W, h: PILL_H }
@@ -203,7 +227,7 @@ function onUp(e: PointerEvent) {
     suppressClick = true
     // 비켜났던 배지는 제자리로 돌아오고, 놓은 자리가 다른 배지와 겹치면 끌던 배지가 가장 가까운 빈자리로 미끄러져 들어간다
     for (const o of BADGES) delete dodge[o]
-    Object.assign(pos[drag.id], constrain(drag.id, pos[drag.id].right, pos[drag.id].top))
+    Object.assign(pos[drag.id], nearestFree(drag.id, pos[drag.id].right, pos[drag.id].top))
     save(drag.id)
   }
   drag = null
