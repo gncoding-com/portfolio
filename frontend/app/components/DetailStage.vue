@@ -331,14 +331,17 @@ function onLogsWheel(e: WheelEvent) {
         <div class="pf-pane__body pf-readme">
           <div ref="logBody" class="pf-readme__body">
             <header class="pf-rd-head">
-              <p class="pf-rd-head__cat"><span class="pf-status">작업일지 · {{ logDate(activeLog.date) }}</span></p>
-              <h1 id="log-title">{{ activeLog.title }}</h1>
+              <!-- 날짜는 제목의 오른쪽 아래에 글자로만 둔다 -->
+              <div class="pf-log-title">
+                <h1 id="log-title">{{ activeLog.title }}</h1>
+                <time class="pf-log-title__date" :datetime="activeLog.date">{{ logDate(activeLog.date) }}</time>
+              </div>
               <p v-if="activeLog.summary" class="pf-rd-head__summary">{{ activeLog.summary }}</p>
             </header>
             <article class="pf-rd-sec pf-prose pf-rd-body" v-html="activeLog.html" />
           </div>
         </div>
-        <button type="button" class="pf-btn pf-btn--float pf-pane__open" @click="logId = 0"><Icon name="close" />일지 닫기</button>
+        <button type="button" class="pf-btn pf-btn--float pf-log-close" @click="logId = 0"><Icon name="close" />일지 닫기</button>
       </section>
     </Transition>
   </div>

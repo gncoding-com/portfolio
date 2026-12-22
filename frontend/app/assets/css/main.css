@@ -39,6 +39,7 @@
   --r-xl: 20px;
   --shadow-1: 0 1px 3px rgb(0 27 55 / 0.08), 0 4px 12px -4px rgb(0 27 55 / 0.1);
   --shadow-blue: 0 1px 3px rgb(49 130 246 / 0.1), 0 4px 14px -4px rgb(49 130 246 / 0.18); /* 배지: 아주 연한 파란 그림자 */
+  --shadow-red: 0 1px 3px rgb(240 68 82 / 0.1), 0 4px 14px -4px rgb(240 68 82 / 0.2);
   --shadow-2: 0 2px 6px rgb(0 27 55 / 0.08), 0 16px 36px -12px rgb(0 27 55 / 0.22);
   color-scheme: light;
 }
@@ -303,6 +304,13 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-logs-enter-active, .pf-logs-leave-active { transition: height 0.32s var(--quint), margin-bottom 0.32s var(--quint), opacity 0.2s var(--quint); }
 .pf-logs-enter-from, .pf-logs-leave-to { height: 0; margin-bottom: 0; opacity: 0; }
 .pf-pane--log.is-main { z-index: 8; background: var(--surface); }
+/* 일지 닫기: 왼쪽 위, 빨간 테두리 1px 와 연한 빨간 그림자 */
+.pf-log-close { position: absolute; left: 12px; top: 12px; z-index: 5; box-shadow: var(--shadow-red), inset 0 0 0 1px var(--red-500); }
+.pf-log-close .icon { color: var(--red-500); }
+.pf-log-close:hover { color: var(--red-500); background: var(--red-50); }
+.pf-pane--log .pf-readme__body { padding-top: 68px; }
+.pf-log-title { display: inline-flex; flex-direction: column; max-width: 100%; }
+.pf-log-title__date { align-self: flex-end; margin-top: 6px; font-size: 0.75rem; font-weight: 500; color: var(--gray-600); font-variant-numeric: tabular-nums; }
 .pf-logpane-enter-active { transition: opacity 0.24s var(--quint), transform 0.3s var(--quint); }
 .pf-logpane-leave-active { transition: opacity 0.16s var(--quint); }
 .pf-logpane-enter-from { opacity: 0; transform: translateY(12px); }
