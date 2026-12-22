@@ -271,7 +271,7 @@ async function transition(toDetail: boolean, slug: string) {
   animating.value = true
   const tl = gsap.timeline({ defaults: { ease: 'quint' }, onComplete: () => { active = null; animating.value = false; focusAfter(false, prevSlug) } })
   active = tl
-  tl.fromTo('.pf-intro', { opacity: 0, y: -12 }, { opacity: 1, y: 0, duration: 0.4, clearProps: 'opacity,transform' }, 0)
+  tl.fromTo('.pf-intro, .pf-toplinks', { opacity: 0, y: -12 }, { opacity: 1, y: 0, duration: 0.4, clearProps: 'opacity,transform' }, 0)
   tl.fromTo('.pf-reel', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, clearProps: 'opacity,transform' }, 0.05)
   tl.fromTo('.pf-index, .pf-brief', { opacity: 0 }, { opacity: 1, duration: 0.4, clearProps: 'opacity' }, 0.2)
 }
@@ -392,11 +392,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <h1 class="pf-intro__name"><DotText :text="profile?.name || '포트폴리오'" /></h1>
         <p v-if="profile?.intro" class="pf-intro__lead"><DotText :text="profile.intro" /></p>
       </div>
+    </header>
+    <!-- 연락처: 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다) -->
+    <div v-if="view === 'gallery'" class="pf-toplinks">
       <nav class="pf-intro__links" aria-label="연락처">
         <a v-if="profile?.github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
         <a v-if="profile?.email" :href="`mailto:${profile.email}`"><Icon name="mail" />{{ profile.email }}</a>
       </nav>
-    </header>
+    </div>
 
     <div v-if="view === 'detail'" ref="listBg" class="pf-listbg" aria-hidden="true" />
 
