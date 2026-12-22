@@ -11,6 +11,10 @@ const IDLE_MS = 100 // 이 시간 동안 안 움직이면 뿌리기를 멈춘다
 const FOLLOW = 0.6 // 커서 속도를 점이 물려받는 정도
 const LINK = DOT * 5 // 이 거리 안의 점끼리 선으로 잇는다
 const TAU = Math.PI * 2
+const HOT_SCALE = 2.3 // 누를 수 있는 요소 위에서 머리 지름을 이만큼 키운다 (활성화 표시)
+const HOT_EASE = 0.09 // 커지고 줄어드는 데 걸리는 시간 상수(초)
+// 클릭이나 hover 효과가 있는 요소
+const HOT = 'a[href], button:not(:disabled), summary, label, select, input:not(:disabled), textarea:not(:disabled), [role="button"], [tabindex]:not([tabindex="-1"]), .pf-badge'
 
 interface Dot { x: number, y: number, vx: number, vy: number, size: number, age: number, alpha: number }
 
@@ -42,6 +46,8 @@ export default defineNuxtPlugin(() => {
   let dots: Dot[] = []
   let x = 0, y = 0, prevX = 0, prevY = 0, vx = 0, vy = 0
   let seen = false, inside = false, lastMove = 0, budget = 0, raf = 0, lastT = 0
+  let hot = false, scale = 1 // 누를 수 있는 요소 위인지, 지금 머리 배율
+  const setHot = (el: Element | null) => { const v = !!el?.closest(HOT); if (v !== hot) { hot = v; wake() } }
 
   const wake = () => { if (!raf && enabled) { lastT = performance.now(); raf = requestAnimationFrame(frame) } }
   const resize = () => {
@@ -94,7 +100,7 @@ export default defineNuxtPlugin(() => {
     }
     // 머리: 번지는 빛 + 흰 심지
     if (!inside) return
-    const s = DOT * 1.5
+    const s = DOT * 1.5 * scale
     const glow = ctx!.createRadialGradient(headX, headY, 0, headX, headY, s * 2.5)
     glow.addColorStop(0, rgba(0.4)); glow.addColorStop(1, rgba(0))
     ctx!.fillStyle = glow
@@ -119,6 +125,9 @@ export default defineNuxtPlugin(() => {
     }
     prevX = x; prevY = y
     const lead = (v: number) => Math.max(-14, Math.min(14, v * 0.012))
+    const goal = hot && inside ? HOT_SCALE : 1
+    scale += (goal - scale) * (1 - Math.exp(-dt / HOT_EASE))
+    if (Math.abs(goal - scale) < 0.005) scale = goal
 
     const moving = inside && t - lastMove < IDLE_MS
     budget += dt
@@ -128,7 +137,7 @@ export default defineNuxtPlugin(() => {
 
     paint(dt, x + lead(vx), y + lead(vy))
     // 점이 다 사라지고 멈추면 그리기를 쉰다 (마지막 장면은 남는다)
-    if (dots.length || moving || Math.abs(vx) + Math.abs(vy) > 1) raf = requestAnimationFrame(frame)
+    if (dots.length || moving || scale !== goal || Math.abs(vx) + Math.abs(vy) > 1) raf = requestAnimationFrame(frame)
   }
 
   window.addEventListener('pointermove', (e) => {
@@ -137,10 +146,15 @@ export default defineNuxtPlugin(() => {
     inside = true
     x = e.clientX; y = e.clientY
     lastMove = performance.now()
+    setHot(e.target as Element | null)
     wake()
   }, { passive: true })
+  // 마우스는 가만히 있는데 스크롤이나 화면 전환으로 아래 요소가 바뀐 경우
+  const recheck = () => { if (inside && enabled) setHot(document.elementFromPoint(x, y)) }
+  window.addEventListener('scroll', recheck, { passive: true, capture: true })
+  router.afterEach(() => setTimeout(recheck, 300))
   // 창 밖이나 프로젝트 iframe 안으로 나가면 머리를 숨긴다 (그 안에서는 원래 포인터가 보인다)
-  const leave = () => { inside = false; wake() }
+  const leave = () => { inside = false; hot = false; wake() }
   document.addEventListener('mouseout', (e) => { if (!e.relatedTarget) leave() })
   document.addEventListener('pointerover', (e) => { if ((e.target as HTMLElement | null)?.tagName === 'IFRAME') leave() })
   window.addEventListener('blur', leave)
