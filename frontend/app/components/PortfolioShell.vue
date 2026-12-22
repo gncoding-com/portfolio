@@ -299,11 +299,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <h1 class="pf-intro__name">{{ profile?.name || '포트폴리오' }}</h1>
         <p v-if="profile?.intro" class="pf-intro__lead">{{ profile.intro }}</p>
       </div>
-      <div v-if="projects.length" class="pf-view" role="group" aria-label="보기 방식" :class="{ 'is-grid': homeMode === 'grid' }">
-        <span class="pf-view__thumb" aria-hidden="true" />
-        <button type="button" :aria-pressed="homeMode === 'list'" @click="setHomeMode('list')"><Icon name="list" />리스트</button>
-        <button type="button" :aria-pressed="homeMode === 'grid'" @click="setHomeMode('grid')"><Icon name="grid" />그리드</button>
-      </div>
       <nav class="pf-intro__links" aria-label="연락처">
         <a v-if="profile?.github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
         <a v-if="profile?.email" :href="`mailto:${profile.email}`"><Icon name="mail" />{{ profile.email }}</a>
@@ -315,6 +310,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <p v-if="view === 'gallery' && !projects.length" class="pf-empty">아직 등록된 프로젝트가 없어요.</p>
     <section v-if="view === 'gallery' && projects.length" ref="homeEl" class="pf-home" :class="{ 'is-grid': homeMode === 'grid' }" aria-label="프로젝트">
       <nav class="pf-index" aria-label="프로젝트 이름">
+        <div class="pf-view" role="group" aria-label="보기 방식" :class="{ 'is-grid': homeMode === 'grid' }">
+          <span class="pf-view__thumb" aria-hidden="true" />
+          <button type="button" :aria-pressed="homeMode === 'list'" @click="setHomeMode('list')"><Icon name="list" />리스트</button>
+          <button type="button" :aria-pressed="homeMode === 'grid'" @click="setHomeMode('grid')"><Icon name="grid" />그리드</button>
+        </div>
         <ol>
           <li v-for="(p, i) in projects" :key="p.slug" :class="{ 'is-active': p.slug === homeProject?.slug }">
             <NuxtLink :to="linkTo(p.slug)" class="pf-index__link" :aria-current="p.slug === homeProject?.slug ? 'true' : undefined" @click="onIndexClick($event, p.slug)">
