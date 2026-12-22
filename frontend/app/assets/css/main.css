@@ -38,6 +38,7 @@
   --r-lg: 16px;
   --r-xl: 20px;
   --shadow-1: 0 1px 3px rgb(0 27 55 / 0.08), 0 4px 12px -4px rgb(0 27 55 / 0.1);
+  --shadow-blue: 0 1px 3px rgb(49 130 246 / 0.1), 0 4px 14px -4px rgb(49 130 246 / 0.18); /* 배지: 아주 연한 파란 그림자 */
   --shadow-2: 0 2px 6px rgb(0 27 55 / 0.08), 0 16px 36px -12px rgb(0 27 55 / 0.22);
   color-scheme: light;
 }
@@ -243,16 +244,16 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   width: 116px; height: 40px; border-radius: var(--r-md);
   background: var(--surface); color: var(--gray-800);
-  box-shadow: var(--shadow-1), inset 0 0 0 1px var(--line);
+  box-shadow: var(--shadow-blue), inset 0 0 0 1px var(--blue-500);
   font-size: 0.875rem; font-weight: 600; text-decoration: none; white-space: nowrap;
   transition: box-shadow 0.2s ease, color 0.2s ease, transform 0.16s var(--quint);
 }
 .pf-badge .icon { width: 16px; height: 16px; color: var(--blue-500); }
 @media (hover: hover) {
-  .pf-badge:hover { color: var(--blue-700); box-shadow: var(--shadow-1), inset 0 0 0 1.5px var(--blue-500); }
+  .pf-badge:hover { color: var(--blue-700); box-shadow: var(--shadow-blue), inset 0 0 0 1.5px var(--blue-500); }
 }
 button.pf-badge { padding: 0; border: 0; font-family: inherit; }
-.pf-badge.is-on { color: var(--blue-700); background: var(--blue-50); box-shadow: var(--shadow-1), inset 0 0 0 1.5px var(--blue-500); }
+.pf-badge.is-on { color: var(--blue-700); background: var(--blue-50); box-shadow: var(--shadow-blue), inset 0 0 0 1.5px var(--blue-500); }
 /* 배지는 모두 끌어서 옮길 수 있다 (손잡이 없이 배지 자체를 끈다) */
 .pf-stage .pf-badge { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; cursor: pointer; }
 .pf-stage .pf-badge:active { transform: scale(0.97); }
