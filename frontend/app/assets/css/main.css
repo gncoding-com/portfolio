@@ -526,3 +526,6 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-cursor { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 9999; pointer-events: none; }
 html.has-pf-cursor, html.has-pf-cursor * { cursor: none !important; }
 html.has-pf-cursor iframe { cursor: auto !important; }
+/* 글자 입력 칸에서는 기본 포인터를 보여 준다 (plugins 의 FIELD 와 같은 범위) */
+html.has-pf-cursor textarea, html.has-pf-cursor input:not([type='file']):not([type='checkbox']):not([type='radio']):not([type='button']):not([type='submit']) { cursor: text !important; }
+html.has-pf-cursor select { cursor: pointer !important; }

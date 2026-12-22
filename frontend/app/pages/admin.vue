@@ -27,6 +27,7 @@ function handleAuth(e: unknown) {
 }
 
 // ---------- 로그인, 회원가입 ----------
+const AUTH_MODES = [{ value: 'login', label: '로그인' }, { value: 'signup', label: '회원가입' }] as const
 const auth = reactive({ mode: 'login' as 'login' | 'signup', email: '', password: '', confirm: '', name: '', errors: [] as string[], busy: false })
 async function doAuth() {
   auth.errors = []; notice.value = ''
@@ -401,10 +402,7 @@ async function saveProfile() {
     <main v-else-if="!me" class="ad-main ad-login">
       <h1>포트폴리오 관리</h1>
       <p v-if="notice" class="ad-notice" role="status">{{ notice }}</p>
-      <div class="ad-tabs" role="group" aria-label="로그인 또는 회원가입">
-        <button type="button" :aria-pressed="auth.mode === 'login'" @click="auth.mode = 'login'; auth.errors = []">로그인</button>
-        <button type="button" :aria-pressed="auth.mode === 'signup'" @click="auth.mode = 'signup'; auth.errors = []">회원가입</button>
-      </div>
+      <TextToggle class="ad-toggle ad-toggle--auth" :model-value="auth.mode" :options="AUTH_MODES" label="로그인 또는 회원가입" @update:model-value="auth.mode = $event; auth.errors = []" />
       <form class="ad-card ad-stack" @submit.prevent="doAuth">
         <label class="ad-field"><span>이메일</span><input v-model="auth.email" type="email" autocomplete="username" required></label>
         <label v-if="auth.mode === 'signup'" class="ad-field"><span>이름 (닉네임)</span><input v-model="auth.name" autocomplete="nickname" maxlength="40" required><small class="ad-muted">다른 계정과 겹치지 않아야 해요.</small></label>
@@ -457,6 +455,7 @@ async function saveProfile() {
             <Transition name="ad-unfold">
               <div v-if="logsFor === p.id" class="ad-logs">
                 <div class="ad-logs__inner">
+                  <p class="ad-logs__head"><Icon name="log" />작업 일지 <span>{{ logItems.length }}</span></p>
                   <TransitionGroup name="ad-move" tag="div" class="ad-logs__list">
                     <div v-for="l in logCards" :key="l.id" class="ad-log" :class="{ 'is-open': logState.editing === l.id, 'ad-log--new': l.id === NEW_LOG, 'is-off': (l as LogItem).active === false }">
                       <Transition name="ad-unfold" mode="out-in">
@@ -585,34 +584,48 @@ async function saveProfile() {
         <h2 id="trash-title">휴지통 <span class="ad-muted">{{ trashCount }}</span></h2>
         <ul v-if="trash.errors.length" class="ad-errors" role="alert"><li v-for="e in trash.errors" :key="e">{{ e }}</li></ul>
         <p v-if="!trashCount" class="ad-trash__empty">휴지통이 비어 있어요. 삭제한 항목이 여기에 모여요.</p>
-        <ul v-else class="ad-list ad-trash">
-          <li v-for="p in trash.projects" :key="`p${p.id}`">
-            <div class="ad-row">
-              <div class="ad-list__text">
-                <span class="ad-trash__kind">포트폴리오</span>
-                <strong>{{ p.title }}</strong>
-                <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.logs"> · 작업 일지 {{ p.logs }}개</template> · {{ trashDay(p.deleted_at) }} 삭제</span>
-              </div>
-              <div class="ad-list__actions">
-                <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${p.title} 복구`" @click="restoreTrash('projects', p.id)"><Icon name="undo" />복구</button>
-                <button type="button" class="pf-btn ad-purge" :disabled="!!trash.busy" :aria-label="`${p.title} 완전 삭제`" @click="purgeTrash('projects', p)"><Icon name="trash" />완전 삭제</button>
+        <template v-else>
+          <!-- 포트폴리오: 목록과 같은 썸네일 줄 -->
+          <template v-if="trash.projects.length">
+            <h3 class="ad-sub"><Icon name="grid" />포트폴리오 <span>{{ trash.projects.length }}</span></h3>
+            <ul class="ad-list ad-trash">
+              <li v-for="p in trash.projects" :key="`p${p.id}`">
+                <div class="ad-row">
+                  <img :src="`/api/admin/trash/projects/${p.id}/thumbnail`" alt="" width="96" height="60" loading="lazy">
+                  <div class="ad-list__text">
+                    <strong class="ad-list__title">{{ p.title }}</strong>
+                    <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.logs"> · 작업 일지 {{ p.logs }}개</template> · {{ trashDay(p.deleted_at) }} 삭제</span>
+                  </div>
+                  <div class="ad-list__actions">
+                    <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${p.title} 복구`" @click="restoreTrash('projects', p.id)"><Icon name="undo" />복구</button>
+                    <button type="button" class="pf-btn ad-danger" :disabled="!!trash.busy" :aria-label="`${p.title} 완전 삭제`" @click="purgeTrash('projects', p)"><Icon name="trash" />완전 삭제</button>
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </template>
+          <!-- 작업 일지: 타임라인 줄 (점, 날짜, 제목, 속한 포트폴리오) -->
+          <template v-if="trash.logs.length">
+            <h3 class="ad-sub"><Icon name="log" />작업 일지 <span>{{ trash.logs.length }}</span></h3>
+            <div class="ad-logs__inner ad-trashlogs">
+              <div class="ad-logs__list">
+                <div v-for="l in trash.logs" :key="`l${l.id}`" class="ad-log">
+                  <div class="ad-log__row">
+                    <div class="ad-log__text">
+                      <time :datetime="l.target_date">{{ logDate(l.target_date) }}</time>
+                      <strong>{{ l.title }}</strong>
+                      <span class="ad-muted">{{ l.portfolio_title }}의 일지 · {{ trashDay(l.deleted_at) }} 삭제</span>
+                    </div>
+                    <div class="ad-list__actions">
+                      <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${l.title} 복구`" @click="restoreTrash('logs', l.id)"><Icon name="undo" />복구</button>
+                      <button type="button" class="pf-btn ad-danger" :disabled="!!trash.busy" :aria-label="`${l.title} 완전 삭제`" @click="purgeTrash('logs', l)"><Icon name="trash" />완전 삭제</button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-          </li>
-          <li v-for="l in trash.logs" :key="`l${l.id}`">
-            <div class="ad-row">
-              <div class="ad-list__text">
-                <span class="ad-trash__kind">작업 일지</span>
-                <strong>{{ l.title }}</strong>
-                <span class="ad-muted">{{ l.portfolio_title }} · {{ logDate(l.target_date) }} · {{ trashDay(l.deleted_at) }} 삭제</span>
-              </div>
-              <div class="ad-list__actions">
-                <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${l.title} 복구`" @click="restoreTrash('logs', l.id)"><Icon name="undo" />복구</button>
-                <button type="button" class="pf-btn ad-purge" :disabled="!!trash.busy" :aria-label="`${l.title} 완전 삭제`" @click="purgeTrash('logs', l)"><Icon name="trash" />완전 삭제</button>
-              </div>
-            </div>
-          </li>
-        </ul>
+          </template>
+        </template>
       </section>
     </main>
   </div>
@@ -671,13 +684,36 @@ async function saveProfile() {
 .ad-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ad-list li { border-radius: var(--r-lg); background: var(--surface); }
 .ad-row { display: flex; align-items: center; gap: 16px; padding: 12px 16px 12px 12px; }
-.pf-btn.is-on { background: var(--blue-50); color: var(--blue-700); }
+/* 버튼: 사용자 화면의 배지와 같은 모양 (흰 바탕, 파란 테두리 1px, 연한 파란 그림자, 파란 아이콘). 저장 같은 주 버튼만 파란색으로 채운다 */
+.ad .pf-btn:not(.pf-btn--primary) { background: var(--surface); color: var(--gray-800); box-shadow: var(--shadow-blue), inset 0 0 0 1px var(--blue-500); transition: box-shadow 0.2s ease, color 0.2s ease, transform 0.16s var(--quint); }
+.ad .pf-btn:not(.pf-btn--primary) .icon { color: var(--blue-500); }
+.ad .pf-btn:not(.pf-btn--primary):hover { background: var(--surface); color: var(--blue-700); box-shadow: var(--shadow-blue), inset 0 0 0 2px var(--blue-500); }
+.ad .pf-btn:not(.pf-btn--primary):disabled { box-shadow: inset 0 0 0 1px var(--gray-300); color: var(--gray-500); }
+.ad .pf-btn:not(.pf-btn--primary):disabled .icon { color: var(--gray-500); }
+/* 켜진 버튼(작업 일지 펼침): 배지처럼 테두리가 3px 과 1px 사이를 오간다 */
+.ad .pf-btn.is-on { color: var(--blue-700); animation: pf-badge-on 1.4s ease-in-out infinite alternate; }
+/* 삭제 계열: 일지 닫기 버튼과 같은 빨간 테두리 */
+.ad .pf-btn.ad-danger { box-shadow: var(--shadow-red), inset 0 0 0 1px var(--red-500); }
+.ad .pf-btn.ad-danger .icon { color: var(--red-500); }
+.ad .pf-btn.ad-danger:hover { color: var(--red-500); background: var(--red-50); box-shadow: var(--shadow-red), inset 0 0 0 2px var(--red-500); }
 /* 작업 일지: 줄 아래로 펼쳐지는 카드 목록. 펼침은 Vue <Transition> 과 grid 0fr → 1fr 로 한다 */
 .ad-logs { display: grid; grid-template-rows: 1fr; cursor: auto; user-select: text; -webkit-user-select: text; }
-.ad-logs__inner { min-height: 0; overflow: hidden; }
-.ad-logs__list { display: grid; gap: 8px; padding: 4px 12px 12px; }
-.ad-logs__inner > p { padding: 0 12px 12px; }
-.ad-log { border-radius: var(--r-md); background: var(--gray-50); box-shadow: inset 0 0 0 1px var(--line); transition: background-color 0.2s var(--quint), box-shadow 0.2s var(--quint); }
+/* 작업 일지 영역: 포트폴리오 줄(흰 카드 + 썸네일)과 구분되도록 옅은 회색 면 위의 세로 타임라인으로 그린다 (사용자 화면의 작업일지 목록과 같은 점·선) */
+.ad-logs__inner { min-height: 0; overflow: hidden; background: var(--gray-50); border-radius: 0 0 var(--r-lg) var(--r-lg); box-shadow: inset 0 1px 0 var(--line); }
+.ad-logs__head, .ad-sub { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); }
+.ad-logs__head { padding: 14px 16px 10px; }
+.ad-logs__head .icon, .ad-sub .icon { width: 16px; height: 16px; color: var(--blue-500); }
+.ad-logs__head span, .ad-sub span { color: var(--ink-3); font-weight: 400; }
+.ad-sub { margin: 24px 0 10px; }
+.ad-sub:first-of-type { margin-top: 0; }
+.ad-logs__list { position: relative; display: grid; gap: 8px; padding: 0 16px 16px 44px; }
+.ad-logs__list::before { content: ''; position: absolute; left: 22px; top: 0; bottom: 16px; width: 2px; background: var(--gray-200); }
+.ad-logs__inner > p.ad-small { padding: 0 16px 16px 44px; }
+.ad-log::before { content: ''; position: absolute; left: -27px; top: 22px; width: 10px; height: 10px; border-radius: 50%; background: var(--gray-50); box-shadow: inset 0 0 0 2px var(--gray-400); transition: background-color 0.2s var(--quint), box-shadow 0.2s var(--quint); }
+.ad-log:hover::before { box-shadow: inset 0 0 0 2px var(--blue-500); }
+.ad-log.is-open::before { background: var(--blue-500); box-shadow: 0 0 0 3px var(--blue-100); }
+.ad-log--new::before { display: none; }
+.ad-log { position: relative; border-radius: var(--r-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); transition: background-color 0.2s var(--quint), box-shadow 0.2s var(--quint); }
 .ad-log.is-open { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--blue-500); }
 .ad-log--new:not(.is-open) { background: transparent; box-shadow: none; border: 1.5px dashed var(--gray-300); }
 .ad-log--new:not(.is-open):hover { border-color: var(--blue-500); background: var(--blue-50); }
@@ -686,8 +722,8 @@ async function saveProfile() {
 .ad-log__add .icon { width: 22px; height: 22px; }
 .ad-log__row { display: flex; align-items: center; gap: 16px; padding: 12px 12px 12px 16px; }
 .ad-log__text { display: grid; gap: 2px; min-width: 0; flex: 1; }
-.ad-log__text time { font-size: 0.75rem; font-weight: 600; color: var(--blue-700); font-variant-numeric: tabular-nums; }
-.ad-log__text strong { font-weight: 600; font-size: 0.9375rem; }
+.ad-log__text time { font-size: 0.75rem; font-weight: 500; color: var(--gray-600); font-variant-numeric: tabular-nums; }
+.ad-log__text strong { font-weight: 600; font-size: 0.875rem; }
 .ad-log__text .ad-muted { font-size: 0.8125rem; }
 .ad-log__form { display: grid; grid-template-rows: 1fr; }
 .ad-log__formin { min-height: 0; overflow: hidden; padding: 16px; gap: 16px 20px; grid-template-columns: minmax(0, 1fr) minmax(0, 220px); }
@@ -716,28 +752,28 @@ async function saveProfile() {
 a.ad-list__title:hover { color: var(--blue-700); }
 .ad-list__text .ad-muted { font-size: 0.875rem; }
 .ad-list__actions { display: flex; gap: 8px; flex: none; }
-.ad-danger:hover { color: var(--red-500); background: var(--red-50); }
 /* 비활성 항목: 자리는 그대로 두고 흐리게, 제목 옆에 회색 표시 */
 .ad-off { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--gray-200); color: var(--gray-700); font-size: 0.75rem; font-weight: 600; vertical-align: 1px; }
 .ad-list li.is-off > .ad-row img, .ad-list li.is-off > .ad-row .ad-list__text { opacity: 0.5; }
 .ad-log.is-off .ad-log__text { opacity: 0.55; }
-/* 휴지통: 완전 삭제는 되돌릴 수 없어서 평소에도 빨간 글자로 구분한다 */
-.ad-trash .ad-row { padding-left: 16px; }
-.ad-trash__kind { font-size: 0.75rem; font-weight: 600; color: var(--ink-3); }
+/* 휴지통: 포트폴리오(썸네일 줄)와 작업 일지(타임라인 줄)를 소제목으로 나눠 보여 준다 */
+.ad-trash img { filter: grayscale(1); opacity: 0.7; }
+.ad-trashlogs { border-radius: var(--r-lg); box-shadow: none; }
+.ad-trashlogs .ad-logs__list { padding-top: 16px; }
+.ad-trashlogs .ad-logs__list::before { top: 16px; }
 .ad-trash__empty { margin: 0; padding: 20px; border-radius: var(--r-lg); background: var(--surface); color: var(--ink-3); font-size: 0.9375rem; }
-.ad-purge { color: var(--red-500); }
-.ad-purge:hover { color: var(--red-500); background: var(--red-50); }
 @media (max-width: 600px) { .ad-row, .ad-log__row { flex-wrap: wrap; } .ad-list__actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; } }
 .ad-notice { margin: 16px 0 0; padding: 12px 16px; border-radius: var(--r-md); background: var(--blue-50); color: var(--blue-700); font-size: 0.875rem; font-weight: 500; }
 .ad-small { font-size: 0.8125rem; margin: 0; }
 .ad-mismatch { color: var(--red-500); font-weight: 500; }
-.ad-tabs { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; margin-top: 24px; border-radius: var(--r-md); background: var(--fill); }
-.ad-tabs button { height: 36px; padding: 0 18px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-3); font: inherit; font-size: 0.9375rem; font-weight: 600; cursor: pointer; transition: background-color 0.2s var(--quint), color 0.2s var(--quint); }
-.ad-tabs button[aria-pressed='true'] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1); }
-.ad-tabs--small { margin: 0; }
-.ad-tabs--small button { height: 30px; padding: 0 12px; font-size: 0.8125rem; }
+/* 토글: 사용자 화면의 글자 토글(TextToggle)을 그대로 쓴다 */
+.ad-toggle button { height: 32px; }
+.ad-readme-tools .ad-toggle + .ad-toggle { padding-left: 14px; border-left: 1px solid var(--line); }
+.ad-toggle--auth { margin-top: 24px; gap: 18px; }
+.ad-toggle--auth button { font-size: 0.9375rem; }
+.ad-toggle--auth button[aria-pressed='true'] { font-size: 1.125rem; }
 .ad-login .ad-card { margin-top: 16px; }
-.ad-readme-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.ad-readme-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
 /* 코드 뷰어 (형식이 HTML 일 때): 줄 번호 + 색칠한 pre 위에 투명한 textarea */
 .ad-code.is-code { display: grid; grid-template-columns: auto minmax(0, 1fr); border: 1px solid var(--gray-300); border-radius: var(--r-md); background: var(--gray-50); overflow: hidden; transition: border-color 0.2s var(--quint), box-shadow 0.2s var(--quint); }
 .ad-code.is-code:hover { border-color: var(--gray-400); }

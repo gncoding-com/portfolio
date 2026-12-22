@@ -1,6 +1,6 @@
 // 별자리 커서: 기본 마우스 포인터 대신, 빛나는 머리 점과 그 뒤로 흩어지며 서로 이어지는 작은 점들을 캔버스에 그린다.
 // 대장이 참고로 준 사이트의 포인터와 같은 느낌(빛나는 머리, 1.5초 남는 꼬리 점, 가까운 점끼리 연결선)으로 직접 구현했다. 색은 디자인 가이드의 파란색.
-// 마우스가 있는 환경에서만 켜고, 동작 줄이기 설정과 /admin(폼 입력 화면)에서는 끈다.
+// 마우스가 있는 환경에서만 켜고, 동작 줄이기 설정에서는 끈다. 글자 입력 칸 위에서는 머리를 숨기고 기본 포인터(입력 커서)를 보여 준다.
 const COLOR = [49, 130, 246] // #3182f6 (--blue-500)
 const DOT = 3 // 점 기본 크기(px)
 const PER_TICK = 6 // 한 번에 뿌리는 점 수
@@ -17,7 +17,9 @@ const RING = DOT * 1.5 * HOT_SCALE // 커진 원의 반지름(px). 머리 크기
 const HOT_LINE = 1.5 // 커진 포인터의 테두리 두께(px). 커져도 굵어지지 않는다
 const HOT_EASE = 0.09 // 커지고 줄어드는 데 걸리는 시간 상수(초)
 // 클릭이나 hover 효과가 있는 요소
-const HOT = 'a[href], button:not(:disabled), summary, label, select, input:not(:disabled), textarea:not(:disabled), [role="button"], [tabindex]:not([tabindex="-1"]), .pf-badge'
+const HOT = 'a[href], button:not(:disabled), summary, label, input:not(:disabled), [role="button"], [tabindex]:not([tabindex="-1"]):not(li), .pf-badge'
+// 글자를 입력하는 칸: 여기서는 기본 포인터가 필요하다
+const FIELD = 'textarea, select, input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])'
 
 interface Dot { x: number, y: number, vx: number, vy: number, size: number, age: number, alpha: number }
 
@@ -40,7 +42,7 @@ export default defineNuxtPlugin(() => {
   const router = useRouter()
   let enabled = false
   const sync = () => {
-    enabled = !router.currentRoute.value.path.startsWith('/admin')
+    enabled = true
     root.classList.toggle('has-pf-cursor', enabled)
     if (!enabled) { dots = []; ctx.clearRect(0, 0, w, h) }
   }
@@ -49,8 +51,11 @@ export default defineNuxtPlugin(() => {
   let dots: Dot[] = []
   let x = 0, y = 0, prevX = 0, prevY = 0, vx = 0, vy = 0
   let seen = false, inside = false, lastMove = 0, budget = 0, raf = 0, lastT = 0
-  let hot = false, scale = 1 // 누를 수 있는 요소 위인지, 지금 머리 배율
-  const setHot = (el: Element | null) => { const v = !!el?.closest(HOT); if (v !== hot) { hot = v; wake() } }
+  let hot = false, field = false, scale = 1 // 누를 수 있는 요소 위인지, 글자 입력 칸 위인지, 지금 머리 배율
+  const setHot = (el: Element | null) => {
+    const f = !!el?.closest(FIELD), v = !f && !!el?.closest(HOT)
+    if (v !== hot || f !== field) { hot = v; field = f; wake() }
+  }
 
   const wake = () => { if (!raf && enabled) { lastT = performance.now(); raf = requestAnimationFrame(frame) } }
   const resize = () => {
@@ -102,7 +107,7 @@ export default defineNuxtPlugin(() => {
       }
     }
     // 머리: 번지는 빛 + 흰 심지
-    if (!inside) return
+    if (!inside || field) return
     const s = HEAD
     // 누를 수 있는 요소 위: 머리는 그대로 두고, 얇은 테두리의 원이 바깥으로 커진다 (안은 아주 옅게 비친다)
     if (scale > 1) {
@@ -139,7 +144,7 @@ export default defineNuxtPlugin(() => {
     scale += (goal - scale) * (1 - Math.exp(-dt / HOT_EASE))
     if (Math.abs(goal - scale) < 0.005) scale = goal
 
-    const moving = inside && t - lastMove < IDLE_MS
+    const moving = inside && !field && t - lastMove < IDLE_MS
     budget += dt
     while (budget >= TICK) { budget -= TICK; if (seen && moving) emit() }
     for (const d of dots) d.age += dt

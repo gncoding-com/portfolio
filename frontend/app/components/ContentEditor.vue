@@ -9,6 +9,8 @@ const content = defineModel<string>({ required: true })
 const type = defineModel<ReadmeType>('type', { required: true })
 
 const mode = ref<'edit' | 'preview'>('edit')
+const TYPES = [{ value: 'md', label: 'Markdown' }, { value: 'html', label: 'HTML' }] as const
+const MODES = [{ value: 'edit', label: '수정', icon: 'edit' }, { value: 'preview', label: '미리보기', icon: 'eye' }] as const
 const state = reactive({ html: '', loading: false, error: '' })
 const box = ref<HTMLElement>()
 const area = ref<HTMLTextAreaElement>()
@@ -68,14 +70,8 @@ watch(type, () => { if (mode.value === 'preview') load() })
     <div class="ad-readme-head">
       <span>{{ props.label }}</span>
       <div class="ad-readme-tools">
-        <div class="ad-tabs ad-tabs--small" role="group" :aria-label="`${props.label} 형식`">
-          <button type="button" :aria-pressed="type === 'md'" @click="type = 'md'">Markdown</button>
-          <button type="button" :aria-pressed="type === 'html'" @click="type = 'html'">HTML</button>
-        </div>
-        <div class="ad-tabs ad-tabs--small" role="group" :aria-label="`${props.label} 보기`">
-          <button type="button" :aria-pressed="mode === 'edit'" @click="setMode('edit')">수정</button>
-          <button type="button" :aria-pressed="mode === 'preview'" @click="setMode('preview')">미리보기</button>
-        </div>
+        <TextToggle class="ad-toggle" :model-value="type" :options="TYPES" :label="`${props.label} 형식`" @update:model-value="type = $event" />
+        <TextToggle class="ad-toggle" :model-value="mode" :options="MODES" :label="`${props.label} 보기`" @update:model-value="setMode" />
         <slot name="tools" />
       </div>
     </div>

@@ -359,6 +359,14 @@ app.register(async (admin) => {
     }
   })
 
+  // 휴지통에 있는 포트폴리오의 썸네일. 공개 /media 는 삭제된 것을 내주지 않으므로 로그인한 관리자에게만 따로 준다.
+  admin.get<{ Params: { id: string } }>('/api/admin/trash/projects/:id/thumbnail', async (req, reply) => {
+    if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send()
+    const { rows } = await pool.query<{ thumbnail: string }>('SELECT thumbnail FROM portfolios WHERE id = $1 AND deleted', [req.params.id])
+    if (!rows[0]?.thumbnail) return reply.code(404).send()
+    return reply.header('content-type', 'image/webp').header('cache-control', 'private, max-age=300').header('x-content-type-options', 'nosniff').send(Buffer.from(rows[0].thumbnail, 'base64'))
+  })
+
   const trashKind = (k: string) => (k === 'projects' || k === 'logs' ? k : null)
 
   // 복구: 삭제 표시를 지운다
