@@ -93,10 +93,11 @@ async function setHomeMode(mode: 'list' | 'grid') {
   // 2) 배치 바꾸기 (CSS 전환은 끄고, 스크롤 위치를 맞춘다)
   homeFlipping.value = true
   homeMode.value = mode
+  // 리스트로 돌아오면 항상 첫 프로젝트부터 본다
+  if (mode === 'list' && projects.value[0]) homeSlug.value = projects.value[0].slug
   await nextTick()
-  if (mode === 'list') document.querySelector<HTMLElement>(`.pf-reel__item[data-slug="${homeSlug.value}"]`)?.scrollIntoView({ block: 'center' })
-  else window.scrollTo(0, 0)
-  pickHome()
+  window.scrollTo(0, 0)
+  if (mode !== 'list') pickHome()
   await nextTick()
 
   // 3) 바꾼 뒤 위치를 (아무것도 움직이기 전에) 한꺼번에 잰 다음, 각 요소를 '전 위치'에 놓고 출발시킨다
@@ -146,8 +147,9 @@ async function setHomeMode(mode: 'list' | 'grid') {
   })
   // 사라지는 글자는 서서히, 새로 생기는 글자는 썸네일이 자리 잡을 즈음 서서히
   tl.to(fading, { opacity: 0, duration: 0.5, ease: 'none' }, 0)
-  const appearing = mode === 'list' ? q('.pf-brief, .pf-index__no') : q('.pf-reel__cap span')
-  tl.fromTo(appearing, { opacity: 0 }, { opacity: (i, t) => Number(getComputedStyle(t as Element).opacity) || 1, duration: 0.55, ease: 'none' }, SWITCH * 0.45)
+  // 목록의 번호는 움직이지 않는다: 처음부터 첫 줄에만 보인다
+  const appearing = mode === 'list' ? q('.pf-brief') : q('.pf-reel__cap span')
+  tl.fromTo(appearing, { opacity: 0 }, { opacity: 1, duration: 0.55, ease: 'none' }, SWITCH * 0.45)
 
   // 머리말과 토글은 스크롤이 바뀐 만큼 미끄러진다
   if (intro && before.intro && after.intro) tl.fromTo(intro, { y: before.intro.y - after.intro.y }, { y: 0 }, 0)
