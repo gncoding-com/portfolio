@@ -46,12 +46,19 @@ async function doLogout() {
 }
 
 // ---------- 목록 ----------
-const { data: site, refresh: refreshSite } = await usePortfolio()
-const projects = computed(() => site.value?.projects ?? [])
+const { data: site, refresh: refreshPublic } = await usePortfolio()
+// 목록은 관리용 API에서 받는다 (공개 화면에서 숨긴 비활성 항목도 자리 그대로 보여야 한다)
+interface AdminItem { id: number; slug: string; title: string; summary: string; categoryLabel: string; thumbnail: string; active: boolean }
+const adminList = ref<AdminItem[]>([])
+const projects = computed(() => adminList.value)
+async function refreshSite() {
+  const [r] = await Promise.all([adminFetch<{ projects: AdminItem[] }>('/api/admin/projects'), refreshPublic()])
+  adminList.value = r.projects
+}
 const categories = computed(() => site.value?.categories ?? [])
 const profile = reactive<Profile>({ name: '', intro: '', github: '', email: '' })
 function loadAll() {
-  refreshSite().then(() => Object.assign(profile, site.value?.profile ?? {}))
+  refreshSite().then(() => Object.assign(profile, site.value?.profile ?? {})).catch(handleAuth)
   loadTrash()
 }
 
@@ -186,7 +193,7 @@ onBeforeUnmount(() => {
 // ---------- 작업 일지 ----------
 // 포트폴리오 줄의 '작업 일지' 버튼을 누르면 그 줄 아래로 일지 카드가 펼쳐진다.
 // 맨 위의 + 카드나 기존 카드의 '수정'을 누르면 그 카드가 그 자리에서 입력 폼이 된다.
-interface LogItem { id: number; title: string; sub_title: string; content: string; readme_type: ReadmeType; target_date: string }
+interface LogItem { id: number; title: string; sub_title: string; content: string; readme_type: ReadmeType; target_date: string; active: boolean }
 const NEW_LOG = -1
 const logsFor = ref(0) // 일지를 펼친 포트폴리오 id (0이면 닫힘)
 const logItems = ref<LogItem[]>([])
@@ -225,8 +232,17 @@ async function saveLog() {
     refreshSite()
   } catch (e) { if (!handleAuth(e)) logState.errors = errorList(e) } finally { logState.busy = false }
 }
+// 비활성화 / 활성화: 지우지 않고 공개 화면에서만 숨긴다. 목록의 자리는 그대로다.
+const activeBusy = ref('')
+async function setActive(kind: 'projects' | 'logs', id: number, active: boolean) {
+  activeBusy.value = `${kind}-${id}`
+  try {
+    await adminFetch(`/api/admin/${kind}/${id}/active`, { method: 'PUT', body: { active } })
+    if (kind === 'logs') { await loadLogs(); refreshSite().catch(() => {}) } else await refreshSite()
+  } catch (e) { if (!handleAuth(e)) (kind === 'logs' ? logState : formState).errors = errorList(e) } finally { activeBusy.value = '' }
+}
 async function removeLog(item: LogItem) {
-  if (!window.confirm(`"${item.title}" 작업 일지를 지울까요? 휴지통으로 옮겨져서 되살릴 수 있어요.`)) return
+  if (!window.confirm(`"${item.title}" 작업 일지를 삭제할까요? 휴지통으로 옮겨져서 복구할 수 있어요.`)) return
   try {
     await adminFetch(`/api/admin/logs/${item.id}`, { method: 'DELETE' })
     await loadLogs()
@@ -236,7 +252,7 @@ async function removeLog(item: LogItem) {
 }
 
 // ---------- 휴지통 ----------
-// 내리기·지우기는 삭제 표시만 한다. 여기서 되살리거나, DB에서 실제로 지운다.
+// 삭제는 삭제 표시만 한다. 여기서 복구하거나, DB에서 실제로 지운다.
 interface TrashProject { id: number; title: string; categoryLabel: string; deleted_at: string; logs: number }
 interface TrashLog { id: number; title: string; target_date: string; deleted_at: string; portfolio_title: string }
 const trash = reactive({ projects: [] as TrashProject[], logs: [] as TrashLog[], errors: [] as string[], busy: '' })
@@ -300,7 +316,7 @@ async function edit(id: number) {
 }
 
 async function remove(id: number, title: string) {
-  if (!window.confirm(`"${title}" 포트폴리오를 사이트에서 내릴까요? 휴지통으로 옮겨져서 되살릴 수 있어요.`)) return
+  if (!window.confirm(`"${title}" 포트폴리오를 삭제할까요? 휴지통으로 옮겨져서 복구할 수 있어요.`)) return
   try {
     await adminFetch(`/api/admin/projects/${id}`, { method: 'DELETE' })
     if (form.id === id) resetForm()
@@ -419,7 +435,7 @@ async function saveProfile() {
         <TransitionGroup ref="listRef" tag="ul" name="ad-move" class="ad-list" :class="{ 'is-dragging': drag.active }">
           <li
             v-for="p in ordered" :key="p.id" :data-id="p.id"
-            :class="{ 'is-editing': form.id === p.id, 'is-dragged': drag.active && drag.id === p.id, 'is-settling': drag.settling === p.id }"
+            :class="{ 'is-editing': form.id === p.id, 'is-dragged': drag.active && drag.id === p.id, 'is-settling': drag.settling === p.id, 'is-off': !p.active }"
             :tabindex="ordered.length > 1 ? 0 : undefined"
             :aria-label="ordered.length > 1 ? `${p.title}. 위아래 화살표로 순서를 바꿀 수 있어요` : undefined"
             @pointerdown="onRowDown($event, p.id)" @keydown="onRowKey($event, p.id)" @click.capture="onRowClick" @dragstart.prevent"
@@ -427,12 +443,14 @@ async function saveProfile() {
             <div class="ad-row">
               <img :src="p.thumbnail" alt="" width="96" height="60" draggable="false">
               <div class="ad-list__text">
-                <NuxtLink :to="`/projects/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
+                <NuxtLink v-if="p.active" :to="`/projects/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
+                <span v-else class="ad-list__title">{{ p.title }}<span class="ad-off">비활성</span></span>
                 <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.summary"> · {{ p.summary }}</template></span>
               </div>
               <div class="ad-list__actions">
                 <button type="button" class="pf-btn" @click="edit(p.id)"><Icon name="edit" />수정</button>
-                <button type="button" class="pf-btn ad-danger" :aria-label="`${p.title} 내리기`" @click="remove(p.id, p.title)"><Icon name="trash" />내리기</button>
+                <button type="button" class="pf-btn" :disabled="activeBusy === `projects-${p.id}`" :aria-label="`${p.title} ${p.active ? '비활성화' : '활성화'}`" @click="setActive('projects', p.id, !p.active)"><Icon :name="p.active ? 'eye-off' : 'eye'" />{{ p.active ? '비활성화' : '활성화' }}</button>
+                <button type="button" class="pf-btn ad-danger" :aria-label="`${p.title} 삭제`" @click="remove(p.id, p.title)"><Icon name="trash" />삭제</button>
                 <button type="button" class="pf-btn" :class="{ 'is-on': logsFor === p.id }" :aria-expanded="logsFor === p.id" @click="toggleLogs(p.id)"><Icon name="log" />작업 일지</button>
               </div>
             </div>
@@ -440,7 +458,7 @@ async function saveProfile() {
               <div v-if="logsFor === p.id" class="ad-logs">
                 <div class="ad-logs__inner">
                   <TransitionGroup name="ad-move" tag="div" class="ad-logs__list">
-                    <div v-for="l in logCards" :key="l.id" class="ad-log" :class="{ 'is-open': logState.editing === l.id, 'ad-log--new': l.id === NEW_LOG }">
+                    <div v-for="l in logCards" :key="l.id" class="ad-log" :class="{ 'is-open': logState.editing === l.id, 'ad-log--new': l.id === NEW_LOG, 'is-off': (l as LogItem).active === false }">
                       <Transition name="ad-unfold" mode="out-in">
                         <form v-if="logState.editing === l.id" class="ad-log__form" @submit.prevent="saveLog">
                           <div class="ad-log__formin ad-grid">
@@ -459,12 +477,13 @@ async function saveProfile() {
                         <div v-else class="ad-log__row">
                           <div class="ad-log__text">
                             <time :datetime="l.target_date">{{ logDate(l.target_date ?? '') }}</time>
-                            <strong>{{ l.title }}</strong>
+                            <strong>{{ l.title }}<span v-if="!(l as LogItem).active" class="ad-off">비활성</span></strong>
                             <span v-if="l.sub_title" class="ad-muted">{{ l.sub_title }}</span>
                           </div>
                           <div class="ad-list__actions">
                             <button type="button" class="pf-btn" @click="openLogForm(l as LogItem)"><Icon name="edit" />수정</button>
-                            <button type="button" class="pf-btn ad-danger" :aria-label="`${l.title} 지우기`" @click="removeLog(l as LogItem)"><Icon name="trash" />지우기</button>
+                            <button type="button" class="pf-btn" :disabled="activeBusy === `logs-${l.id}`" :aria-label="`${l.title} ${(l as LogItem).active ? '비활성화' : '활성화'}`" @click="setActive('logs', l.id, !(l as LogItem).active)"><Icon :name="(l as LogItem).active ? 'eye-off' : 'eye'" />{{ (l as LogItem).active ? '비활성화' : '활성화' }}</button>
+                            <button type="button" class="pf-btn ad-danger" :aria-label="`${l.title} 삭제`" @click="removeLog(l as LogItem)"><Icon name="trash" />삭제</button>
                           </div>
                         </div>
                       </Transition>
@@ -565,7 +584,7 @@ async function saveProfile() {
       <section class="ad-section" aria-labelledby="trash-title">
         <h2 id="trash-title">휴지통 <span class="ad-muted">{{ trashCount }}</span></h2>
         <ul v-if="trash.errors.length" class="ad-errors" role="alert"><li v-for="e in trash.errors" :key="e">{{ e }}</li></ul>
-        <p v-if="!trashCount" class="ad-trash__empty">휴지통이 비어 있어요. 내리거나 지운 항목이 여기에 모여요.</p>
+        <p v-if="!trashCount" class="ad-trash__empty">휴지통이 비어 있어요. 삭제한 항목이 여기에 모여요.</p>
         <ul v-else class="ad-list ad-trash">
           <li v-for="p in trash.projects" :key="`p${p.id}`">
             <div class="ad-row">
@@ -575,7 +594,7 @@ async function saveProfile() {
                 <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.logs"> · 작업 일지 {{ p.logs }}개</template> · {{ trashDay(p.deleted_at) }} 삭제</span>
               </div>
               <div class="ad-list__actions">
-                <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${p.title} 되살리기`" @click="restoreTrash('projects', p.id)"><Icon name="undo" />되살리기</button>
+                <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${p.title} 복구`" @click="restoreTrash('projects', p.id)"><Icon name="undo" />복구</button>
                 <button type="button" class="pf-btn ad-purge" :disabled="!!trash.busy" :aria-label="`${p.title} 완전 삭제`" @click="purgeTrash('projects', p)"><Icon name="trash" />완전 삭제</button>
               </div>
             </div>
@@ -588,7 +607,7 @@ async function saveProfile() {
                 <span class="ad-muted">{{ l.portfolio_title }} · {{ logDate(l.target_date) }} · {{ trashDay(l.deleted_at) }} 삭제</span>
               </div>
               <div class="ad-list__actions">
-                <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${l.title} 되살리기`" @click="restoreTrash('logs', l.id)"><Icon name="undo" />되살리기</button>
+                <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${l.title} 복구`" @click="restoreTrash('logs', l.id)"><Icon name="undo" />복구</button>
                 <button type="button" class="pf-btn ad-purge" :disabled="!!trash.busy" :aria-label="`${l.title} 완전 삭제`" @click="purgeTrash('logs', l)"><Icon name="trash" />완전 삭제</button>
               </div>
             </div>
@@ -694,10 +713,14 @@ async function saveProfile() {
 .ad-list img { width: 96px; height: 60px; object-fit: cover; border-radius: var(--r-sm); flex: none; background: var(--gray-100); }
 .ad-list__text { display: grid; min-width: 0; flex: 1; }
 .ad-list__title { font-weight: 600; text-decoration: none; justify-self: start; transition: color 0.2s var(--quint); }
-.ad-list__title:hover { color: var(--blue-700); }
+a.ad-list__title:hover { color: var(--blue-700); }
 .ad-list__text .ad-muted { font-size: 0.875rem; }
 .ad-list__actions { display: flex; gap: 8px; flex: none; }
 .ad-danger:hover { color: var(--red-500); background: var(--red-50); }
+/* 비활성 항목: 자리는 그대로 두고 흐리게, 제목 옆에 회색 표시 */
+.ad-off { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--gray-200); color: var(--gray-700); font-size: 0.75rem; font-weight: 600; vertical-align: 1px; }
+.ad-list li.is-off > .ad-row img, .ad-list li.is-off > .ad-row .ad-list__text { opacity: 0.5; }
+.ad-log.is-off .ad-log__text { opacity: 0.55; }
 /* 휴지통: 완전 삭제는 되돌릴 수 없어서 평소에도 빨간 글자로 구분한다 */
 .ad-trash .ad-row { padding-left: 16px; }
 .ad-trash__kind { font-size: 0.75rem; font-weight: 600; color: var(--ink-3); }

@@ -68,11 +68,11 @@ async function loadAll() {
   const [{ rows: profileRows }, { rows }, { rows: owners }, { rows: logRows }] = await Promise.all([
     pool.query<Profile>('SELECT name, intro, github, email FROM profile WHERE id = 1'),
     // 최신 등록순
-    pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE NOT deleted ORDER BY sort_order, id DESC`),
+    pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE NOT deleted AND active ORDER BY sort_order, id DESC`),
     // 메인 왼쪽 위 제목·부제는 가장 먼저 가입한 사용자의 값을 쓴다
     pool.query<{ site_title: string; site_sub_title: string }>('SELECT site_title, site_sub_title FROM users WHERE NOT deleted ORDER BY id LIMIT 1'),
     // 작업일지는 날짜순 (같은 날이면 등록순)
-    pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE NOT deleted ORDER BY processes.target_date, id`),
+    pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE NOT deleted AND active ORDER BY processes.target_date, id`),
   ])
   const logsOf = new Map<string, ProjectLog[]>()
   for (const l of logRows) logsOf.set(l.portfolio_id, [...(logsOf.get(l.portfolio_id) ?? []), toLog(l)])
@@ -213,8 +213,15 @@ app.register(async (admin) => {
   admin.addHook('preHandler', requireAdmin)
 
   admin.get('/api/admin/projects', async () => {
-    const { rows } = await pool.query('SELECT id, title, category, updated_at FROM portfolios WHERE NOT deleted ORDER BY sort_order, id DESC')
-    return { projects: rows.map((r) => ({ id: Number(r.id), title: r.title, category: r.category, updated_at: r.updated_at })) }
+    // 관리 화면 목록: 비활성화한 것도 자리 그대로 보여 준다
+    const { rows } = await pool.query<{ id: string; title: string; sub_title: string; category: string; updated_at: Date; active: boolean }>(
+      'SELECT id, title, sub_title, category, updated_at, active FROM portfolios WHERE NOT deleted ORDER BY sort_order, id DESC')
+    return {
+      projects: rows.map((r) => ({
+        id: Number(r.id), slug: String(r.id), title: r.title, summary: r.sub_title, category: r.category, categoryLabel: categoryLabel(r.category),
+        thumbnail: `/media/${r.id}/thumbnail?v=${r.updated_at.getTime()}`, active: r.active,
+      })),
+    }
   })
 
   admin.get<{ Params: { id: string } }>('/api/admin/projects/:id', async (req, reply) => {
@@ -323,6 +330,17 @@ app.register(async (admin) => {
     return { ok: true }
   })
 
+  // 비활성화 / 활성화: 지우지 않고 공개 화면에서만 숨긴다 (순서와 자리는 그대로)
+  admin.put<{ Params: { kind: string; id: string }; Body: { active?: unknown } }>('/api/admin/:kind/:id/active', async (req, reply) => {
+    const table = req.params.kind === 'projects' ? 'portfolios' : req.params.kind === 'logs' ? 'processes' : null
+    if (!table || !/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '항목이 없어요' })
+    if (typeof req.body?.active !== 'boolean') return reply.code(400).send({ message: 'active 값이 필요해요' })
+    const r = await pool.query(`UPDATE ${table} SET active = $2, updated_by = $3 WHERE id = $1 AND NOT deleted`, [req.params.id, req.body.active, userOf(req).id])
+    if (!r.rowCount) return reply.code(404).send({ message: '항목이 없어요' })
+    invalidate()
+    return { ok: true }
+  })
+
   // ---------- 휴지통 ----------
   // 삭제 표시된 것만 다룬다. 여기서 지우면 DB에서 실제로 사라져 되돌릴 수 없다.
   // 작업일지는 속한 포트폴리오가 살아 있는 것만 따로 보여 준다 (포트폴리오째 지운 일지는 포트폴리오와 함께 움직인다).
@@ -343,7 +361,7 @@ app.register(async (admin) => {
 
   const trashKind = (k: string) => (k === 'projects' || k === 'logs' ? k : null)
 
-  // 되살리기: 삭제 표시를 지운다
+  // 복구: 삭제 표시를 지운다
   admin.post<{ Params: { kind: string; id: string } }>('/api/admin/trash/:kind/:id/restore', async (req, reply) => {
     const kind = trashKind(req.params.kind)
     if (!kind || !/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '휴지통에 없어요' })
@@ -382,8 +400,8 @@ app.register(async (admin) => {
   admin.get<{ Params: { id: string } }>('/api/admin/projects/:id/logs', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     // 관리 화면에서는 최근 날짜가 위로 온다
-    const { rows } = await pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE portfolio_id = $1 AND NOT deleted ORDER BY processes.target_date DESC, id DESC`, [req.params.id])
-    return { logs: rows.map((r) => ({ id: Number(r.id), title: r.title, sub_title: r.sub_title, content: r.content, readme_type: r.readme_type, target_date: r.target_date })) }
+    const { rows } = await pool.query<LogRow & { active: boolean }>(`SELECT ${LOG_COLUMNS}, active FROM processes WHERE portfolio_id = $1 AND NOT deleted ORDER BY processes.target_date DESC, id DESC`, [req.params.id])
+    return { logs: rows.map((r) => ({ id: Number(r.id), title: r.title, sub_title: r.sub_title, content: r.content, readme_type: r.readme_type, target_date: r.target_date, active: r.active })) }
   })
 
   // 추가(id 없음) 또는 수정(id 있음)

@@ -8,7 +8,7 @@
 | 컨테이너 | 내용 |
 | --- | --- |
 | `frontend` | Nuxt 4 (Vue 3, TypeScript). 갤러리, 상세 화면, `/admin` 폼. `/api`, `/media` 요청은 백엔드로 넘김 |
-| `backend` | Fastify (Node 24, TypeScript). README 렌더링, 회원가입·로그인, 포트폴리오 추가·수정·내리기 |
+| `backend` | Fastify (Node 24, TypeScript). README 렌더링, 회원가입·로그인, 포트폴리오 추가·수정·비활성화·삭제(휴지통) |
 | `db` | PostgreSQL 17. 사용자, 포트폴리오, 메인 소개 |
 | `redis` | Redis 8. 로그인 세션 (동시 로그인 차단) |
 
