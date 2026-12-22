@@ -52,6 +52,7 @@ const categories = computed(() => site.value?.categories ?? [])
 const profile = reactive<Profile>({ name: '', intro: '', github: '', email: '' })
 function loadAll() {
   refreshSite().then(() => Object.assign(profile, site.value?.profile ?? {}))
+  loadTrash()
 }
 
 // ---------- 순서 바꾸기 (끌어서 놓기) ----------
@@ -225,12 +226,44 @@ async function saveLog() {
   } catch (e) { if (!handleAuth(e)) logState.errors = errorList(e) } finally { logState.busy = false }
 }
 async function removeLog(item: LogItem) {
-  if (!window.confirm(`"${item.title}" 작업 일지를 지울까요? DB에는 삭제 표시만 하고 남겨 둬요.`)) return
+  if (!window.confirm(`"${item.title}" 작업 일지를 지울까요? 휴지통으로 옮겨져서 되살릴 수 있어요.`)) return
   try {
     await adminFetch(`/api/admin/logs/${item.id}`, { method: 'DELETE' })
     await loadLogs()
+    loadTrash()
     refreshSite()
   } catch (e) { if (!handleAuth(e)) logState.errors = errorList(e) }
+}
+
+// ---------- 휴지통 ----------
+// 내리기·지우기는 삭제 표시만 한다. 여기서 되살리거나, DB에서 실제로 지운다.
+interface TrashProject { id: number; title: string; categoryLabel: string; deleted_at: string; logs: number }
+interface TrashLog { id: number; title: string; target_date: string; deleted_at: string; portfolio_title: string }
+const trash = reactive({ projects: [] as TrashProject[], logs: [] as TrashLog[], errors: [] as string[], busy: '' })
+const trashCount = computed(() => trash.projects.length + trash.logs.length)
+const trashDay = (d: string) => new Date(d).toLocaleDateString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit' })
+async function loadTrash() {
+  try {
+    const r = await adminFetch<{ projects: TrashProject[]; logs: TrashLog[] }>('/api/admin/trash')
+    trash.projects = r.projects; trash.logs = r.logs
+  } catch (e) { if (!handleAuth(e)) trash.errors = errorList(e) }
+}
+async function restoreTrash(kind: 'projects' | 'logs', id: number) {
+  trash.errors = []; trash.busy = `${kind}-${id}`
+  try {
+    await adminFetch(`/api/admin/trash/${kind}/${id}/restore`, { method: 'POST' })
+    await Promise.all([loadTrash(), refreshSite()])
+    if (kind === 'logs' && logsFor.value) await loadLogs()
+  } catch (e) { if (!handleAuth(e)) trash.errors = errorList(e) } finally { trash.busy = '' }
+}
+async function purgeTrash(kind: 'projects' | 'logs', item: TrashProject | TrashLog) {
+  const extra = kind === 'projects' && (item as TrashProject).logs ? ` 딸린 작업 일지 ${(item as TrashProject).logs}개도 함께 지워져요.` : ''
+  if (!window.confirm(`"${item.title}"을(를) DB에서 완전히 지울까요?${extra} 되돌릴 수 없어요.`)) return
+  trash.errors = []; trash.busy = `${kind}-${item.id}`
+  try {
+    await adminFetch(`/api/admin/trash/${kind}/${item.id}`, { method: 'DELETE' })
+    await loadTrash()
+  } catch (e) { if (!handleAuth(e)) trash.errors = errorList(e) } finally { trash.busy = '' }
 }
 
 // ---------- 포트폴리오 폼 ----------
@@ -267,10 +300,12 @@ async function edit(id: number) {
 }
 
 async function remove(id: number, title: string) {
-  if (!window.confirm(`"${title}" 포트폴리오를 사이트에서 내릴까요? DB에는 삭제 표시만 하고 남겨 둬요.`)) return
+  if (!window.confirm(`"${title}" 포트폴리오를 사이트에서 내릴까요? 휴지통으로 옮겨져서 되살릴 수 있어요.`)) return
   try {
     await adminFetch(`/api/admin/projects/${id}`, { method: 'DELETE' })
     if (form.id === id) resetForm()
+    if (logsFor.value === id) logsFor.value = 0
+    loadTrash()
     await refreshSite()
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) }
 }
@@ -526,6 +561,40 @@ async function saveProfile() {
           </div>
         </form>
       </section>
+
+      <section class="ad-section" aria-labelledby="trash-title">
+        <h2 id="trash-title">휴지통 <span class="ad-muted">{{ trashCount }}</span></h2>
+        <ul v-if="trash.errors.length" class="ad-errors" role="alert"><li v-for="e in trash.errors" :key="e">{{ e }}</li></ul>
+        <p v-if="!trashCount" class="ad-trash__empty">휴지통이 비어 있어요. 내리거나 지운 항목이 여기에 모여요.</p>
+        <ul v-else class="ad-list ad-trash">
+          <li v-for="p in trash.projects" :key="`p${p.id}`">
+            <div class="ad-row">
+              <div class="ad-list__text">
+                <span class="ad-trash__kind">포트폴리오</span>
+                <strong>{{ p.title }}</strong>
+                <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.logs"> · 작업 일지 {{ p.logs }}개</template> · {{ trashDay(p.deleted_at) }} 삭제</span>
+              </div>
+              <div class="ad-list__actions">
+                <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${p.title} 되살리기`" @click="restoreTrash('projects', p.id)"><Icon name="undo" />되살리기</button>
+                <button type="button" class="pf-btn ad-purge" :disabled="!!trash.busy" :aria-label="`${p.title} 완전 삭제`" @click="purgeTrash('projects', p)"><Icon name="trash" />완전 삭제</button>
+              </div>
+            </div>
+          </li>
+          <li v-for="l in trash.logs" :key="`l${l.id}`">
+            <div class="ad-row">
+              <div class="ad-list__text">
+                <span class="ad-trash__kind">작업 일지</span>
+                <strong>{{ l.title }}</strong>
+                <span class="ad-muted">{{ l.portfolio_title }} · {{ logDate(l.target_date) }} · {{ trashDay(l.deleted_at) }} 삭제</span>
+              </div>
+              <div class="ad-list__actions">
+                <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${l.title} 되살리기`" @click="restoreTrash('logs', l.id)"><Icon name="undo" />되살리기</button>
+                <button type="button" class="pf-btn ad-purge" :disabled="!!trash.busy" :aria-label="`${l.title} 완전 삭제`" @click="purgeTrash('logs', l)"><Icon name="trash" />완전 삭제</button>
+              </div>
+            </div>
+          </li>
+        </ul>
+      </section>
     </main>
   </div>
 </template>
@@ -629,6 +698,12 @@ async function saveProfile() {
 .ad-list__text .ad-muted { font-size: 0.875rem; }
 .ad-list__actions { display: flex; gap: 8px; flex: none; }
 .ad-danger:hover { color: var(--red-500); background: var(--red-50); }
+/* 휴지통: 완전 삭제는 되돌릴 수 없어서 평소에도 빨간 글자로 구분한다 */
+.ad-trash .ad-row { padding-left: 16px; }
+.ad-trash__kind { font-size: 0.75rem; font-weight: 600; color: var(--ink-3); }
+.ad-trash__empty { margin: 0; padding: 20px; border-radius: var(--r-lg); background: var(--surface); color: var(--ink-3); font-size: 0.9375rem; }
+.ad-purge { color: var(--red-500); }
+.ad-purge:hover { color: var(--red-500); background: var(--red-50); }
 @media (max-width: 600px) { .ad-row, .ad-log__row { flex-wrap: wrap; } .ad-list__actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; } }
 .ad-notice { margin: 16px 0 0; padding: 12px 16px; border-radius: var(--r-md); background: var(--blue-50); color: var(--blue-700); font-size: 0.875rem; font-weight: 500; }
 .ad-small { font-size: 0.8125rem; margin: 0; }

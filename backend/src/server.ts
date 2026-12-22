@@ -323,6 +323,53 @@ app.register(async (admin) => {
     return { ok: true }
   })
 
+  // ---------- 휴지통 ----------
+  // 삭제 표시된 것만 다룬다. 여기서 지우면 DB에서 실제로 사라져 되돌릴 수 없다.
+  // 작업일지는 속한 포트폴리오가 살아 있는 것만 따로 보여 준다 (포트폴리오째 지운 일지는 포트폴리오와 함께 움직인다).
+  admin.get('/api/admin/trash', async () => {
+    const [p, l] = await Promise.all([
+      pool.query<{ id: string; title: string; category: string; deleted_at: Date; logs: string }>(
+        `SELECT p.id, p.title, p.category, p.deleted_at, (SELECT count(*) FROM processes x WHERE x.portfolio_id = p.id) AS logs
+         FROM portfolios p WHERE p.deleted ORDER BY p.deleted_at DESC, p.id DESC`),
+      pool.query<{ id: string; title: string; target_date: string; deleted_at: Date; portfolio_title: string }>(
+        `SELECT x.id, x.title, to_char(x.target_date, 'YYYY-MM-DD') AS target_date, x.deleted_at, p.title AS portfolio_title
+         FROM processes x JOIN portfolios p ON p.id = x.portfolio_id WHERE x.deleted AND NOT p.deleted ORDER BY x.deleted_at DESC, x.id DESC`),
+    ])
+    return {
+      projects: p.rows.map((r) => ({ id: Number(r.id), title: r.title, categoryLabel: categoryLabel(r.category), deleted_at: r.deleted_at, logs: Number(r.logs) })),
+      logs: l.rows.map((r) => ({ id: Number(r.id), title: r.title, target_date: r.target_date, deleted_at: r.deleted_at, portfolio_title: r.portfolio_title })),
+    }
+  })
+
+  const trashKind = (k: string) => (k === 'projects' || k === 'logs' ? k : null)
+
+  // 되살리기: 삭제 표시를 지운다
+  admin.post<{ Params: { kind: string; id: string } }>('/api/admin/trash/:kind/:id/restore', async (req, reply) => {
+    const kind = trashKind(req.params.kind)
+    if (!kind || !/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '휴지통에 없어요' })
+    const r = kind === 'projects'
+      ? await pool.query('UPDATE portfolios SET deleted = false, deleted_at = NULL, deleted_by = NULL, updated_by = $2 WHERE id = $1 AND deleted', [req.params.id, userOf(req).id])
+      : await pool.query(
+        `UPDATE processes x SET deleted = false, deleted_at = NULL, deleted_by = NULL, updated_by = $2
+         FROM portfolios p WHERE x.id = $1 AND x.deleted AND p.id = x.portfolio_id AND NOT p.deleted`, [req.params.id, userOf(req).id])
+    if (!r.rowCount) return reply.code(404).send({ message: '휴지통에 없어요' })
+    invalidate()
+    return { ok: true }
+  })
+
+  // 완전 삭제: DB에서 실제로 지운다. 삭제 표시된 것만 지울 수 있다. 포트폴리오는 딸린 작업일지도 함께 지운다.
+  admin.delete<{ Params: { kind: string; id: string } }>('/api/admin/trash/:kind/:id', async (req, reply) => {
+    const kind = trashKind(req.params.kind)
+    if (!kind || !/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '휴지통에 없어요' })
+    const r = kind === 'projects'
+      ? await pool.query(
+        `WITH gone AS (DELETE FROM processes x USING portfolios p WHERE x.portfolio_id = $1 AND p.id = x.portfolio_id AND p.deleted)
+         DELETE FROM portfolios WHERE id = $1 AND deleted`, [req.params.id])
+      : await pool.query('DELETE FROM processes WHERE id = $1 AND deleted', [req.params.id])
+    if (!r.rowCount) return reply.code(404).send({ message: '휴지통에 없어요' })
+    return { ok: true }
+  })
+
   // 입력 중인 내용을 저장 전에 미리 보기 (공개 화면과 같은 변환·걸러내기를 거친다)
   admin.post<{ Body: { content?: string; readme_type?: string } }>('/api/admin/preview', async (req, reply) => {
     const content = String(req.body?.content ?? ''), type = String(req.body?.readme_type ?? 'md')
