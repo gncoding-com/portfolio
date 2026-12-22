@@ -332,7 +332,18 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-logs__card.is-active { background: var(--blue-50); box-shadow: inset 0 0 0 1.5px var(--blue-500); }
 .pf-logs-enter-active, .pf-logs-leave-active { transition: height 0.32s var(--quint), margin-bottom 0.32s var(--quint), opacity 0.2s var(--quint); }
 .pf-logs-enter-from, .pf-logs-leave-to { height: 0; margin-bottom: 0; opacity: 0; }
-.pf-pane--log.is-main { z-index: 8; background: var(--surface); }
+/* 일지 창: 바탕은 페이지 색, 그 위에 흰 일지 한 장(.pf-logframe). 일지끼리 넘길 때는 프로젝트를 넘길 때의 필름 효과를 가로로 쓴다:
+   살짝 줄어들고(0.94) → 옆 장으로 밀려 가고 → 다시 커진다. 장 사이 틈으로는 페이지 바탕색이 보인다 */
+.pf-pane--log.is-main { z-index: 8; background: var(--paper); }
+.pf-logfilm { position: absolute; inset: 0; overflow: hidden; border-radius: var(--r-lg); }
+.pf-logframe { position: absolute; inset: 0; overflow: hidden; border-radius: var(--r-lg); background: var(--surface); }
+@media (prefers-reduced-motion: no-preference) {
+  .pf-logfilm.is-sliding { animation: pf-logfilm-squeeze 0.78s cubic-bezier(0.33, 1, 0.68, 1) both; }
+  .pf-logslide-next-enter-active, .pf-logslide-next-leave-active, .pf-logslide-prev-enter-active, .pf-logslide-prev-leave-active { transition: transform 0.56s cubic-bezier(0.65, 0, 0.35, 1) 0.08s; }
+  .pf-logslide-next-enter-from, .pf-logslide-prev-leave-to { transform: translateX(calc(100% + 16px)); }
+  .pf-logslide-next-leave-to, .pf-logslide-prev-enter-from { transform: translateX(calc(-100% - 16px)); }
+}
+@keyframes pf-logfilm-squeeze { 0%, 100% { scale: 1; } 26%, 70% { scale: 0.94; } }
 /* 일지 닫기: 왼쪽 위, 빨간 테두리 1px 와 연한 빨간 그림자 */
 /* 맨 오른쪽 위 구석, 배지 기본 줄의 첫 칸 (배지와 같은 크기). 그 자리에 있던 배지는 아래로 내려간다: DetailStage 의 shown */
 .pf-log-close { position: absolute; right: 12px; top: 12px; width: 116px; padding: 0; justify-content: center; z-index: 5; box-shadow: var(--shadow-red), inset 0 0 0 1px var(--red-500); }

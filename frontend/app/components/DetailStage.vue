@@ -270,7 +270,17 @@ function swap() {
 const logsOpen = ref(false)
 const logId = ref(0)
 const activeLog = computed(() => logs.value.find((l) => l.id === logId.value) ?? null)
-const logBody = ref<HTMLElement>()
+const logPane = ref<HTMLElement>()
+// 닫히는 동안에도 내용이 남아 있도록 마지막으로 본 일지를 들고 있는다
+const shownLog = shallowRef<(typeof logs.value)[number] | null>(null)
+// 일지끼리 넘길 때의 방향: 뒤의 일지로 가면 새 일지가 오른쪽에서(next), 앞의 일지로 가면 왼쪽에서(prev) 들어온다
+const logDir = ref<'next' | 'prev'>('next')
+const logSliding = ref(false)
+watch(logId, (id, old) => {
+  const i = logs.value.findIndex((l) => l.id === id), o = logs.value.findIndex((l) => l.id === old)
+  if (i >= 0 && o >= 0) logDir.value = i > o ? 'next' : 'prev'
+  if (i >= 0) shownLog.value = logs.value[i]!
+})
 const logDate = (d: string) => d.replaceAll('-', '. ') + '.'
 function toggleLogs() {
   logsOpen.value = !logsOpen.value
@@ -278,7 +288,7 @@ function toggleLogs() {
 }
 /** 카드를 누르면 그 일지를 보여주고, 보고 있던 카드를 다시 누르면 닫는다 */
 function pickLog(id: number) { logId.value = logId.value === id ? 0 : id }
-watch(activeLog, (l) => { if (l?.hasMermaid) nextTick(() => drawMermaidIn(logBody.value)) }, { flush: 'post' })
+watch(activeLog, (l) => { if (l?.hasMermaid) nextTick(() => drawMermaidIn(logPane.value)) }, { flush: 'post' })
 // README ↔ 화면을 바꾸면 보던 일지는 닫는다
 watch(mainPane, () => { logId.value = 0 })
 // 세로 휠로도 카드 줄을 가로로 넘길 수 있게
@@ -364,20 +374,28 @@ function onLogsWheel(e: WheelEvent) {
     </button>
 
     <!-- 고른 작업일지: 메인 창 위에 겹쳐 뜬다 -->
+    <!-- 일지 창: 열고 닫을 때는 바깥 Transition, 일지끼리 넘길 때는 안쪽 Transition 이 필름처럼 가로로 민다.
+         창 자체는 계속 떠 있어서 넘기는 동안 아래의 README/화면이 비치지 않는다 -->
     <Transition name="pf-logpane">
-      <section v-if="activeLog" :key="activeLog.id" class="pf-pane pf-pane--log is-main" aria-labelledby="log-title">
-        <div class="pf-pane__body pf-readme">
-          <div ref="logBody" class="pf-readme__body">
-            <header class="pf-rd-head">
-              <!-- 날짜는 제목의 오른쪽 아래에 글자로만 둔다 -->
-              <div class="pf-log-title">
-                <h1 id="log-title">{{ activeLog.title }}</h1>
-                <time class="pf-log-title__date" :datetime="activeLog.date">{{ logDate(activeLog.date) }}</time>
+      <section v-if="activeLog && shownLog" ref="logPane" class="pf-pane pf-pane--log is-main" aria-labelledby="log-title">
+        <div class="pf-logfilm" :class="{ 'is-sliding': logSliding }">
+          <Transition :name="`pf-logslide-${logDir}`" @before-enter="logSliding = true" @after-enter="logSliding = false" @enter-cancelled="logSliding = false">
+            <div :key="shownLog.id" class="pf-logframe">
+              <div class="pf-pane__body pf-readme">
+                <div class="pf-readme__body">
+                  <header class="pf-rd-head">
+                    <!-- 날짜는 제목의 오른쪽 아래에 글자로만 둔다 -->
+                    <div class="pf-log-title">
+                      <h1 id="log-title">{{ shownLog.title }}</h1>
+                      <time class="pf-log-title__date" :datetime="shownLog.date">{{ logDate(shownLog.date) }}</time>
+                    </div>
+                    <p v-if="shownLog.summary" class="pf-rd-head__summary">{{ shownLog.summary }}</p>
+                  </header>
+                  <article class="pf-rd-sec pf-prose pf-rd-body" v-html="shownLog.html" />
+                </div>
               </div>
-              <p v-if="activeLog.summary" class="pf-rd-head__summary">{{ activeLog.summary }}</p>
-            </header>
-            <article class="pf-rd-sec pf-prose pf-rd-body" v-html="activeLog.html" />
-          </div>
+            </div>
+          </Transition>
         </div>
         <button type="button" class="pf-btn pf-btn--float pf-log-close" @click="logId = 0"><Icon name="close" />일지 닫기</button>
       </section>
