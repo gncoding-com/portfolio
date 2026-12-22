@@ -385,7 +385,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <header v-if="view === 'gallery'" class="pf-intro">
       <div class="pf-intro__text">
         <h1 class="pf-intro__name"><DotText :text="profile?.name || '포트폴리오'" /></h1>
-        <p v-if="profile?.intro" class="pf-intro__lead">{{ profile.intro }}</p>
+        <p v-if="profile?.intro" class="pf-intro__lead"><DotText :text="profile.intro" /></p>
       </div>
       <nav class="pf-intro__links" aria-label="연락처">
         <a v-if="profile?.github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>

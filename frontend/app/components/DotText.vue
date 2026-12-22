@@ -5,9 +5,9 @@
 // 글자를 보이지 않는 캔버스에 그린 뒤 격자로 훑어, 글자가 있는 칸마다 점 하나를 둔다.
 const props = defineProps<{ text: string }>()
 
-const RADIUS = 80 // 커서가 점을 밀어내는 반경(px)
-const FORCE = 90 // 밀어내는 힘
-const PAD = 90 // 점이 글자 밖으로 흩어질 수 있는 여유(px)
+const RADIUS = 40 // 커서가 점을 밀어내는 반경(px). 처음 값(80)의 절반
+const FORCE = 45 // 밀어내는 힘. 반경에 맞춰 절반으로 줄여 흩어지는 범위도 절반이 된다
+const PAD = 50 // 점이 글자 밖으로 흩어질 수 있는 여유(px)
 
 const host = ref<HTMLElement>()
 const label = ref<HTMLElement>()
@@ -38,11 +38,11 @@ onMounted(() => {
 
     const cs = getComputedStyle(el)
     const fontSize = parseFloat(cs.fontSize)
-    color = cs.getPropertyValue('--dot-color').trim() || '#15171c'
-    const step = Math.max(2.5, fontSize / 24)
-    r = step * 0.4
+    color = cs.color // 글자색 그대로 (진짜 글자는 label 에서만 투명하게 한다)
+    const step = Math.max(1.15, fontSize / 24) // 작은 글자는 읽을 수 있게 아주 촘촘하게
+    r = step * (step < 2 ? 0.52 : 0.42)
     // 글자를 실제 글자와 같은 자리에 그려서 점 자리를 뽑는다 (2배로 그려 가장자리를 또렷하게)
-    const S = 2
+    const S = 3
     const probe = document.createElement('canvas')
     probe.width = Math.ceil(box.width * S); probe.height = Math.ceil(box.height * S)
     const pc = probe.getContext('2d', { willReadFrequently: true })!
@@ -50,17 +50,26 @@ onMounted(() => {
     pc.font = `${cs.fontWeight} ${fontSize}px ${cs.fontFamily}`
     if ('letterSpacing' in pc) (pc as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = cs.letterSpacing
     pc.textBaseline = 'alphabetic'; pc.fillStyle = '#000'
-    // 글자 줄의 기준선: 실제 글자 상자 안에서 글꼴 높이를 가운데에 둔다
+    // 낱말마다 실제 화면 위치를 얻어 그 자리에 그린다. 여러 줄로 접힌 문장도 줄바꿈이 그대로 맞는다.
     const m = pc.measureText(props.text)
     const asc = m.fontBoundingBoxAscent ?? fontSize * 0.8, desc = m.fontBoundingBoxDescent ?? fontSize * 0.2
-    const lb = label.value!.getBoundingClientRect()
-    pc.fillText(props.text, lb.left - box.left, lb.top - box.top + (lb.height - (asc + desc)) / 2 + asc)
+    const node = label.value!.firstChild
+    if (node && node.nodeType === Node.TEXT_NODE) {
+      const range = document.createRange()
+      const re = /\S+/g
+      let hit: RegExpExecArray | null
+      while ((hit = re.exec(props.text))) {
+        range.setStart(node, hit.index); range.setEnd(node, hit.index + hit[0].length)
+        const wr = range.getBoundingClientRect()
+        pc.fillText(hit[0], wr.left - box.left, wr.top - box.top + (wr.height - (asc + desc)) / 2 + asc)
+      }
+    }
     const data = pc.getImageData(0, 0, probe.width, probe.height).data
     const cells: number[] = []
     for (let y = step / 2; y < box.height; y += step) {
       for (let x = step / 2; x < box.width; x += step) {
         const a = data[(Math.floor(y * S) * probe.width + Math.floor(x * S)) * 4 + 3]!
-        if (a > 110) cells.push(x + PAD, y + PAD)
+        if (a > (step < 2 ? 70 : 110)) cells.push(x + PAD, y + PAD)
       }
     }
     n = cells.length / 2
