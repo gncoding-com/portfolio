@@ -96,7 +96,30 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { ro?.disconnect(); tl?.kill() })
 
-const styleOf = (id: BadgeId) => ({ right: `${pos[id].right}px`, top: `${pos[id].top}px` })
+// ---------- 일지 닫기 버튼 자리 ----------
+// 일지를 보는 동안 닫기 버튼이 화면/README 배지의 처음 자리에 놓인다. 그 자리와 겹치는 배지는
+// 아래로 내려 보이고(내려간 자리가 다른 배지와 겹치면 더 아래로), 일지를 닫으면 제자리로 돌아온다.
+// pos(끌어서 정한 자리)는 그대로 두고 보이는 자리만 바꾼다.
+const CLOSE_SLOT = { right: GAP * 2 + PILL_W, top: GAP }
+const hits = (a: { right: number; top: number }, b: { right: number; top: number }) =>
+  Math.abs(a.right - b.right) < PILL_W - 0.5 && Math.abs(a.top - b.top) < PILL_H - 0.5
+const shown = computed<Record<BadgeId, { right: number; top: number }>>(() => {
+  const out = { gh: { ...pos.gh }, pill: { ...pos.pill }, log: { ...pos.log } }
+  if (!activeLog.value) return out
+  const done: { right: number; top: number }[] = [CLOSE_SLOT]
+  // 위에 있는 배지부터 자리를 잡아야 밀려 내려온 배지가 아래 배지를 다시 밀 수 있다
+  for (const id of BADGES.filter(exists).sort((a, b) => pos[a].top - pos[b].top)) {
+    const p = out[id]
+    for (let guard = 0; guard < 6; guard++) {
+      const o = done.find((d) => hits(p, d))
+      if (!o) break
+      p.top = o.top + PILL_H + GAP
+    }
+    done.push(p)
+  }
+  return out
+})
+const styleOf = (id: BadgeId) => ({ right: `${shown.value[id].right}px`, top: `${shown.value[id].top}px` })
 // 배지 상태에서도 안의 내용은 메인 크기로 둔다 (iframe을 다시 불러오지 않고, 다시 펼칠 때 줄바꿈이 튀지 않게)
 const frozenStyle = computed(() => ({ width: `${stageSize.w}px`, height: `${stageSize.h}px` }))
 
@@ -110,7 +133,7 @@ function onDown(e: PointerEvent, id: BadgeId) {
   if (e.button !== 0) return
   suppressClick = false
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-  drag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, right: pos[id].right, top: pos[id].top, moved: false }
+  drag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, right: shown.value[id].right, top: shown.value[id].top, moved: false }
 }
 function onMove(e: PointerEvent) {
   if (!drag || e.pointerId !== drag.pointer) return
