@@ -28,7 +28,7 @@ const paneEl = (p: Pane) => (p === 'readme' ? readmeEl.value : siteEl.value)
 type BadgeId = 'gh' | 'pill' | 'log'
 const BADGES: BadgeId[] = ['gh', 'pill', 'log']
 // 저장 키의 숫자는 기본 배치가 바뀔 때 올린다 (예전 배치에서 저장된 자리를 버리기 위해)
-const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos:2', pill: 'pf:pill-pos:2', log: 'pf:log-pos:2' }
+const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos:3', pill: 'pf:pill-pos:3', log: 'pf:log-pos:3' }
 const GAP = 12
 const PILL_W = 116 // 배지는 모두 같은 크기
 const PILL_H = 40
@@ -161,10 +161,12 @@ const rest = computed<Record<BadgeId, { right: number; top: number }>>(() => {
 })
 // 끄는 동안 커서가 들어와서 잠깐 비켜난 배지의 자리
 const dodge = reactive<Partial<Record<BadgeId, { right: number; top: number }>>>({})
+// 비켜난 배지가 원래 있던 자리 (그 자리에 놓으면 끌던 배지가 들어갈 곳)
+const dodgeHome: Partial<Record<BadgeId, { right: number; top: number }>> = {}
 const shown = computed<Record<BadgeId, { right: number; top: number }>>(() => ({
   gh: dodge.gh ?? rest.value.gh, pill: dodge.pill ?? rest.value.pill, log: dodge.log ?? rest.value.log,
 }))
-/** 배지 o 가 비켜날 자리: 왼쪽, 아래, 위, 오른쪽 순서로 무대 안에 있고 다른 배지와 겹치지 않는 첫 칸 */
+/** 배지 o 가 비켜날 자리: 왼쪽, 아래, 위, 오른쪽 순서로 무대 안에 있고 다른 배지와 겹치지 않는 첫 칸. 없으면 null */
 function dodgeSpot(o: BadgeId, dragged: BadgeId) {
   const home = rest.value[o]
   const taken = BADGES.filter((b) => b !== o && b !== dragged && exists(b)).map((b) => shown.value[b])
@@ -177,7 +179,7 @@ function dodgeSpot(o: BadgeId, dragged: BadgeId) {
   ]
   const fits = (q: { right: number; top: number }) =>
     q.right >= GAP && q.right <= stageSize.w - PILL_W - GAP && q.top >= GAP && q.top <= stageSize.h - PILL_H - GAP && !taken.some((t) => hits(q, t))
-  return options.find(fits) ?? options[0]!
+  return options.find(fits) ?? null
 }
 const styleOf = (id: BadgeId) => ({ right: `${shown.value[id].right}px`, top: `${shown.value[id].top}px` })
 // 배지 상태에서도 안의 내용은 메인 크기로 둔다 (iframe을 다시 불러오지 않고, 다시 펼칠 때 줄바꿈이 튀지 않게)
@@ -217,16 +219,26 @@ function onMove(e: PointerEvent) {
     if (o === drag.id || !exists(o)) continue
     const home = rest.value[o], left = W - home.right - PILL_W
     const inside = cx >= left && cx <= left + PILL_W && cy >= home.top && cy <= home.top + PILL_H
-    if (inside && !dodge[o]) dodge[o] = dodgeSpot(o, drag.id)
-    else if (!inside && dodge[o]) delete dodge[o]
+    if (inside && !dodge[o]) {
+      const spot = dodgeSpot(o, drag.id) // 비켜날 빈칸이 없으면 그대로 있는다
+      if (spot) { dodge[o] = spot; dodgeHome[o] = { ...home } }
+    } else if (!inside && dodge[o]) { delete dodge[o]; delete dodgeHome[o] }
   }
 }
 function onUp(e: PointerEvent) {
   if (!drag || e.pointerId !== drag.pointer) return
   if (drag.moved) {
     suppressClick = true
-    // 비켜났던 배지는 제자리로 돌아오고, 놓은 자리가 다른 배지와 겹치면 끌던 배지가 가장 가까운 빈자리로 미끄러져 들어간다
-    for (const o of BADGES) delete dodge[o]
+    // 다른 배지가 비켜 준 자리에 놓았으면: 비켜난 배지는 비켜난 자리에 그대로 남고, 끌던 배지가 내준 자리에 들어간다
+    for (const o of BADGES) {
+      const spot = dodge[o], home = dodgeHome[o]
+      if (!spot || !home) continue
+      Object.assign(pos[o], spot)
+      save(o)
+      Object.assign(pos[drag.id], home)
+      delete dodge[o]; delete dodgeHome[o]
+    }
+    // 비켜 주지 못한 자리(빈칸이 없었거나 걸쳐서 놓은 경우)면 끌던 배지가 가장 가까운 빈자리로 튕겨 간다
     Object.assign(pos[drag.id], nearestFree(drag.id, pos[drag.id].right, pos[drag.id].top))
     save(drag.id)
   }
