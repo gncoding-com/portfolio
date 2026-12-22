@@ -76,10 +76,10 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-intro__lead { margin: 16px 0 0; max-width: 44ch; font-size: 1.125rem; color: var(--ink-2); }
 /* 연락처 줄: 높이 0인 sticky 줄. 안의 링크는 토글과 같은 높이(위에서 20px)에 뜬다 */
 .pf-toplinks { position: sticky; top: 0; z-index: 6; height: 0; display: flex; justify-content: flex-end; pointer-events: none; }
-.pf-intro__links { position: relative; top: 20px; height: 40px; display: flex; align-items: center; gap: 4px 20px; flex: none; padding: 0 16px; border-radius: 999px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); pointer-events: auto; white-space: nowrap; }
+.pf-intro__links { position: relative; top: 20px; height: 40px; display: flex; align-items: center; gap: 8px 20px; flex: none; pointer-events: auto; white-space: nowrap; }
 @media (max-width: 899px) {
   .pf-toplinks { position: static; height: auto; justify-content: flex-start; margin-top: 20px; }
-  .pf-intro__links { top: 0; padding: 0; background: none; box-shadow: none; flex-wrap: wrap; height: auto; white-space: normal; }
+  .pf-intro__links { top: 0; flex-wrap: wrap; height: auto; white-space: normal; }
 }
 .pf-intro__links a { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); text-decoration: none; font-weight: 500; padding: 6px 0; }
 .pf-intro__links a:hover { color: var(--ink); text-decoration: underline; }
