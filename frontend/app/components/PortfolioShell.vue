@@ -12,8 +12,6 @@ const router = useRouter()
 const { data } = await usePortfolio()
 const projects = computed(() => data.value?.projects ?? [])
 const profile = computed(() => data.value?.profile)
-// 머리말의 점 글자 띠에 흐르는 문구
-const bannerText = computed(() => `${profile.value?.name || ''} PORTFOLIO`.trim().toUpperCase())
 
 const routeSlug = computed(() => (route.path.startsWith('/projects/') ? String(route.params.slug ?? '') : ''))
 // 화면에 보이는 상태. 전환 애니메이션 동안 route 보다 조금 늦게 바뀐다.
@@ -182,17 +180,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', onHomeScroll)
   window.removeEventListener('resize', onHomeScroll)
 })
-// 왼쪽 이름을 누르면, 그 썸네일이 가운데로 온 뒤에 상세로 넘어간다 (전환이 화면 안에서 시작되도록)
-function onIndexClick(e: MouseEvent, slug: string) {
-  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
-  const el = document.querySelector<HTMLElement>(`.pf-reel__item[data-slug="${slug}"]`)
-  if (!el || homeSlug.value === slug || reduced()) return
-  e.preventDefault()
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  let went = false
-  const go = () => { if (went) return; went = true; window.removeEventListener('scrollend', go); router.push(linkTo(slug)) }
-  window.addEventListener('scrollend', go, { once: true })
-  setTimeout(go, 700)
+// 왼쪽 이름을 누르면 상세로 가지 않고, 그 프로젝트의 썸네일을 화면 가운데로 스크롤한다. 상세는 썸네일이나 '자세히 보기'로 들어간다.
+function onIndexClick(slug: string) {
+  document.querySelector<HTMLElement>(`.pf-reel__item[data-slug="${slug}"]`)?.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' })
 }
 
 const shell = ref<HTMLElement>()
@@ -249,10 +239,10 @@ async function transition(toDetail: boolean, slug: string) {
       from: from[i]!, to: item.getBoundingClientRect(), item,
       color: randomNeon(), thumb: projects.value[i]?.thumbnail ?? '', delay: 0, extra: randomExtra(),
     }))
-    // 고른 카드는 남아서 커지고, 나머지는 구겨져 별똥별로 날아간다 (35ms 간격으로 출발)
+    // 고른 카드는 남아서 커지고, 나머지는 구겨져 별똥별로 날아간다 (70ms 간격으로 출발)
     const hero = clicked >= 0 && mainPane ? { ...flights[clicked]!, to: mainPane.getBoundingClientRect() } : null
     const stars = flights.filter((_, i) => i !== clicked || !hero)
-    stars.forEach((s, n) => { s.delay = Math.min(n * 0.035, 0.18) })
+    stars.forEach((s, n) => { s.delay = Math.min(n * 0.07, 0.35) })
     const fx = addStarfall(tl, stars, hero)
     tl.eventCallback('onComplete', () => { fx.done(); active = null; animating.value = false; focusAfter(true, prevSlug) })
     if (listBg.value) {
@@ -262,8 +252,8 @@ async function transition(toDetail: boolean, slug: string) {
     }
     tl.fromTo('.pf-nav__all', { opacity: 0 }, { opacity: 1, duration: 0.3, clearProps: 'opacity' }, 0.3)
     // 커지는 카드 아래에서 실제 상세 화면이 겹쳐 나타나고, 배지가 이어서 자리 잡는다
-    if (mainPane) { gsap.set(mainPane, { opacity: 0 }); tl.fromTo(mainPane, { opacity: 0, scale: 0.97 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'out', clearProps: 'opacity,transform' }, fx.heroStart + 0.3) }
-    if (badges.length) { gsap.set(badges, { opacity: 0 }); tl.fromTo(badges, { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.25, stagger: 0.05, ease: 'out', clearProps: 'opacity,transform' }, fx.end - 0.1) }
+    if (mainPane) { gsap.set(mainPane, { opacity: 0 }); tl.fromTo(mainPane, { opacity: 0, scale: 0.97 }, { opacity: 1, scale: 1, duration: 0.35, ease: 'out', clearProps: 'opacity,transform' }, fx.heroStart + 0.2) }
+    if (badges.length) { gsap.set(badges, { opacity: 0 }); tl.fromTo(badges, { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.25, stagger: 0.05, ease: 'out', clearProps: 'opacity,transform' }, fx.heroStart + 0.45) }
     return
   }
 
@@ -393,9 +383,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating }]">
     <header v-if="view === 'gallery'" class="pf-intro">
-      <DotBanner :text="bannerText" />
       <div class="pf-intro__text">
-        <h1 class="pf-intro__name">{{ profile?.name || '포트폴리오' }}</h1>
+        <h1 class="pf-intro__name"><DotText :text="profile?.name || '포트폴리오'" /></h1>
         <p v-if="profile?.intro" class="pf-intro__lead">{{ profile.intro }}</p>
       </div>
       <nav class="pf-intro__links" aria-label="연락처">
@@ -416,9 +405,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </div>
         <ol>
           <li v-for="(p, i) in projects" :key="p.slug" :class="{ 'is-active': p.slug === homeProject?.slug }">
-            <NuxtLink :to="linkTo(p.slug)" class="pf-index__link" :aria-current="p.slug === homeProject?.slug ? 'true' : undefined" @click="onIndexClick($event, p.slug)">
+            <button type="button" class="pf-index__link" :aria-current="p.slug === homeProject?.slug ? 'true' : undefined" @click="onIndexClick(p.slug)">
               <span class="pf-index__name">{{ p.title }}</span><sup class="pf-index__no">{{ pad2(i) }}</sup>
-            </NuxtLink>
+            </button>
           </li>
         </ol>
       </nav>

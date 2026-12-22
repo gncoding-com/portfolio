@@ -68,10 +68,11 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 
 .pf-intro { display: flex; align-items: flex-end; gap: 24px 32px; flex-wrap: wrap; }
 .pf-intro__text { margin-right: auto; }
-/* 머리말의 점 글자 띠 (components/DotBanner.vue) */
-.pf-dots { flex: 0 0 100%; height: clamp(110px, 15vw, 220px); border-radius: var(--r-lg); overflow: hidden; background: linear-gradient(100deg, #5a2c8f, #763fa3 55%, #6a36a0); box-shadow: var(--shadow-1); }
-.pf-dots canvas { display: block; width: 100%; height: 100%; }
-.pf-intro__name { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.02; font-weight: 720; letter-spacing: -0.035em; }
+/* 점으로 그린 글자 (components/DotText.vue): 진짜 글자는 투명하게 두고 그 위에 점을 그린다 */
+.pf-dottext { position: relative; display: inline-block; --dot-color: #15171c; }
+.pf-dottext.is-ready .pf-dottext__label { color: transparent; }
+.pf-dottext__canvas { position: absolute; inset: -90px; width: calc(100% + 180px); height: calc(100% + 180px); pointer-events: none; z-index: 3; }
+.pf-intro__name { font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1.02; font-weight: 720; letter-spacing: -0.035em; }
 .pf-intro__lead { margin: 16px 0 0; max-width: 44ch; font-size: 1.125rem; color: var(--ink-2); }
 .pf-intro__links { display: flex; gap: 8px 20px; flex-wrap: wrap; }
 .pf-intro__links a { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); text-decoration: none; font-weight: 500; padding: 6px 0; }
@@ -86,7 +87,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-index li { transition: margin 0.45s var(--quint); }
 .pf-index li.is-active { margin: 22px 0; }
 .pf-index li.is-active:first-child { margin-top: 0; }
-.pf-index__link { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 5px 0; color: var(--ink-3, #8a909c); text-decoration: none; font-weight: 600; font-size: 0.9375rem; letter-spacing: -0.005em; transition: color 0.3s var(--quint), transform 0.45s var(--quint); transform-origin: left center; }
+.pf-index__link { appearance: none; border: 0; background: none; font: inherit; cursor: pointer; text-align: left; display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 5px 0; color: var(--ink-3, #8a909c); text-decoration: none; font-weight: 600; font-size: 0.9375rem; letter-spacing: -0.005em; transition: color 0.3s var(--quint), transform 0.45s var(--quint); transform-origin: left center; }
 .pf-index__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-index__no { font-size: 0.625rem; font-weight: 600; opacity: 0; transition: opacity 0.3s var(--quint); font-variant-numeric: tabular-nums; }
 .pf-index li.is-active .pf-index__link { color: var(--ink); transform: scale(1.12); }
@@ -280,10 +281,10 @@ a.pf-badge:active { transform: scale(0.97); }
 .pf-film__card h2 { margin: 0; font-size: clamp(1.5rem, 2.4vw, 2rem); letter-spacing: -0.02em; }
 .pf-film__card p { margin: 6px 0 0; color: var(--ink-2); }
 .pf-film__card img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: var(--r-md); }
-.pf-flight-layer { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
+.pf-flight-layer { position: fixed; inset: 0; z-index: 9000; pointer-events: none; }
 .pf-flight-card { position: fixed; border-radius: var(--r-lg); background-size: cover; background-position: center; box-shadow: var(--shadow-2); transform-origin: 50% 48%; }
-.pf-flight-card { will-change: transform, clip-path; }
-.pf-flight-hero { z-index: 2; box-shadow: var(--shadow-2), 0 24px 60px rgb(21 23 28 / 0.18); }
+.pf-flight-card { will-change: transform, clip-path; z-index: 4; }
+.pf-flight-hero { z-index: 1; box-shadow: var(--shadow-2), 0 24px 60px rgb(21 23 28 / 0.18); }
 /* 구겨진 종이: 여러 방향의 접힌 면이 밝고 어둡게 겹친다 */
 .pf-flight-paper {
   position: absolute; inset: 0; opacity: 0; border-radius: inherit;
@@ -293,7 +294,7 @@ a.pf-badge:active { transform: scale(0.97); }
   background-blend-mode: multiply;
 }
 /* 별똥별: 머리가 원점에 있고 꼬리가 뒤(왼쪽)로 뻗는다 */
-.pf-star { position: fixed; left: 0; top: 0; width: 0; height: 0; opacity: 0; will-change: transform; }
+.pf-star { position: fixed; left: 0; top: 0; width: 0; height: 0; opacity: 0; will-change: transform; z-index: 5; }
 .pf-star::before {
   content: ''; position: absolute; right: 0; top: -1.5px; width: 150px; height: 3px; border-radius: 3px;
   background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--neon) 55%, transparent) 55%, var(--neon) 88%, #fff);

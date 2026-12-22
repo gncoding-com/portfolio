@@ -1,7 +1,6 @@
 // 갤러리 → 상세 전환.
 // 1) 고르지 않은 카드는 종이처럼 구겨져 작은 공이 되고, 별똥별이 되어 사이드바 항목 자리로 날아가 꽂힌다.
-// 2) 별똥별이 모두 도착하면, 고른 카드가 그 자리에서 커지며 상세 화면이 된다.
-// 각 단계는 앞 단계가 끝나기 조금 전에 시작해 한 흐름으로 이어진다.
+// 2) 고른 카드는 기다리지 않고 곧바로 커지며 상세 화면이 된다. 별똥별은 그 위로 날아간다.
 import { gsap } from 'gsap'
 
 export const NEON = ['#45e6ff', '#c4ff55', '#ff5bd6', '#a78bfa', '#ffbd5b', '#69f0ae']
@@ -77,8 +76,8 @@ export function addStarfall(tl: gsap.core.Timeline, stars: Star[], hero: Hero | 
     layer.appendChild(star)
 
     const seed = RING.map(() => Math.random())
-    const CRUMPLE = 0.34, FLY = 0.36 + s.extra * 0.5 // 고른 카드가 기다리는 시간을 줄이려고 구겨짐과 비행을 절반으로
-    const t0 = 0.04 + s.delay
+    const CRUMPLE = 0.62, FLY = 0.7 + s.extra
+    const t0 = 0.08 + s.delay
     const ball = Math.max(0.12, 46 / s.from.width) // 공 크기 약 46px
     const c = { k: 0 }
     // 구겨지기: 두 번 움켜쥐듯 (조금 → 꽉) 오그라들며 살짝 돈다
@@ -90,7 +89,7 @@ export function addStarfall(tl: gsap.core.Timeline, stars: Star[], hero: Hero | 
     tl.to(paper, { opacity: 1, duration: CRUMPLE * 0.8, ease: 'none' }, t0 + CRUMPLE * 0.1)
 
     // 별똥별: 공이 빛으로 바뀌며 곧바로 날아간다 (구겨짐이 끝나기 전에 출발해 이어진다)
-    const f0 = t0 + CRUMPLE - 0.08
+    const f0 = t0 + CRUMPLE - 0.1
     const p = { t: 0 }
     const place = () => {
       const u = p.t, v = 1 - u
@@ -111,18 +110,19 @@ export function addStarfall(tl: gsap.core.Timeline, stars: Star[], hero: Hero | 
     last = Math.max(last, land)
   }
 
-  // 별똥별이 다 도착한 뒤, 고른 카드가 커지며 상세 화면 자리를 채운다
+  // 고른 카드는 별똥별을 기다리지 않는다. 나머지 카드가 구겨지기 시작하면 곧바로 커지며 상세 화면 자리를 채우고,
+  // 별똥별은 그 위(맨 위 층)로 날아간다.
   let end = last
   if (hero && heroEl) {
-    const start = Math.max(0.3, last - 0.08)
-    const GROW = 0.7
+    const start = 0.28
+    const GROW = 0.5
     tl.fromTo(hero.item, { opacity: 0, x: -8 }, { opacity: 1, x: 0, duration: 0.3, ease: 'out', clearProps: 'opacity,transform' }, start)
     tl.to(heroEl, {
       left: hero.to.left, top: hero.to.top, width: hero.to.width, height: hero.to.height, scale: 1,
       duration: GROW, ease: 'inout',
     }, start)
     tl.to(heroEl, { opacity: 0, duration: GROW * 0.5, ease: 'none' }, start + GROW * 0.5)
-    end = start + GROW
+    end = Math.max(last, start + GROW)
     return { last, heroStart: start, end, layer, done: () => layer.remove() }
   }
   return { last, heroStart: last, end, layer, done: () => layer.remove() }
