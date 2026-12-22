@@ -221,7 +221,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-xfade-enter-from, .pf-xfade-leave-to { opacity: 0; }
 
 /* 상세 무대: 메인 창 하나 + 배지(GitHub, README 또는 화면) */
-.pf-stage { position: relative; height: 100%; }
+.pf-stagewrap { display: flex; flex-direction: column; height: 100%; }
+.pf-stage { position: relative; flex: 1; min-height: 0; }
 .pf-stage__badge { position: absolute; z-index: 10; }
 
 /* 배지 공통: 흰 바탕에 파란 아이콘. 색이 아니라 아이콘과 글자로 구분한다 */
@@ -237,6 +238,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 @media (hover: hover) {
   .pf-badge:hover { color: var(--blue-700); box-shadow: var(--shadow-1), inset 0 0 0 1.5px var(--blue-500); }
 }
+button.pf-badge { padding: 0; border: 0; font-family: inherit; }
+.pf-badge.is-on { color: var(--blue-700); background: var(--blue-50); box-shadow: var(--shadow-1), inset 0 0 0 1.5px var(--blue-500); }
 /* 배지는 모두 끌어서 옮길 수 있다 (손잡이 없이 배지 자체를 끈다) */
 .pf-stage .pf-badge { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; cursor: pointer; }
 .pf-stage .pf-badge:active { transform: scale(0.97); }
@@ -267,6 +270,30 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-pane__site { position: relative; overflow: hidden; }
 .pf-pane__site .pf-viewport { position: absolute; inset: 0; border-radius: 0; }
 .pf-pane__open { position: absolute; left: 12px; bottom: 12px; z-index: 5; }
+
+/* 작업일지: 무대 위의 가로 카드 줄과, 고른 일지를 보여주는 창 */
+.pf-logs { flex: none; height: 96px; margin-bottom: 12px; border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+.pf-logs ul { list-style: none; margin: 0; padding: 10px; height: 100%; display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--gray-300) transparent; }
+.pf-logs li { flex: none; }
+.pf-logs__card {
+  display: grid; align-content: center; gap: 2px; width: 232px; height: 100%; padding: 0 14px;
+  border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 0.2s var(--quint), box-shadow 0.2s var(--quint), transform 0.16s var(--quint);
+}
+.pf-logs__card time { font-size: 0.75rem; font-weight: 600; color: var(--blue-700); font-variant-numeric: tabular-nums; }
+.pf-logs__card strong { font-size: 0.875rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-logs__card span { font-size: 0.8125rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-logs__card:hover { background: var(--fill-strong); }
+.pf-logs__card:active { transform: scale(0.98); }
+.pf-logs__card.is-active { background: var(--blue-50); box-shadow: inset 0 0 0 1.5px var(--blue-500); }
+.pf-logs-enter-active, .pf-logs-leave-active { transition: height 0.32s var(--quint), margin-bottom 0.32s var(--quint), opacity 0.2s var(--quint); }
+.pf-logs-enter-from, .pf-logs-leave-to { height: 0; margin-bottom: 0; opacity: 0; }
+.pf-pane--log.is-main { z-index: 8; background: var(--surface); }
+.pf-logpane-enter-active { transition: opacity 0.24s var(--quint), transform 0.3s var(--quint); }
+.pf-logpane-leave-active { transition: opacity 0.16s var(--quint); }
+.pf-logpane-enter-from { opacity: 0; transform: translateY(12px); }
+.pf-logpane-leave-to { opacity: 0; }
+@media (max-width: 767px) { .pf-logs { height: 84px; margin-bottom: 8px; } .pf-logs__card { width: 200px; } }
 
 /* 왼쪽 목록의 화면 / README 토글: 흰 손잡이가 미끄러지듯 옮겨 간다 (보기 토글과 같은 모양) */
 .pf-mode {

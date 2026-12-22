@@ -10,20 +10,7 @@ const links = computed(() => [
 const stack = computed(() => Object.entries(props.project.stack).filter(([, v]) => v?.length))
 
 const body = ref<HTMLElement>()
-async function drawMermaid() {
-  if (!props.project.hasMermaid || !body.value) return
-  const nodes = body.value.querySelectorAll<HTMLElement>('pre.mermaid:not([data-processed])')
-  if (!nodes.length) return
-  const { default: mermaid } = await import('mermaid')
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: 'strict',
-    theme: 'base',
-    fontFamily: 'Pretendard Variable, Pretendard, sans-serif',
-    themeVariables: { primaryColor: '#ffffff', primaryBorderColor: '#d1d6db', primaryTextColor: '#191f28', lineColor: '#8b95a1', fontSize: '14px' },
-  })
-  await mermaid.run({ nodes: Array.from(nodes) })
-}
+const drawMermaid = () => { if (props.project.hasMermaid) return drawMermaidIn(body.value) }
 onMounted(drawMermaid)
 watch(() => props.project.slug, () => nextTick(drawMermaid))
 </script>

@@ -25,6 +25,20 @@ export interface Project {
   /** README를 그린 HTML */
   html: string
   hasMermaid: boolean
+  /** 작업일지 (날짜순) */
+  logs: ProjectLog[]
+}
+
+/** 작업일지 한 건 (processes 표) */
+export interface ProjectLog {
+  id: number
+  title: string
+  /** sub_title */
+  summary: string
+  /** target_date, YYYY-MM-DD */
+  date: string
+  html: string
+  hasMermaid: boolean
 }
 
 export interface Profile {

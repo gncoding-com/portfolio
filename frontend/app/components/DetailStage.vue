@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // 상세 화면 무대: README와 화면 중 하나가 메인 창, 다른 하나는 GitHub 배지와 같은 모양의 배지가 된다.
 // 배지(또는 왼쪽 목록의 토글)를 누르면 메인 창이 지니처럼 배지 자리로 빨려 들어가고, 배지였던 쪽이 거꾸로 흘러나와 메인이 된다.
-// 배지(GitHub, README/화면)는 모두 배지 자체를 끌어서 옮길 수 있고, 서로 겹치지 않는다. 끌지 않고 누르면 원래 동작(링크 열기, 전환)을 한다.
+// 배지(GitHub, README/화면, 작업일지)는 모두 배지 자체를 끌어서 옮길 수 있고, 서로 겹치지 않는다. 끌지 않고 누르면 원래 동작(링크 열기, 전환)을 한다.
+// 작업일지 배지를 누르면 무대 위에 가로로 긴 카드 줄이 열리고, 카드를 누르면 그 일지가 메인 자리에 뜬다.
 import { gsap } from 'gsap'
 import type { Project } from '~~/shared/types'
 
@@ -24,39 +25,44 @@ const siteEl = ref<HTMLElement>()
 const paneEl = (p: Pane) => (p === 'readme' ? readmeEl.value : siteEl.value)
 
 // ---------- 배지 자리 ----------
-type BadgeId = 'gh' | 'pill'
-const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos', pill: 'pf:pill-pos' }
+type BadgeId = 'gh' | 'pill' | 'log'
+const BADGES: BadgeId[] = ['gh', 'pill', 'log']
+const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos', pill: 'pf:pill-pos', log: 'pf:log-pos' }
 const GAP = 12
 const PILL_W = 116 // 배지는 모두 같은 크기
 const PILL_H = 40
 const stageSize = reactive({ w: 0, h: 0 })
-// 우측 상단 기준. 기본값: GitHub 배지가 구석, 다른 배지가 그 왼쪽
+// 우측 상단 기준. 기본값: GitHub 배지가 구석, README/화면 배지가 그 왼쪽, 작업일지 배지가 GitHub 아래
 const pos = reactive<Record<BadgeId, { right: number; top: number }>>({
   gh: { right: GAP, top: GAP },
   pill: { right: GAP * 2 + PILL_W, top: GAP },
+  log: { right: GAP, top: GAP * 2 + PILL_H },
 })
 const placed = ref(false)
-const exists = (id: BadgeId) => (id === 'gh' ? !!props.project.links.github : !!pillOf.value)
-const other = (id: BadgeId): BadgeId => (id === 'gh' ? 'pill' : 'gh')
+const logs = computed(() => props.project.logs ?? [])
+const exists = (id: BadgeId) => (id === 'gh' ? !!props.project.links.github : id === 'pill' ? !!pillOf.value : logs.value.length > 0)
 
 /** 무대 안에 두고, 다른 배지와 겹치면 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
 function constrain(id: BadgeId, right: number, top: number) {
   const W = stageSize.w, H = stageSize.h
   let left = Math.min(Math.max(W - right - PILL_W, GAP), Math.max(GAP, W - PILL_W - GAP))
   top = Math.min(Math.max(top, GAP), Math.max(GAP, H - PILL_H - GAP))
-  const o = other(id)
-  if (exists(o)) {
-    const ol = W - pos[o].right - PILL_W
-    const bb = { left: ol - GAP, top: pos[o].top - GAP, right: ol + PILL_W + GAP, bottom: pos[o].top + PILL_H + GAP }
-    const E = 0.5 // 소수점 폭 때문에 딱 붙어 있는 배지를 겹친 것으로 보지 않게
-    if (left < bb.right - E && left + PILL_W > bb.left + E && top < bb.bottom - E && top + PILL_H > bb.top + E) {
-      const down = bb.bottom - top
-      const leftShift = left + PILL_W - bb.left
-      const canDown = bb.bottom + PILL_H + GAP <= H
-      const canLeft = bb.left - PILL_W >= GAP
-      if (canDown && (down <= leftShift || !canLeft)) top = bb.bottom
-      else if (canLeft) left = bb.left - PILL_W
-      else top = Math.max(GAP, bb.top - PILL_H) // 아래도 왼쪽도 자리가 없으면 위로
+  // 다른 배지를 하나씩 피한다. 한 번 밀린 자리가 또 다른 배지와 겹칠 수 있어 두 번 돈다
+  for (let pass = 0; pass < 2; pass++) {
+    for (const o of BADGES) {
+      if (o === id || !exists(o)) continue
+      const ol = W - pos[o].right - PILL_W
+      const bb = { left: ol - GAP, top: pos[o].top - GAP, right: ol + PILL_W + GAP, bottom: pos[o].top + PILL_H + GAP }
+      const E = 0.5 // 소수점 폭 때문에 딱 붙어 있는 배지를 겹친 것으로 보지 않게
+      if (left < bb.right - E && left + PILL_W > bb.left + E && top < bb.bottom - E && top + PILL_H > bb.top + E) {
+        const down = bb.bottom - top
+        const leftShift = left + PILL_W - bb.left
+        const canDown = bb.bottom + PILL_H + GAP <= H
+        const canLeft = bb.left - PILL_W >= GAP
+        if (canDown && (down <= leftShift || !canLeft)) top = bb.bottom
+        else if (canLeft) left = bb.left - PILL_W
+        else top = Math.max(GAP, bb.top - PILL_H) // 아래도 왼쪽도 자리가 없으면 위로
+      }
     }
   }
   return { right: W - left - PILL_W, top }
@@ -71,14 +77,13 @@ function measure() {
   const r = stage.value.getBoundingClientRect()
   stageSize.w = r.width
   stageSize.h = r.height
-  Object.assign(pos.gh, constrain('gh', pos.gh.right, pos.gh.top))
-  Object.assign(pos.pill, constrain('pill', pos.pill.right, pos.pill.top))
+  for (const id of BADGES) Object.assign(pos[id], constrain(id, pos[id].right, pos[id].top))
 }
 
 let ro: ResizeObserver | null = null
 onMounted(() => {
   setupMotion()
-  for (const id of ['gh', 'pill'] as const) {
+  for (const id of BADGES) {
     try {
       const saved = JSON.parse(localStorage.getItem(POS_KEY[id]) ?? 'null')
       if (saved && typeof saved.right === 'number' && typeof saved.top === 'number') Object.assign(pos[id], { right: saved.right, top: saved.top })
@@ -127,6 +132,7 @@ function onUp(e: PointerEvent) {
 function onBadgeClick(e: MouseEvent, id: BadgeId) {
   if (suppressClick) { suppressClick = false; e.preventDefault(); return }
   if (id === 'pill') swap()
+  if (id === 'log') toggleLogs()
 }
 function onBadgeKey(e: KeyboardEvent, id: BadgeId) {
   const step = e.shiftKey ? 48 : 16
@@ -221,9 +227,47 @@ function swap() {
   if (tl) return
   emit('swap')
 }
+
+// ---------- 작업일지 ----------
+const logsOpen = ref(false)
+const logId = ref(0)
+const activeLog = computed(() => logs.value.find((l) => l.id === logId.value) ?? null)
+const logBody = ref<HTMLElement>()
+const logDate = (d: string) => d.replaceAll('-', '. ') + '.'
+function toggleLogs() {
+  logsOpen.value = !logsOpen.value
+  if (!logsOpen.value) logId.value = 0
+}
+/** 카드를 누르면 그 일지를 보여주고, 보고 있던 카드를 다시 누르면 닫는다 */
+function pickLog(id: number) { logId.value = logId.value === id ? 0 : id }
+watch(activeLog, (l) => { if (l?.hasMermaid) nextTick(() => drawMermaidIn(logBody.value)) }, { flush: 'post' })
+// README ↔ 화면을 바꾸면 보던 일지는 닫는다
+watch(mainPane, () => { logId.value = 0 })
+// 세로 휠로도 카드 줄을 가로로 넘길 수 있게
+function onLogsWheel(e: WheelEvent) {
+  const el = e.currentTarget as HTMLElement
+  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return
+  e.preventDefault()
+  el.scrollLeft += e.deltaY
+}
 </script>
 
 <template>
+  <div class="pf-stagewrap">
+  <!-- 작업일지 카드 줄: 배지를 누르면 무대 위에 열린다 -->
+  <Transition name="pf-logs">
+    <nav v-if="logsOpen && logs.length" class="pf-logs" aria-label="작업일지">
+      <ul @wheel="onLogsWheel">
+        <li v-for="l in logs" :key="l.id">
+          <button type="button" class="pf-logs__card" :class="{ 'is-active': l.id === logId }" :aria-pressed="l.id === logId" @click="pickLog(l.id)">
+            <time :datetime="l.date">{{ logDate(l.date) }}</time>
+            <strong>{{ l.title }}</strong>
+            <span v-if="l.summary">{{ l.summary }}</span>
+          </button>
+        </li>
+      </ul>
+    </nav>
+  </Transition>
   <div ref="stage" class="pf-stage" :class="{ 'is-dragging': !!dragging, 'is-placed': placed, 'is-swapping': !!leaving }">
     <a
       v-if="project.links.github" :href="project.links.github" target="_blank" rel="noopener noreferrer" draggable="false"
@@ -270,5 +314,33 @@ function swap() {
       <Icon :name="pillOf === 'readme' ? 'doc' : 'play'" /><span>{{ pillOf === 'readme' ? 'README' : '화면' }}</span>
       <span class="sr-only">크게 보기</span>
     </button>
+
+    <!-- 작업일지 배지: GitHub 배지 아래 -->
+    <button
+      v-if="logs.length" type="button" class="pf-stage__badge pf-badge pf-badge--log" :class="{ 'is-dragging': dragging === 'log', 'is-on': logsOpen }" :style="styleOf('log')"
+      :aria-expanded="logsOpen" title="누르면 작업일지 열기, 끌면 옮기기"
+      @pointerdown="onDown($event, 'log')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
+      @click="onBadgeClick($event, 'log')" @keydown="onBadgeKey($event, 'log')"
+    >
+      <Icon name="log" /><span>작업일지</span>
+    </button>
+
+    <!-- 고른 작업일지: 메인 창 위에 겹쳐 뜬다 -->
+    <Transition name="pf-logpane">
+      <section v-if="activeLog" :key="activeLog.id" class="pf-pane pf-pane--log is-main" aria-labelledby="log-title">
+        <div class="pf-pane__body pf-readme">
+          <div ref="logBody" class="pf-readme__body">
+            <header class="pf-rd-head">
+              <p class="pf-rd-head__cat"><span class="pf-status">작업일지 · {{ logDate(activeLog.date) }}</span></p>
+              <h1 id="log-title">{{ activeLog.title }}</h1>
+              <p v-if="activeLog.summary" class="pf-rd-head__summary">{{ activeLog.summary }}</p>
+            </header>
+            <article class="pf-rd-sec pf-prose pf-rd-body" v-html="activeLog.html" />
+          </div>
+        </div>
+        <button type="button" class="pf-btn pf-btn--float pf-pane__open" @click="logId = 0"><Icon name="close" />일지 닫기</button>
+      </section>
+    </Transition>
+  </div>
   </div>
 </template>

@@ -7,7 +7,7 @@ import { pool, migrate } from './db.ts'
 import { seed } from './seed.ts'
 import { CATEGORIES, README_TYPES, categoryLabel, cleanSkills, isCategory, isEmail, isUrl, renderReadme } from './content.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
-import type { Project, Profile, ReadmeType, Skills } from './types.ts'
+import type { Project, ProjectLog, Profile, ReadmeType, Skills } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4000)
@@ -34,7 +34,17 @@ const DEFAULT_SITE_TITLE = '포트폴리오'
 let cache: { site: { title: string; subTitle: string }; profile: Profile; categories: typeof CATEGORIES; projects: Project[] } | null = null
 const invalidate = () => { cache = null }
 
-function toProject(r: Row): Project {
+interface LogRow { id: string; portfolio_id: string; title: string; sub_title: string; content: string; readme_type: ReadmeType; target_date: string }
+// target_date 는 날짜만 필요하므로 글자(YYYY-MM-DD)로 꺼낸다 (Date 로 받으면 시간대 때문에 하루가 밀릴 수 있다)
+const LOG_COLUMNS = `id, portfolio_id, title, sub_title, content, readme_type, to_char(target_date, 'YYYY-MM-DD') AS target_date`
+const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v
+
+function toLog(r: LogRow): ProjectLog {
+  const { html, hasMermaid } = renderReadme(r.content, r.readme_type)
+  return { id: Number(r.id), title: r.title, summary: r.sub_title, date: r.target_date, html, hasMermaid }
+}
+
+function toProject(r: Row, logs: ProjectLog[] = []): Project {
   const id = Number(r.id)
   const thumbnail = `/media/${id}/thumbnail?v=${r.updated_at.getTime()}`
   const { html, hasMermaid } = renderReadme(r.readme, r.readme_type)
@@ -49,23 +59,27 @@ function toProject(r: Row): Project {
     // 사이트 주소가 있으면 그 사이트를 띄우고, 없으면 썸네일을 화면으로 보여준다
     embed: links.demo ? 'iframe' : 'screenshot',
     thumbnail, screenshot: thumbnail, video: null,
-    html, hasMermaid,
+    html, hasMermaid, logs,
   }
 }
 
 async function loadAll() {
   if (cache) return cache
-  const [{ rows: profileRows }, { rows }, { rows: owners }] = await Promise.all([
+  const [{ rows: profileRows }, { rows }, { rows: owners }, { rows: logRows }] = await Promise.all([
     pool.query<Profile>('SELECT name, intro, github, email FROM profile WHERE id = 1'),
     // 최신 등록순
     pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE NOT deleted ORDER BY sort_order, id DESC`),
     // 메인 왼쪽 위 제목·부제는 가장 먼저 가입한 사용자의 값을 쓴다
     pool.query<{ site_title: string; site_sub_title: string }>('SELECT site_title, site_sub_title FROM users WHERE NOT deleted ORDER BY id LIMIT 1'),
+    // 작업일지는 날짜순 (같은 날이면 등록순)
+    pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE NOT deleted ORDER BY processes.target_date, id`),
   ])
+  const logsOf = new Map<string, ProjectLog[]>()
+  for (const l of logRows) logsOf.set(l.portfolio_id, [...(logsOf.get(l.portfolio_id) ?? []), toLog(l)])
   const p = profileRows[0] ?? { name: '', intro: '', github: '', email: '' }
   // 아직 가입한 사용자가 없으면 기본 제목과, 예전 상단 문구(profile.name)를 부제로 보여준다
   const site = owners[0] ? { title: owners[0].site_title || DEFAULT_SITE_TITLE, subTitle: owners[0].site_sub_title } : { title: DEFAULT_SITE_TITLE, subTitle: p.name }
-  cache = { site, profile: { ...p, github: isUrl(p.github) ? p.github : '' }, categories: CATEGORIES, projects: rows.map(toProject) }
+  cache = { site, profile: { ...p, github: isUrl(p.github) ? p.github : '' }, categories: CATEGORIES, projects: rows.map((r) => toProject(r, logsOf.get(r.id))) }
   return cache
 }
 
@@ -305,6 +319,57 @@ app.register(async (admin) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     const r = await pool.query('UPDATE portfolios SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND NOT deleted', [req.params.id, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    invalidate()
+    return { ok: true }
+  })
+
+  // ---------- 작업일지 (processes) ----------
+  admin.get<{ Params: { id: string } }>('/api/admin/projects/:id/logs', async (req, reply) => {
+    if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    // 관리 화면에서는 최근 날짜가 위로 온다
+    const { rows } = await pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE portfolio_id = $1 AND NOT deleted ORDER BY processes.target_date DESC, id DESC`, [req.params.id])
+    return { logs: rows.map((r) => ({ id: Number(r.id), title: r.title, sub_title: r.sub_title, content: r.content, readme_type: r.readme_type, target_date: r.target_date })) }
+  })
+
+  // 추가(id 없음) 또는 수정(id 있음)
+  admin.post<{ Body: { id?: number; portfolio_id?: number; title?: string; sub_title?: string; content?: string; readme_type?: string; target_date?: string } }>('/api/admin/logs', async (req, reply) => {
+    const b = req.body ?? {}
+    const id = Number(b.id ?? 0), portfolioId = Number(b.portfolio_id ?? 0)
+    const title = String(b.title ?? '').trim(), sub = String(b.sub_title ?? '').trim()
+    const content = String(b.content ?? ''), type = String(b.readme_type ?? 'md'), date = String(b.target_date ?? '').trim()
+    const errors: string[] = []
+    if (!title) errors.push('제목을 넣어 주세요')
+    if (title.length > 120) errors.push('제목은 120자까지 넣을 수 있어요')
+    if (sub.length > 200) errors.push('부제는 200자까지 넣을 수 있어요')
+    if (!isDate(date)) errors.push('날짜를 넣어 주세요')
+    if (!(README_TYPES as readonly string[]).includes(type)) errors.push('내용 형식은 md 또는 html 이어야 해요')
+    if (Buffer.byteLength(content) > MAX_README) errors.push('내용이 너무 길어요 (200KB까지)')
+    if (!Number.isSafeInteger(id) || id < 0 || !Number.isSafeInteger(portfolioId) || portfolioId < 0) errors.push('요청이 올바르지 않아요')
+    if (errors.length) return reply.code(422).send({ errors })
+    const me = userOf(req).id
+    let saved: string | undefined
+    if (id) {
+      const r = await pool.query<{ id: string }>(
+        `UPDATE processes SET title = $1, sub_title = $2, content = $3, readme_type = $4, target_date = $5, updated_by = $6, updated_at = now()
+          WHERE id = $7 AND NOT deleted RETURNING id`, [title, sub, content, type, date, me, id])
+      saved = r.rows[0]?.id
+      if (!saved) return reply.code(404).send({ message: '작업일지가 없어요' })
+    } else {
+      const r = await pool.query<{ id: string }>(
+        `INSERT INTO processes (portfolio_id, title, sub_title, content, readme_type, target_date, created_by, updated_by)
+         SELECT p.id, $2, $3, $4, $5, $6, $7, $7 FROM portfolios p WHERE p.id = $1 AND NOT p.deleted RETURNING id`,
+        [portfolioId, title, sub, content, type, date, me])
+      saved = r.rows[0]?.id
+      if (!saved) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    }
+    invalidate()
+    return { ok: true, id: Number(saved) }
+  })
+
+  admin.delete<{ Params: { id: string } }>('/api/admin/logs/:id', async (req, reply) => {
+    if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '작업일지가 없어요' })
+    const r = await pool.query('UPDATE processes SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND NOT deleted', [req.params.id, userOf(req).id])
+    if (!r.rowCount) return reply.code(404).send({ message: '작업일지가 없어요' })
     invalidate()
     return { ok: true }
   })

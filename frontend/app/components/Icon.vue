@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 한 가지 선 두께(1.75)로 그린 아이콘. GitHub만 채운 마크.
-defineProps<{ name: 'github' | 'mail' | 'external' | 'collapse' | 'doc' | 'grid' | 'list' | 'check' | 'circle' | 'play' | 'plus' | 'trash' | 'edit' | 'logout' }>()
+defineProps<{ name: 'github' | 'mail' | 'external' | 'collapse' | 'doc' | 'grid' | 'list' | 'check' | 'circle' | 'play' | 'plus' | 'trash' | 'edit' | 'logout' | 'log' | 'close' }>()
 </script>
 
 <template>
@@ -20,6 +20,8 @@ defineProps<{ name: 'github' | 'mail' | 'external' | 'collapse' | 'doc' | 'grid'
     <template v-else-if="name === 'plus'"><path d="M12 5v14M5 12h14" /></template>
     <template v-else-if="name === 'trash'"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></template>
     <template v-else-if="name === 'edit'"><path d="M4 20h4L19 9l-4-4L4 16Z" /><path d="m13.5 6.5 4 4" /></template>
+    <template v-else-if="name === 'log'"><rect x="5" y="3.5" width="14" height="17" rx="2.5" /><path d="M9 8.5h6M9 12h6M9 15.5h3.5" /></template>
+    <template v-else-if="name === 'close'"><path d="m6 6 12 12M18 6 6 18" /></template>
     <template v-else-if="name === 'logout'"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="M10 16l-4-4 4-4M6 12h10" /></template>
   </svg>
 </template>

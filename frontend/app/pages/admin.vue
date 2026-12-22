@@ -87,7 +87,7 @@ function reorder(from: number, to: number) {
 
 function onRowDown(e: PointerEvent, id: number) {
   if (e.button !== 0 || drag.saving || ordered.value.length < 2) return
-  if ((e.target as HTMLElement).closest('button, input')) return
+  if ((e.target as HTMLElement).closest('button, input, textarea, select, .ad-logs')) return
   drag.id = id; drag.active = false
   const row = e.currentTarget as HTMLElement
   dragStart = { y: e.clientY, pointer: e.pointerId, before: orderKey(), grab: e.clientY - row.getBoundingClientRect().top }
@@ -181,6 +181,57 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerup', onRowUp)
   window.removeEventListener('pointercancel', onRowUp)
 })
+
+// ---------- 작업 일지 ----------
+// 포트폴리오 줄의 '작업 일지' 버튼을 누르면 그 줄 아래로 일지 카드가 펼쳐진다.
+// 맨 위의 + 카드나 기존 카드의 '수정'을 누르면 그 카드가 그 자리에서 입력 폼이 된다.
+interface LogItem { id: number; title: string; sub_title: string; content: string; readme_type: ReadmeType; target_date: string }
+const NEW_LOG = -1
+const logsFor = ref(0) // 일지를 펼친 포트폴리오 id (0이면 닫힘)
+const logItems = ref<LogItem[]>([])
+const logState = reactive({ loading: false, editing: 0, busy: false, errors: [] as string[] }) // editing: 0 없음, -1 새 일지, 그 밖에는 수정 중인 일지 id
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const blankLog = () => ({ title: '', sub_title: '', target_date: today(), readme_type: 'md' as ReadmeType, content: '' })
+const logForm = reactive(blankLog())
+const logCards = computed(() => [{ id: NEW_LOG } as Partial<LogItem> & { id: number }, ...logItems.value])
+const logDate = (d: string) => d.replaceAll('-', '. ') + '.'
+async function loadLogs() {
+  if (!logsFor.value) return
+  logState.loading = true
+  try {
+    const r = await adminFetch<{ logs: LogItem[] }>(`/api/admin/projects/${logsFor.value}/logs`)
+    logItems.value = r.logs
+  } catch (e) { if (!handleAuth(e)) logState.errors = errorList(e) } finally { logState.loading = false }
+}
+async function toggleLogs(id: number) {
+  logState.editing = 0; logState.errors = []
+  if (logsFor.value === id) { logsFor.value = 0; return }
+  logsFor.value = id
+  logItems.value = []
+  await loadLogs()
+}
+function openLogForm(item?: LogItem) {
+  Object.assign(logForm, item ? { title: item.title, sub_title: item.sub_title, target_date: item.target_date, readme_type: item.readme_type, content: item.content } : blankLog())
+  logState.errors = []
+  logState.editing = item ? item.id : NEW_LOG
+}
+async function saveLog() {
+  logState.busy = true; logState.errors = []
+  try {
+    await adminFetch('/api/admin/logs', { method: 'POST', body: { id: logState.editing > 0 ? logState.editing : undefined, portfolio_id: logsFor.value, ...logForm } })
+    logState.editing = 0
+    await loadLogs()
+    refreshSite()
+  } catch (e) { if (!handleAuth(e)) logState.errors = errorList(e) } finally { logState.busy = false }
+}
+async function removeLog(item: LogItem) {
+  if (!window.confirm(`"${item.title}" 작업 일지를 지울까요? DB에는 삭제 표시만 하고 남겨 둬요.`)) return
+  try {
+    await adminFetch(`/api/admin/logs/${item.id}`, { method: 'DELETE' })
+    await loadLogs()
+    refreshSite()
+  } catch (e) { if (!handleAuth(e)) logState.errors = errorList(e) }
+}
 
 // ---------- 포트폴리오 폼 ----------
 const blank = () => ({
@@ -338,15 +389,65 @@ async function saveProfile() {
             :aria-label="ordered.length > 1 ? `${p.title}. 위아래 화살표로 순서를 바꿀 수 있어요` : undefined"
             @pointerdown="onRowDown($event, p.id)" @keydown="onRowKey($event, p.id)" @click.capture="onRowClick" @dragstart.prevent"
           >
-            <img :src="p.thumbnail" alt="" width="96" height="60" draggable="false">
-            <div class="ad-list__text">
-              <NuxtLink :to="`/projects/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
-              <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.summary"> · {{ p.summary }}</template></span>
+            <div class="ad-row">
+              <img :src="p.thumbnail" alt="" width="96" height="60" draggable="false">
+              <div class="ad-list__text">
+                <NuxtLink :to="`/projects/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
+                <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.summary"> · {{ p.summary }}</template></span>
+              </div>
+              <div class="ad-list__actions">
+                <button type="button" class="pf-btn" @click="edit(p.id)"><Icon name="edit" />수정</button>
+                <button type="button" class="pf-btn ad-danger" :aria-label="`${p.title} 내리기`" @click="remove(p.id, p.title)"><Icon name="trash" />내리기</button>
+                <button type="button" class="pf-btn" :class="{ 'is-on': logsFor === p.id }" :aria-expanded="logsFor === p.id" @click="toggleLogs(p.id)"><Icon name="log" />작업 일지</button>
+              </div>
             </div>
-            <div class="ad-list__actions">
-              <button type="button" class="pf-btn" @click="edit(p.id)"><Icon name="edit" />수정</button>
-              <button type="button" class="pf-btn ad-danger" :aria-label="`${p.title} 내리기`" @click="remove(p.id, p.title)"><Icon name="trash" />내리기</button>
-            </div>
+            <Transition name="ad-unfold">
+              <div v-if="logsFor === p.id" class="ad-logs">
+                <div class="ad-logs__inner">
+                  <TransitionGroup name="ad-move" tag="div" class="ad-logs__list">
+                    <div v-for="l in logCards" :key="l.id" class="ad-log" :class="{ 'is-open': logState.editing === l.id, 'ad-log--new': l.id === NEW_LOG }">
+                      <Transition name="ad-unfold" mode="out-in">
+                        <form v-if="logState.editing === l.id" class="ad-log__form" @submit.prevent="saveLog">
+                          <div class="ad-log__formin ad-grid">
+                            <label class="ad-field"><span>제목 <em>필수</em></span><input v-model="logForm.title" maxlength="120" required></label>
+                            <label class="ad-field"><span>날짜 <em>필수</em></span><input v-model="logForm.target_date" type="date" required></label>
+                            <label class="ad-field ad-full"><span>부제</span><input v-model="logForm.sub_title" maxlength="200" placeholder="한 줄 요약"></label>
+                            <div class="ad-field ad-full">
+                              <div class="ad-readme-head">
+                                <span>내용</span>
+                                <div class="ad-tabs ad-tabs--small" role="group" aria-label="내용 형식">
+                                  <button type="button" :aria-pressed="logForm.readme_type === 'md'" @click="logForm.readme_type = 'md'">Markdown</button>
+                                  <button type="button" :aria-pressed="logForm.readme_type === 'html'" @click="logForm.readme_type = 'html'">HTML</button>
+                                </div>
+                              </div>
+                              <textarea v-model="logForm.content" rows="10" spellcheck="false" aria-label="내용" />
+                            </div>
+                            <ul v-if="logState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in logState.errors" :key="e">{{ e }}</li></ul>
+                            <div class="ad-full ad-actions">
+                              <button type="button" class="pf-btn" @click="logState.editing = 0">취소</button>
+                              <button class="pf-btn pf-btn--primary" :disabled="logState.busy">{{ logState.busy ? '저장하는 중…' : l.id === NEW_LOG ? '일지 추가' : '수정 저장' }}</button>
+                            </div>
+                          </div>
+                        </form>
+                        <button v-else-if="l.id === NEW_LOG" type="button" class="ad-log__add" @click="openLogForm()"><Icon name="plus" /><span class="sr-only">작업 일지 추가</span></button>
+                        <div v-else class="ad-log__row">
+                          <div class="ad-log__text">
+                            <time :datetime="l.target_date">{{ logDate(l.target_date ?? '') }}</time>
+                            <strong>{{ l.title }}</strong>
+                            <span v-if="l.sub_title" class="ad-muted">{{ l.sub_title }}</span>
+                          </div>
+                          <div class="ad-list__actions">
+                            <button type="button" class="pf-btn" @click="openLogForm(l as LogItem)"><Icon name="edit" />수정</button>
+                            <button type="button" class="pf-btn ad-danger" :aria-label="`${l.title} 지우기`" @click="removeLog(l as LogItem)"><Icon name="trash" />지우기</button>
+                          </div>
+                        </div>
+                      </Transition>
+                    </div>
+                  </TransitionGroup>
+                  <p v-if="!logItems.length && !logState.loading" class="ad-muted ad-small">아직 작업 일지가 없어요. 위의 + 카드를 눌러 추가해 주세요.</p>
+                </div>
+              </div>
+            </Transition>
           </li>
         </TransitionGroup>
       </section>
@@ -497,7 +598,33 @@ async function saveProfile() {
 .ad-submit:disabled { cursor: progress; }
 .ad-login .ad-submit { width: 100%; height: 52px; font-size: 1rem; }
 .ad-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.ad-list li { display: flex; align-items: center; gap: 16px; padding: 12px 16px 12px 12px; border-radius: var(--r-lg); background: var(--surface); }
+.ad-list li { border-radius: var(--r-lg); background: var(--surface); }
+.ad-row { display: flex; align-items: center; gap: 16px; padding: 12px 16px 12px 12px; }
+.pf-btn.is-on { background: var(--blue-50); color: var(--blue-700); }
+/* 작업 일지: 줄 아래로 펼쳐지는 카드 목록. 펼침은 Vue <Transition> 과 grid 0fr → 1fr 로 한다 */
+.ad-logs { display: grid; grid-template-rows: 1fr; cursor: auto; user-select: text; -webkit-user-select: text; }
+.ad-logs__inner { min-height: 0; overflow: hidden; }
+.ad-logs__list { display: grid; gap: 8px; padding: 4px 12px 12px; }
+.ad-logs__inner > p { padding: 0 12px 12px; }
+.ad-log { border-radius: var(--r-md); background: var(--gray-50); box-shadow: inset 0 0 0 1px var(--line); transition: background-color 0.2s var(--quint), box-shadow 0.2s var(--quint); }
+.ad-log.is-open { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--blue-500); }
+.ad-log--new:not(.is-open) { background: transparent; box-shadow: none; border: 1.5px dashed var(--gray-300); }
+.ad-log--new:not(.is-open):hover { border-color: var(--blue-500); background: var(--blue-50); }
+.ad-log__add { display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; border: 0; background: none; color: var(--ink-3); cursor: pointer; border-radius: inherit; transition: color 0.2s var(--quint); }
+.ad-log__add:hover { color: var(--blue-700); }
+.ad-log__add .icon { width: 22px; height: 22px; }
+.ad-log__row { display: flex; align-items: center; gap: 16px; padding: 12px 12px 12px 16px; }
+.ad-log__text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.ad-log__text time { font-size: 0.75rem; font-weight: 600; color: var(--blue-700); font-variant-numeric: tabular-nums; }
+.ad-log__text strong { font-weight: 600; font-size: 0.9375rem; }
+.ad-log__text .ad-muted { font-size: 0.8125rem; }
+.ad-log__form { display: grid; grid-template-rows: 1fr; }
+.ad-log__formin { min-height: 0; overflow: hidden; padding: 16px; gap: 16px 20px; grid-template-columns: minmax(0, 1fr) minmax(0, 220px); }
+.ad-unfold-enter-active, .ad-unfold-leave-active { transition: grid-template-rows 0.32s var(--quint), opacity 0.22s var(--quint); }
+.ad-unfold-enter-from, .ad-unfold-leave-to { grid-template-rows: 0fr; opacity: 0; }
+.ad-log__add.ad-unfold-enter-active, .ad-log__add.ad-unfold-leave-active, .ad-log__row.ad-unfold-enter-active, .ad-log__row.ad-unfold-leave-active { transition: opacity 0.14s var(--quint); }
+@media (max-width: 767px) { .ad-log__formin { grid-template-columns: minmax(0, 1fr); } }
+.ad-log.ad-move-move { transition: transform 0.28s var(--quint); }
 .ad-list li.is-editing { box-shadow: inset 0 0 0 2px var(--blue-500); }
 .ad-list li[tabindex] { cursor: grab; user-select: none; -webkit-user-select: none; transition: box-shadow 0.18s ease, scale 0.18s ease; }
 .ad-list li[tabindex] img { touch-action: none; }
@@ -519,7 +646,7 @@ async function saveProfile() {
 .ad-list__text .ad-muted { font-size: 0.875rem; }
 .ad-list__actions { display: flex; gap: 8px; flex: none; }
 .ad-danger:hover { color: var(--red-500); background: var(--red-50); }
-@media (max-width: 600px) { .ad-list li { flex-wrap: wrap; } .ad-list__actions { width: 100%; justify-content: flex-end; } }
+@media (max-width: 600px) { .ad-row, .ad-log__row { flex-wrap: wrap; } .ad-list__actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; } }
 .ad-notice { margin: 16px 0 0; padding: 12px 16px; border-radius: var(--r-md); background: var(--blue-50); color: var(--blue-700); font-size: 0.875rem; font-weight: 500; }
 .ad-small { font-size: 0.8125rem; margin: 0; }
 .ad-mismatch { color: var(--red-500); font-weight: 500; }
