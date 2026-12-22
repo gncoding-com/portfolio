@@ -200,7 +200,6 @@ async function saveProfile() {
       <section class="ad-section" aria-labelledby="list-title">
         <div class="ad-section__head">
           <h2 id="list-title">등록된 포트폴리오 <span class="ad-muted">{{ projects.length }}</span></h2>
-          <button type="button" class="pf-btn" @click="resetForm(); formEl?.scrollIntoView({ behavior: 'smooth' })"><Icon name="plus" />새 포트폴리오</button>
         </div>
         <ul class="ad-list">
           <li v-for="p in projects" :key="p.id" :class="{ 'is-editing': form.id === p.id }">
