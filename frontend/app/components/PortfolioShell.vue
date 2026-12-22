@@ -40,6 +40,27 @@ const homeSlug = ref('')
 const homeProject = computed<Project | null>(() => projects.value.find((p) => p.slug === homeSlug.value) ?? projects.value[0] ?? null)
 const homeStack = (p: Project) => Object.values(p.stack ?? {}).flat().slice(0, 6)
 const pad2 = (n: number) => String(n + 1).padStart(2, '0')
+// 보기 방식: 리스트(이름 / 썸네일 / 설명 세 열) 또는 그리드(썸네일 카드 격자). 고른 방식은 브라우저에 기억한다.
+const HOME_MODE_KEY = 'pf:home-mode'
+const homeMode = ref<'list' | 'grid'>('list')
+const homeEl = ref<HTMLElement>()
+onMounted(() => { if (localStorage.getItem(HOME_MODE_KEY) === 'grid') homeMode.value = 'grid' })
+async function setHomeMode(mode: 'list' | 'grid') {
+  if (mode === homeMode.value) return
+  localStorage.setItem(HOME_MODE_KEY, mode)
+  const el = homeEl.value
+  if (!el || reduced()) { homeMode.value = mode; await nextTick(); pickHome(); return }
+  // 잠깐 가라앉았다가 새 배치로 떠오른다. 보고 있던 프로젝트가 화면 안에 오도록 맞춘다.
+  await gsap.to(el, { opacity: 0, y: 8, duration: 0.16, ease: 'quint' })
+  homeMode.value = mode
+  await nextTick()
+  if (mode === 'list') document.querySelector<HTMLElement>(`.pf-reel__item[data-slug="${homeSlug.value}"]`)?.scrollIntoView({ block: 'center' })
+  else window.scrollTo(0, 0)
+  pickHome()
+  gsap.fromTo(el, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.4, ease: 'quint', clearProps: 'opacity,transform' })
+  gsap.fromTo('.pf-reel__item', { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: 'quint', stagger: 0.04, clearProps: 'opacity,transform' })
+}
+
 let homeRaf = 0
 function pickHome() {
   homeRaf = 0
@@ -278,6 +299,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <h1 class="pf-intro__name">{{ profile?.name || '포트폴리오' }}</h1>
         <p v-if="profile?.intro" class="pf-intro__lead">{{ profile.intro }}</p>
       </div>
+      <div v-if="projects.length" class="pf-view" role="group" aria-label="보기 방식" :class="{ 'is-grid': homeMode === 'grid' }">
+        <span class="pf-view__thumb" aria-hidden="true" />
+        <button type="button" :aria-pressed="homeMode === 'list'" @click="setHomeMode('list')"><Icon name="list" />리스트</button>
+        <button type="button" :aria-pressed="homeMode === 'grid'" @click="setHomeMode('grid')"><Icon name="grid" />그리드</button>
+      </div>
       <nav class="pf-intro__links" aria-label="연락처">
         <a v-if="profile?.github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
         <a v-if="profile?.email" :href="`mailto:${profile.email}`"><Icon name="mail" />{{ profile.email }}</a>
@@ -287,7 +313,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <div v-if="view === 'detail'" ref="listBg" class="pf-listbg" aria-hidden="true" />
 
     <p v-if="view === 'gallery' && !projects.length" class="pf-empty">아직 등록된 프로젝트가 없어요.</p>
-    <section v-if="view === 'gallery' && projects.length" class="pf-home" aria-label="프로젝트">
+    <section v-if="view === 'gallery' && projects.length" ref="homeEl" class="pf-home" :class="{ 'is-grid': homeMode === 'grid' }" aria-label="프로젝트">
       <nav class="pf-index" aria-label="프로젝트 이름">
         <ol>
           <li v-for="(p, i) in projects" :key="p.slug" :class="{ 'is-active': p.slug === homeProject?.slug }">
