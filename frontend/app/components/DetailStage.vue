@@ -97,10 +97,10 @@ onMounted(() => {
 onBeforeUnmount(() => { ro?.disconnect(); tl?.kill() })
 
 // ---------- 일지 닫기 버튼 자리 ----------
-// 일지를 보는 동안 닫기 버튼이 화면/README 배지의 처음 자리에 놓인다. 그 자리와 겹치는 배지는
+// 일지를 보는 동안 닫기 버튼이 맨 오른쪽 위 구석(GitHub 배지의 처음 자리)에 놓인다. 그 자리와 겹치는 배지는
 // 아래로 내려 보이고(내려간 자리가 다른 배지와 겹치면 더 아래로), 일지를 닫으면 제자리로 돌아온다.
 // pos(끌어서 정한 자리)는 그대로 두고 보이는 자리만 바꾼다.
-const CLOSE_SLOT = { right: GAP * 2 + PILL_W, top: GAP }
+const CLOSE_SLOT = { right: GAP, top: GAP }
 const hits = (a: { right: number; top: number }, b: { right: number; top: number }) =>
   Math.abs(a.right - b.right) < PILL_W - 0.5 && Math.abs(a.top - b.top) < PILL_H - 0.5
 const shown = computed<Record<BadgeId, { right: number; top: number }>>(() => {
