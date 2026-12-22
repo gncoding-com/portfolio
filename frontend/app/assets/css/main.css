@@ -249,7 +249,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf--detail .pf-card__link { display: flex; align-items: center; gap: 10px; }
 .pf--detail .pf-card.is-current .pf-card__link { color: var(--blue-700); }
 .pf--detail .pf-card.is-current .pf-card__link { padding-top: 8px; padding-bottom: 2px; }
-.pf--detail .pf-card.is-current .pf-card__title, .pf--detail .pf-card.is-current .pf-card__link:hover .pf-card__title { font-weight: 700; font-size: 1.0625rem; }
+.pf--detail .pf-card.is-current .pf-card__title, .pf--detail .pf-card.is-current .pf-card__link:hover .pf-card__title { font-weight: 600; font-size: 1.0625rem; }
 
 .pf-detail { position: relative; min-width: 0; height: 100dvh; padding: 16px; }
 .pf-detail__inner { display: flex; flex-direction: column; height: 100%; }
