@@ -1,4 +1,4 @@
-# 프론트(Nuxt) / 백엔드(Fastify) / DB(PostgreSQL)
+# 프론트(Nuxt) / 백엔드(Fastify) / DB(PostgreSQL) / 로그인 세션(Redis)
 # 실행: cp .env.example .env 후 값을 채우고 docker compose up -d --build
 services:
   db:
@@ -19,6 +19,22 @@ services:
       timeout: 3s
       retries: 10
 
+  # 로그인 세션 저장소. 꺼졌다 켜져도 로그인이 유지되게 디스크에 남긴다
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    ports:
+      # 백엔드를 컨테이너 밖(개발 서버)에서 돌릴 때 쓸 수 있게 내 컴퓨터에만 연다
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build: ./backend
     restart: unless-stopped
@@ -27,8 +43,12 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       SEED_SAMPLES: ${SEED_SAMPLES:-true}
+      REDIS_URL: redis://redis:6379
+      SIGNUP_ALLOWED_EMAILS: ${SIGNUP_ALLOWED_EMAILS:-}
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   frontend:
@@ -44,3 +64,4 @@ services:
 
 volumes:
   db-data:
+  redis-data:

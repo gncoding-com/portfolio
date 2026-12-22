@@ -10,20 +10,7 @@ export function errorList(e: unknown): string[] {
   return ['요청을 처리하지 못했어요. 잠시 후 다시 해 주세요']
 }
 
-export const README_TEMPLATE = `---
-slug: my-project
-title: 프로젝트 이름
-summary: 한 줄 요약
-period: 2026.01 ~ 진행 중
-status: 개발 중
-role: 기획 · 개발 (1인)
-stack:
-  frontend: [Vue 3, TypeScript]
-  backend: []
-  infra: []
----
-
-## 프로젝트 소개
+export const README_TEMPLATE = `## 프로젝트 소개
 
 만든 이유, 풀려는 문제, 대상 사용자를 3문장 이내로 적어 주세요.
 
@@ -37,19 +24,4 @@ stack:
 flowchart LR
   Client --> API --> DB[(PostgreSQL)]
 \`\`\`
-
-## 기술적 도전과 해결
-
-### 문제 제목
-
-- **문제**:
-- **원인**:
-- **해결**:
-- **결과**:
-
-## 회고
-
-## 향후 계획
-
-- [ ] 다음에 할 일
 `

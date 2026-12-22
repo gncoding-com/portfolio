@@ -339,8 +339,28 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-prose code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 0.875em; background: var(--paper); padding: 1px 5px; border-radius: 5px; }
 .pf-prose pre:not(.mermaid) { background: var(--paper); padding: 14px 16px; border-radius: var(--r-md); overflow-x: auto; }
 .pf-prose img { border-radius: var(--r-md); border: 1px solid var(--line); margin: 8px 0; }
-.pf-arch pre.mermaid { background: var(--paper); border-radius: var(--r-md); padding: 20px; margin: 0 0 12px; display: flex; justify-content: center; overflow-x: auto; color: transparent; }
-.pf-arch pre.mermaid[data-processed] { color: inherit; }
+/* README 본문 전체를 그릴 때의 제목·표·인용 */
+.pf-rd-head__cat { margin: 0 0 12px; }
+.pf-rd-body h1, .pf-rd-body h2, .pf-rd-body h3, .pf-rd-body h4 { letter-spacing: -0.01em; line-height: 1.3; }
+.pf-rd-body h1 { font-size: 1.375rem; font-weight: 700; margin: 40px 0 12px; }
+.pf-rd-body h2 { font-size: 1.125rem; font-weight: 680; margin: 40px 0 12px; }
+.pf-rd-body h3 { font-size: 1rem; font-weight: 650; margin: 28px 0 8px; }
+.pf-rd-body h4 { font-size: 0.9375rem; font-weight: 650; margin: 20px 0 6px; color: var(--ink-2); }
+.pf-rd-body img { max-width: 100%; height: auto; }
+.pf-rd-body blockquote { margin: 0 0 12px; padding: 2px 0 2px 16px; border-left: 3px solid var(--line); color: var(--ink-2); }
+.pf-rd-body hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0; }
+.pf-rd-body table { border-collapse: collapse; margin: 0 0 12px; font-size: 0.9375rem; display: block; overflow-x: auto; }
+.pf-rd-body th, .pf-rd-body td { border: 1px solid var(--line); padding: 6px 12px; text-align: left; }
+.pf-rd-body th { background: var(--paper); font-weight: 600; }
+.pf-rd-body details { margin: 0 0 12px; }
+.pf-rd-body li.pf-task { list-style: none; position: relative; margin-left: -1.25em; padding-left: 1.6em; }
+.pf-rd-body li.pf-task::before { content: ''; position: absolute; left: 0; top: 0.3em; width: 1em; height: 1em; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.pf-rd-body li.pf-task.is-done { color: var(--ink-2); }
+.pf-rd-body li.pf-task.is-done::before { background: var(--accent-ink); box-shadow: none; -webkit-mask: none; }
+.pf-rd-body li.pf-task.is-done::after { content: ''; position: absolute; left: 0.34em; top: 0.42em; width: 0.28em; height: 0.52em; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.pf-rd-body summary { cursor: pointer; font-weight: 600; }
+.pf-arch pre.mermaid, .pf-rd-body pre.mermaid { background: var(--paper); border-radius: var(--r-md); padding: 20px; margin: 0 0 12px; display: flex; justify-content: center; overflow-x: auto; color: transparent; }
+.pf-arch pre.mermaid[data-processed], .pf-rd-body pre.mermaid[data-processed] { color: inherit; }
 
 .pf-features { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px 32px; }
 .pf-features li { display: grid; gap: 2px; align-content: start; }

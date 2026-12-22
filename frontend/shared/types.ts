@@ -1,47 +1,29 @@
-export type Status = '운영 중' | '개발 중' | '종료'
 export type Embed = 'iframe' | 'video' | 'screenshot' | 'none'
+export type ReadmeType = 'md' | 'html'
+export interface Skills { dev: string[]; design: string[]; infra: string[] }
+export interface Category { key: string; label: string }
 
-export interface ProjectFrontmatter {
-  slug?: string
-  title?: string
-  summary?: string
-  period?: string
-  status?: string
-  role?: string
-  order?: number
-  sample?: boolean
-  updated?: string
-  stack?: Record<string, string[]>
-  links?: Record<string, string>
-  embed?: string
-  video?: string
-  screenshot?: string
-}
-
+/** 화면에 내려오는 포트폴리오 한 건 (백엔드 src/types.ts 와 같다) */
 export interface Project {
+  id: number
+  /** 주소에 쓰는 값 (/projects/<slug>). id 를 문자열로 쓴다 */
   slug: string
   title: string
+  /** sub_title */
   summary: string
-  period: string
-  status: Status
-  role: string
-  order: number | null
-  sample: boolean
+  category: string
+  categoryLabel: string
+  /** YYYY-MM */
   updated: string
-  stack: Record<string, string[]>
-  links: { demo?: string; github?: string; video?: string; blog?: string; [k: string]: string | undefined }
+  /** skills */
+  stack: Skills
+  links: { demo?: string; github?: string }
   embed: Embed
   thumbnail: string
   screenshot: string | null
   video: string | null
-  sections: {
-    intro: string
-    features: { title: string; html: string; image: { alt: string; src: string } | null }[]
-    architecture: string
-    challenges: { title: string; html: string }[]
-    retro: string
-    roadmap: { done: boolean; html: string }[]
-  }
+  /** README를 그린 HTML */
+  html: string
   hasMermaid: boolean
 }
 
@@ -51,3 +33,5 @@ export interface Profile {
   github: string
   email: string
 }
+
+export interface Site { profile: Profile; categories: Category[]; projects: Project[] }

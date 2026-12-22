@@ -1,18 +1,19 @@
 # Portfolio
 
 사이드 프로젝트를 카드 갤러리로 보여주고, 카드를 누르면 README와 실제 프로젝트를 차례로 보여주는 포트폴리오 사이트예요.
-새 프로젝트는 `/admin` 폼에서 썸네일, README, 저장소 주소, 사이트 주소를 넣어 추가해요.
+새 프로젝트는 `/admin` 에서 로그인한 뒤 폼(제목, 부제, 분류, 썸네일, README, 저장소 주소, 사이트 주소, 기술)으로 추가해요.
 
 ## 구성
 
 | 컨테이너 | 내용 |
 | --- | --- |
 | `frontend` | Nuxt 4 (Vue 3, TypeScript). 갤러리, 상세 화면, `/admin` 폼. `/api`, `/media` 요청은 백엔드로 넘김 |
-| `backend` | Fastify (Node 24, TypeScript). README 검증·렌더링, 로그인, 프로젝트 추가·수정·내리기 |
-| `db` | PostgreSQL 17. 계정, 세션, 프로젝트(README 원문 + 썸네일), 이미지, 메인 소개 |
+| `backend` | Fastify (Node 24, TypeScript). README 렌더링, 회원가입·로그인, 포트폴리오 추가·수정·내리기 |
+| `db` | PostgreSQL 17. 사용자, 포트폴리오, 메인 소개 |
+| `redis` | Redis 8. 로그인 세션 (동시 로그인 차단) |
 
 ```
-브라우저 → frontend:3000 ──/api, /media──▶ backend:4000 ──▶ db:5432
+브라우저 → frontend:3000 ──/api, /media──▶ backend:4000 ──▶ db:5432, redis:6379
 ```
 
 ## 실행
@@ -25,59 +26,33 @@ docker compose up -d --build
 http://localhost:3000 에서 사이트를, http://localhost:3000/admin 에서 관리 화면을 열어요.
 처음 실행하면 DB 테이블이 만들어지고 샘플 프로젝트 3개가 들어가요 (`SEED_SAMPLES=false` 면 넣지 않음).
 
-## 관리자 계정 넣기
+## 회원가입과 로그인
 
-계정은 DB에 직접 넣어요. 비밀번호는 bcrypt 해시로 저장해요.
+- `/admin` 에서 회원가입하고 로그인해요. 가입은 `.env` 의 `SIGNUP_ALLOWED_EMAILS` 에 적은 이메일만 할 수 있어요.
+- 이메일 인증은 없어요. 허용한 이메일을 아는 사람이 먼저 가입할 수 있으니, 공개하기 전에 가입을 끝내 두세요.
+- 비밀번호는 bcrypt 해시로만 저장해요.
+- 로그인 세션은 Redis 에 있고, 한 계정은 한 곳에서만 로그인돼요. 새로 로그인하면 이전에 로그인한 곳은 로그아웃돼요.
 
-```sh
-docker compose exec db psql -U portfolio -c \
-  "INSERT INTO users (username, password_hash) VALUES ('아이디', crypt('비밀번호', gen_salt('bf', 12)));"
-```
+## DB 구조
 
-DB는 `127.0.0.1:5432`(`.env`의 `DB_PORT`)로도 열려 있어서 DB 툴로 접속해 넣어도 돼요.
-비밀번호 바꾸기: `UPDATE users SET password_hash = crypt('새 비밀번호', gen_salt('bf', 12)) WHERE username = '아이디';`
+두 표 모두 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
 
-## 프로젝트 README 양식
+| 표 | 컬럼 |
+| --- | --- |
+| `users` | `email`, `password`(bcrypt), `name`(닉네임) |
+| `portfolios` | `title`, `sub_title`, `readme`, `readme_type`(md / html), `site_url`, `thumbnail`(base64), `skills`(jsonb: dev / design / infra), `repository_url`, `category` |
 
-헤더·기술 스택·링크는 frontmatter에, 나머지는 정해진 `##` 제목 아래에 써요.
-`프로젝트 소개`, `주요 기능`, `아키텍처`는 필수이고, 비어 있으면 폼에서 저장되지 않아요.
-
-```markdown
----
-slug: pickle-has-weapon          # 주소 /projects/pickle-has-weapon (없으면 저장소 이름)
-title: Pickle Has Weapon
-summary: 라이트한 뱀서류 게임
-period: 2026.10 ~ 진행 중
-status: 개발 중                   # 운영 중 / 개발 중 / 종료
-role: 기획 · 개발 전담 (1인)
-order: 1                          # 선택. 작을수록 앞 (없으면 최신순)
-stack:
-  frontend: [Godot 4, GDScript]
-  infra: [itch.io]
-embed: screenshot                 # 선택. iframe / screenshot / video / none
-video: https://...                # embed: video 일 때
----
-
-## 프로젝트 소개
-## 주요 기능
-- **기능 이름** — 한 줄 설명
-## 아키텍처
-(```mermaid 코드 블록이나 이미지)
-## 기술적 도전과 해결
-### 문제 제목
-## 회고
-## 향후 계획
-- [ ] 할 일
-```
-
-폼의 저장소 주소와 사이트 주소는 `links.github`, `links.demo`로 들어가요. 사이트 주소가 있으면 상세 화면 아래에 iframe으로 띄워요.
-README 안 이미지는 폼에서 함께 올리고 `![구성도](architecture.png)`처럼 파일 이름으로 써요.
+- `category` 값 목록은 코드에서 관리해요 (`backend/src/content.ts` 의 `CATEGORIES`).
+- 삭제는 `deleted`, `deleted_at`, `deleted_by` 만 채우고 행은 남겨요.
+- `readme_type` 이 html 이면 스크립트, iframe, 이벤트 속성을 걸러서 보여줘요.
+- 상세 주소는 `/projects/<id>` 예요.
+- 예전 표는 `legacy_users`, `legacy_projects`, `legacy_project_assets` 로 남아 있고, 예전 프로젝트는 처음 시작할 때 `portfolios` 로 옮겨요.
 
 ## 개발
 
 ```sh
-docker compose up -d db
-cd backend && npm i && DATABASE_URL=postgres://portfolio:<비밀번호>@localhost:5432/portfolio npm run dev
+docker compose up -d db redis
+cd backend && npm i && DATABASE_URL=postgres://portfolio:<비밀번호>@localhost:5432/portfolio REDIS_URL=redis://localhost:6379 SIGNUP_ALLOWED_EMAILS=me@example.com npm run dev
 cd frontend && npm i && npm run dev   # NUXT_BACKEND_URL 기본값 http://localhost:4000
 ```
 
@@ -91,6 +66,8 @@ cd frontend && npm i && npm run dev   # NUXT_BACKEND_URL 기본값 http://localh
 | `COOKIE_SECURE` | HTTPS로 서비스하면 `true` |
 | `GITHUB_TOKEN` | 비공개 저장소 README를 폼에서 가져올 때만 (읽기 권한) |
 | `SEED_SAMPLES` | 처음 실행할 때 샘플 프로젝트를 넣을지 |
+| `SIGNUP_ALLOWED_EMAILS` | 회원가입을 허용할 이메일 (쉼표로 구분). 비우면 아무도 가입할 수 없음 |
+| `REDIS_PORT` | 내 컴퓨터에서 Redis에 붙을 포트, 기본 6379 |
 
 ## 백엔드 없이 정적 사이트로 올리기 (Netlify)
 

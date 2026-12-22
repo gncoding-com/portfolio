@@ -18,6 +18,8 @@
     "js-yaml": "^4.3.3",
     "markdown-it": "^15.2.0",
     "pg": "^8.23.1",
+    "redis": "^6.4.0",
+    "sanitize-html": "^2.19.0",
     "sharp": "^0.35.6"
   },
   "devDependencies": {
@@ -25,6 +27,7 @@
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "@types/sanitize-html": "^2.16.2",
     "typescript": "^7.1.2"
   }
 }

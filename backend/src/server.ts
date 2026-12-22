@@ -2,160 +2,202 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import cookie from '@fastify/cookie'
 import multipart from '@fastify/multipart'
 import sharp from 'sharp'
-import { createHash, randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { pool, migrate } from './db.ts'
 import { seed } from './seed.ts'
-import { parseReadme, readFrontmatter, writeReadme, isUrl, SLUG_RE, EMBEDS } from './readme.ts'
-import type { Project, Profile } from './types.ts'
+import { CATEGORIES, README_TYPES, categoryLabel, cleanSkills, isCategory, isEmail, isUrl, renderReadme } from './content.ts'
+import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
+import type { Project, Profile, ReadmeType, Skills } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4000)
 const COOKIE = 'pf_session'
-const SESSION_HOURS = 12
 const COOKIE_SECURE = process.env.COOKIE_SECURE === 'true'
 const MAX_IMAGE = 10 * 1024 * 1024
 const MAX_README = 200 * 1024
-const IMAGE_TYPES: Record<string, string> = { 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif' }
+// 회원가입은 여기 적힌 이메일만 할 수 있다 (쉼표로 구분). 비어 있으면 아무도 가입할 수 없다
+const SIGNUP_EMAILS = new Set((process.env.SIGNUP_ALLOWED_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, trustProxy: true, bodyLimit: 1024 * 1024 })
 await app.register(cookie)
-await app.register(multipart, { limits: { fileSize: MAX_IMAGE, files: 12, fields: 20, fieldSize: MAX_README } })
+await app.register(multipart, { limits: { fileSize: MAX_IMAGE, files: 2, fields: 20, fieldSize: MAX_README + 1024 } })
 
 // ---------- 공개 데이터 ----------
 
-let cache: { profile: Profile; projects: Project[] } | null = null
+interface Row {
+  id: string; title: string; sub_title: string; readme: string; readme_type: ReadmeType
+  site_url: string; skills: Skills; repository_url: string; category: string; updated_at: Date
+}
+const COLUMNS = 'id, title, sub_title, readme, readme_type, site_url, skills, repository_url, category, updated_at'
+
+let cache: { profile: Profile; categories: typeof CATEGORIES; projects: Project[] } | null = null
 const invalidate = () => { cache = null }
+
+function toProject(r: Row): Project {
+  const id = Number(r.id)
+  const thumbnail = `/media/${id}/thumbnail?v=${r.updated_at.getTime()}`
+  const { html, hasMermaid } = renderReadme(r.readme, r.readme_type)
+  const links: Project['links'] = {}
+  if (isUrl(r.site_url)) links.demo = r.site_url
+  if (isUrl(r.repository_url)) links.github = r.repository_url
+  return {
+    id, slug: String(id), title: r.title, summary: r.sub_title,
+    category: r.category, categoryLabel: categoryLabel(r.category),
+    updated: r.updated_at.toISOString().slice(0, 7),
+    stack: cleanSkills(r.skills), links,
+    // 사이트 주소가 있으면 그 사이트를 띄우고, 없으면 썸네일을 화면으로 보여준다
+    embed: links.demo ? 'iframe' : 'screenshot',
+    thumbnail, screenshot: thumbnail, video: null,
+    html, hasMermaid,
+  }
+}
 
 async function loadAll() {
   if (cache) return cache
-  const [{ rows: profileRows }, { rows }, { rows: assetRows }] = await Promise.all([
+  const [{ rows: profileRows }, { rows }] = await Promise.all([
     pool.query<Profile>('SELECT name, intro, github, email FROM profile WHERE id = 1'),
-    pool.query<{ slug: string; readme: string; updated_at: Date }>('SELECT slug, readme, updated_at FROM projects WHERE deleted_at IS NULL'),
-    pool.query<{ slug: string; name: string }>('SELECT slug, name FROM project_assets'),
+    // 최신 등록순
+    pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE NOT deleted ORDER BY id DESC`),
   ])
-  const projects: Project[] = []
-  for (const r of rows) {
-    const { errors, project } = parseReadme(r.readme, {
-      hasThumbnail: true,
-      version: String(r.updated_at.getTime()),
-      assets: assetRows.filter((a) => a.slug === r.slug).map((a) => a.name),
-    })
-    if (!project) { app.log.warn({ slug: r.slug, errors }, '보여줄 수 없는 프로젝트를 건너뛰었어요'); continue }
-    if (!project.updated) project.updated = r.updated_at.toISOString().slice(0, 7)
-    projects.push(project)
-  }
-  // order가 있으면 작은 수부터, 없으면 최신순
-  projects.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || b.updated.localeCompare(a.updated))
   const p = profileRows[0] ?? { name: '', intro: '', github: '', email: '' }
-  cache = { profile: { ...p, github: isUrl(p.github) ? p.github : '' }, projects }
+  cache = { profile: { ...p, github: isUrl(p.github) ? p.github : '' }, categories: CATEGORIES, projects: rows.map(toProject) }
   return cache
 }
 
 app.get('/api/health', async () => {
   await pool.query('SELECT 1')
-  return { ok: true }
+  return { ok: true, redis: redis.isReady }
 })
 
 app.get('/api/projects', async () => loadAll())
 
-app.get<{ Params: { slug: string; name: string } }>('/media/:slug/:name', async (req, reply) => {
-  const { slug, name } = req.params
-  if (!SLUG_RE.test(slug)) return reply.code(404).send()
-  const q = name === 'thumbnail'
-    ? await pool.query('SELECT thumbnail AS data, thumbnail_type AS type FROM projects WHERE slug = $1 AND deleted_at IS NULL', [slug])
-    : await pool.query('SELECT a.data, a.content_type AS type FROM project_assets a JOIN projects p USING (slug) WHERE a.slug = $1 AND a.name = $2 AND p.deleted_at IS NULL', [slug, name])
-  const row = q.rows[0]
-  if (!row) return reply.code(404).send()
+// 썸네일은 DB에 base64 로 들어 있고, 화면에는 이미지 주소로 내려준다
+app.get<{ Params: { id: string; name: string } }>('/media/:id/:name', async (req, reply) => {
+  const { id, name } = req.params
+  if (!/^\d{1,15}$/.test(id) || name !== 'thumbnail') return reply.code(404).send()
+  const { rows } = await pool.query<{ thumbnail: string }>('SELECT thumbnail FROM portfolios WHERE id = $1 AND NOT deleted', [id])
+  if (!rows[0]?.thumbnail) return reply.code(404).send()
   return reply
-    .header('content-type', row.type)
-    .header('cache-control', req.query && (req.query as Record<string, string>).v ? 'public, max-age=31536000, immutable' : 'public, max-age=300')
+    .header('content-type', 'image/webp')
+    .header('cache-control', (req.query as Record<string, string>)?.v ? 'public, max-age=31536000, immutable' : 'public, max-age=300')
     .header('x-content-type-options', 'nosniff')
-    .send(row.data)
+    .send(Buffer.from(rows[0].thumbnail, 'base64'))
 })
 
-// ---------- 로그인 (계정은 DB users 테이블에 직접 넣는다) ----------
+// ---------- 회원가입, 로그인 (세션은 Redis, 동시 로그인 불가) ----------
 
-const hashToken = (t: string) => createHash('sha256').update(t).digest()
+interface User { id: number; email: string; name: string }
+const NO_REDIS = { message: '로그인 저장소(Redis)에 연결하지 못했어요. 잠시 후 다시 해 주세요' }
 
-async function currentUser(req: FastifyRequest) {
-  const token = req.cookies[COOKIE]
-  if (!token) return null
-  const { rows } = await pool.query<{ id: number; username: string }>(
-    'SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > now()',
-    [hashToken(token)])
-  return rows[0] ?? null
+async function currentUser(req: FastifyRequest): Promise<User | 'kicked' | null> {
+  const s = await readSession(req.cookies[COOKIE])
+  if (s === null || s === 'kicked') return s
+  const { rows } = await pool.query<{ id: string; email: string; name: string }>('SELECT id, email, name FROM users WHERE id = $1 AND NOT deleted', [s])
+  return rows[0] ? { id: Number(rows[0].id), email: rows[0].email, name: rows[0].name } : null
 }
 
 async function requireAdmin(req: FastifyRequest, reply: FastifyReply) {
   // 다른 사이트에서 보낸 폼 요청을 막기 위해 쓰기 요청에는 이 헤더를 요구한다
   if (req.method !== 'GET' && req.headers['x-pf-admin'] !== '1') return reply.code(403).send({ message: '잘못된 요청이에요' })
+  if (!redis.isReady) return reply.code(503).send(NO_REDIS)
   const user = await currentUser(req)
+  if (user === 'kicked') return reply.code(401).send({ message: '다른 곳에서 로그인해서 로그아웃됐어요. 다시 로그인해 주세요', reason: 'kicked' })
   if (!user) return reply.code(401).send({ message: '로그인이 필요해요' })
+  ;(req as FastifyRequest & { user: User }).user = user
+}
+const userOf = (req: FastifyRequest) => (req as FastifyRequest & { user: User }).user
+
+async function startSession(reply: FastifyReply, userId: number) {
+  const token = await createSession(userId)
+  reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'strict', secure: COOKIE_SECURE, maxAge: SESSION_HOURS * 3600 })
 }
 
-const failures = new Map<string, { count: number; until: number }>()
-
-app.post<{ Body: { username?: string; password?: string } }>('/api/auth/login', async (req, reply) => {
+app.post<{ Body: { email?: string; password?: string; name?: string } }>('/api/auth/signup', async (req, reply) => {
   if (req.headers['x-pf-admin'] !== '1') return reply.code(403).send({ message: '잘못된 요청이에요' })
-  const ip = req.ip
-  const f = failures.get(ip)
-  if (f && f.count >= 5 && f.until > Date.now()) return reply.code(429).send({ message: '로그인 시도가 많아요. 10분 뒤에 다시 해 주세요' })
-  const username = String(req.body?.username ?? '').trim()
+  if (!redis.isReady) return reply.code(503).send(NO_REDIS)
+  if (await tooManyFailures(req.ip)) return reply.code(429).send({ message: '시도가 많아요. 10분 뒤에 다시 해 주세요' })
+  const email = String(req.body?.email ?? '').trim().toLowerCase()
   const password = String(req.body?.password ?? '')
-  const { rows } = username && password
-    ? await pool.query<{ id: number }>('SELECT id FROM users WHERE username = $1 AND password_hash = crypt($2, password_hash)', [username, password])
+  const name = String(req.body?.name ?? '').trim()
+  const errors: string[] = []
+  if (!isEmail(email)) errors.push('이메일 형식이 올바르지 않아요')
+  if (password.length < 8 || password.length > 72) errors.push('비밀번호는 8자 이상 72자 이하로 넣어 주세요')
+  if (!name || name.length > 40) errors.push('이름(닉네임)은 1자 이상 40자 이하로 넣어 주세요')
+  if (errors.length) return reply.code(422).send({ errors })
+  if (!SIGNUP_EMAILS.has(email)) {
+    await recordFailure(req.ip)
+    return reply.code(403).send({ message: '가입이 허용된 이메일이 아니에요' })
+  }
+  // 비밀번호는 bcrypt 해시로만 저장한다. 이미 가입한 이메일이면 unique 인덱스가 막는다
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO users (email, password, name) VALUES ($1, crypt($2, gen_salt('bf', 12)), $3)
+     ON CONFLICT (lower(email)) WHERE NOT deleted DO NOTHING RETURNING id`, [email, password, name])
+  if (!rows[0]) return reply.code(409).send({ message: '이미 가입한 이메일이에요. 로그인해 주세요' })
+  const id = Number(rows[0].id)
+  await pool.query('UPDATE users SET created_by = $1, updated_by = $1 WHERE id = $1', [id])
+  await startSession(reply, id)
+  return { ok: true, user: { email, name } }
+})
+
+app.post<{ Body: { email?: string; password?: string } }>('/api/auth/login', async (req, reply) => {
+  if (req.headers['x-pf-admin'] !== '1') return reply.code(403).send({ message: '잘못된 요청이에요' })
+  if (!redis.isReady) return reply.code(503).send(NO_REDIS)
+  if (await tooManyFailures(req.ip)) return reply.code(429).send({ message: '로그인 시도가 많아요. 10분 뒤에 다시 해 주세요' })
+  const email = String(req.body?.email ?? '').trim().toLowerCase()
+  const password = String(req.body?.password ?? '')
+  const { rows } = email && password
+    ? await pool.query<{ id: string; email: string; name: string }>(
+      'SELECT id, email, name FROM users WHERE lower(email) = $1 AND NOT deleted AND password = crypt($2, password)', [email, password])
     : { rows: [] }
   const user = rows[0]
   if (!user) {
-    if (!f || f.until < Date.now()) failures.set(ip, { count: 1, until: Date.now() + 10 * 60_000 })
-    else f.count++
-    return reply.code(401).send({ message: '아이디나 비밀번호가 맞지 않아요' })
+    await recordFailure(req.ip)
+    return reply.code(401).send({ message: '이메일이나 비밀번호가 맞지 않아요' })
   }
-  failures.delete(ip)
-  const token = randomBytes(32).toString('base64url')
-  await pool.query('DELETE FROM sessions WHERE expires_at < now()')
-  await pool.query(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + interval '${SESSION_HOURS} hours')`, [hashToken(token), user.id])
-  reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'strict', secure: COOKIE_SECURE, maxAge: SESSION_HOURS * 3600 })
-  return { ok: true, username }
+  await clearFailures(req.ip)
+  await startSession(reply, Number(user.id)) // 같은 계정으로 로그인해 있던 다른 곳은 여기서 끊긴다
+  return { ok: true, user: { email: user.email, name: user.name } }
 })
 
 app.post('/api/auth/logout', async (req, reply) => {
-  const token = req.cookies[COOKIE]
-  if (token) await pool.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
+  if (redis.isReady) await destroySession(req.cookies[COOKIE])
   reply.clearCookie(COOKIE, { path: '/' })
   return { ok: true }
 })
 
-app.get('/api/auth/me', async (req) => {
+app.get('/api/auth/me', async (req, reply) => {
+  if (!redis.isReady) return reply.code(503).send(NO_REDIS)
   const user = await currentUser(req)
-  return { user: user ? { username: user.username } : null }
+  if (user === 'kicked') return { user: null, reason: 'kicked' }
+  return { user: user ? { email: user.email, name: user.name } : null }
 })
 
-// ---------- 관리: 프로젝트 추가·수정·삭제 ----------
+// ---------- 관리: 포트폴리오 추가·수정·삭제 ----------
 
 app.register(async (admin) => {
   admin.addHook('preHandler', requireAdmin)
 
   admin.get('/api/admin/projects', async () => {
-    const { rows } = await pool.query('SELECT slug, updated_at FROM projects WHERE deleted_at IS NULL ORDER BY updated_at DESC')
-    return { projects: rows }
+    const { rows } = await pool.query('SELECT id, title, category, updated_at FROM portfolios WHERE NOT deleted ORDER BY id DESC')
+    return { projects: rows.map((r) => ({ id: Number(r.id), title: r.title, category: r.category, updated_at: r.updated_at })) }
   })
 
-  admin.get<{ Params: { slug: string } }>('/api/admin/projects/:slug', async (req, reply) => {
-    const { rows } = await pool.query('SELECT slug, readme FROM projects WHERE slug = $1 AND deleted_at IS NULL', [req.params.slug])
-    if (!rows[0]) return reply.code(404).send({ message: '프로젝트가 없어요' })
-    const assets = await pool.query('SELECT name FROM project_assets WHERE slug = $1 ORDER BY name', [req.params.slug])
-    const fm = readFrontmatter(rows[0].readme).data
-    const links = (fm.links ?? {}) as Record<string, string>
-    return { slug: rows[0].slug, readme: rows[0].readme, repository: links.github ?? '', site: links.demo ?? '', embed: fm.embed ?? '', assets: assets.rows.map((a) => a.name) }
+  admin.get<{ Params: { id: string } }>('/api/admin/projects/:id', async (req, reply) => {
+    if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    const { rows } = await pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE id = $1 AND NOT deleted`, [req.params.id])
+    const r = rows[0]
+    if (!r) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    return {
+      id: Number(r.id), title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type,
+      site_url: r.site_url, repository_url: r.repository_url, category: r.category, skills: cleanSkills(r.skills),
+      thumbnail: `/media/${r.id}/thumbnail?v=${r.updated_at.getTime()}`,
+    }
   })
 
-  // 폼: 썸네일, README, 저장소 주소, 사이트 주소 (+ 표시 방식, README용 이미지)
+  // 폼: 제목, 부제, README(md/html), 사이트 주소, 저장소 주소, 썸네일, 기술(dev/design/infra), 분류. id 가 있으면 수정
   admin.post('/api/admin/projects', async (req, reply) => {
     const fields: Record<string, string> = {}
     let thumb: Buffer | null = null
-    const assets: { name: string; type: string; data: Buffer }[] = []
     for await (const part of req.parts()) {
       if (part.type === 'field') { fields[part.fieldname] = String(part.value ?? ''); continue }
       const data = await part.toBuffer()
@@ -163,87 +205,64 @@ app.register(async (admin) => {
       if (part.file.truncated) return reply.code(400).send({ message: `${part.filename} 파일이 너무 커요 (10MB까지)` })
       if (part.fieldname === 'thumbnail') thumb = data
       else if (part.fieldname === 'readmeFile') fields.readme = data.toString('utf8')
-      else if (part.fieldname === 'assets') {
-        const name = part.filename.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+/, '')
-        if (!IMAGE_TYPES[part.mimetype] || !name) return reply.code(400).send({ message: `${part.filename}: webp, png, jpg, gif 이미지만 올릴 수 있어요` })
-        assets.push({ name, type: part.mimetype, data })
-      }
     }
 
+    const id = (fields.id ?? '').trim()
+    const title = (fields.title ?? '').trim()
+    const subTitle = (fields.sub_title ?? '').trim()
     const readme = fields.readme ?? ''
-    if (!readme.trim()) return reply.code(400).send({ message: 'README를 넣어 주세요' })
-    if (Buffer.byteLength(readme) > MAX_README) return reply.code(400).send({ message: 'README가 너무 커요 (200KB까지)' })
+    const readmeType = (fields.readme_type ?? 'md').trim() as ReadmeType
+    const site = (fields.site_url ?? '').trim()
+    const repository = (fields.repository_url ?? '').trim()
+    const category = (fields.category ?? '').trim()
+    let skills: Skills
+    try { skills = cleanSkills(JSON.parse(fields.skills || '{}')) } catch { return reply.code(422).send({ errors: ['기술 목록을 읽을 수 없어요'] }) }
+
     const errors: string[] = []
-    const repository = (fields.repository ?? '').trim()
-    const site = (fields.site ?? '').trim()
-    if (repository && !isUrl(repository)) errors.push('저장소 주소는 http(s) 주소여야 해요')
+    if (id && !/^\d{1,15}$/.test(id)) errors.push('수정할 포트폴리오를 찾을 수 없어요')
+    if (!title) errors.push('제목을 넣어 주세요')
+    if (title.length > 120) errors.push('제목은 120자까지 넣을 수 있어요')
+    if (subTitle.length > 200) errors.push('부제는 200자까지 넣을 수 있어요')
+    if (!readme.trim()) errors.push('README를 넣어 주세요')
+    if (Buffer.byteLength(readme) > MAX_README) errors.push('README가 너무 커요 (200KB까지)')
+    if (!README_TYPES.includes(readmeType)) errors.push('README 형식은 md 또는 html 이어야 해요')
     if (site && !isUrl(site)) errors.push('사이트 주소는 http(s) 주소여야 해요')
-    const embed = (fields.embed ?? '').trim()
-    if (embed && !EMBEDS.includes(embed as never)) errors.push('표시 방식이 올바르지 않아요')
-    const editing = (fields.editing ?? '').trim()
-
-    // 폼 값으로 frontmatter를 채운다 (폼 값이 README보다 우선)
-    let doc: ReturnType<typeof readFrontmatter>
-    try { doc = readFrontmatter(readme) } catch (e) { return reply.code(422).send({ errors: [`frontmatter를 읽을 수 없어요: ${(e as Error).message}`] }) }
-    const fm = doc.data
-    const links = { ...((fm.links as Record<string, string>) ?? {}) }
-    if (repository) links.github = repository; else if (fields.repository !== undefined) delete links.github
-    if (site) links.demo = site; else if (fields.site !== undefined) delete links.demo
-    fm.links = links
-    if (embed) fm.embed = embed; else delete fm.embed
-    if (!fm.slug && repository) fm.slug = repository.replace(/\/+$/, '').split('/').pop()!.replace(/\.git$/, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
-    const slug = String(fm.slug ?? '')
-    const finalReadme = writeReadme(doc.content, fm)
-
-    const existing = SLUG_RE.test(slug)
-      ? (await pool.query<{ deleted: boolean }>('SELECT deleted_at IS NOT NULL AS deleted FROM projects WHERE slug = $1', [slug])).rows[0]
-      : undefined
-    const live = existing && !existing.deleted
-    if (live && editing !== slug) errors.push(`"${slug}" 프로젝트가 이미 있어요. 목록에서 그 프로젝트를 골라 수정해 주세요`)
-    if (editing && editing !== slug && SLUG_RE.test(editing)) errors.push('수정할 때는 slug를 바꿀 수 없어요')
-
-    const parsed = parseReadme(finalReadme, { hasThumbnail: !!thumb || !!live })
-    errors.push(...parsed.errors)
+    if (repository && !isUrl(repository)) errors.push('저장소 주소는 http(s) 주소여야 해요')
+    if (!isCategory(category)) errors.push(`분류는 ${CATEGORIES.map((c) => c.label).join(' / ')} 중 하나여야 해요`)
+    if (!id && !thumb) errors.push('썸네일을 넣어 주세요')
     if (errors.length) return reply.code(422).send({ errors })
 
-    let thumbWebp: Buffer | null = null
+    let thumbB64: string | null = null
     if (thumb) {
-      try { thumbWebp = await sharp(thumb).rotate().resize(1600, 1000, { fit: 'cover' }).webp({ quality: 82 }).toBuffer() }
+      try { thumbB64 = (await sharp(thumb).rotate().resize(1600, 1000, { fit: 'cover' }).webp({ quality: 82 }).toBuffer()).toString('base64') }
       catch { return reply.code(422).send({ errors: ['썸네일 이미지를 읽을 수 없어요 (webp, png, jpg)'] }) }
     }
 
-    const client = await pool.connect()
-    try {
-      await client.query('BEGIN')
-      if (existing) {
-        await client.query(
-          `UPDATE projects SET readme = $2, thumbnail = COALESCE($3, thumbnail), updated_at = now(), deleted_at = NULL WHERE slug = $1`,
-          [slug, finalReadme, thumbWebp])
-        if (existing.deleted) await client.query('DELETE FROM project_assets WHERE slug = $1', [slug])
-      } else {
-        await client.query('INSERT INTO projects (slug, readme, thumbnail) VALUES ($1, $2, $3)', [slug, finalReadme, thumbWebp])
-      }
-      for (const a of assets) {
-        await client.query(
-          `INSERT INTO project_assets (slug, name, content_type, data) VALUES ($1, $2, $3, $4)
-           ON CONFLICT (slug, name) DO UPDATE SET content_type = EXCLUDED.content_type, data = EXCLUDED.data`,
-          [slug, a.name, a.type, a.data])
-      }
-      await client.query('COMMIT')
-    } catch (e) {
-      await client.query('ROLLBACK')
-      throw e
-    } finally {
-      client.release()
+    const me = userOf(req).id
+    const values = [title, subTitle, readme, readmeType, site, JSON.stringify(skills), repository, category, me]
+    let saved: string | undefined
+    if (id) {
+      const r = await pool.query<{ id: string }>(
+        `UPDATE portfolios SET title = $1, sub_title = $2, readme = $3, readme_type = $4, site_url = $5, skills = $6, repository_url = $7, category = $8,
+                updated_by = $9, updated_at = now(), thumbnail = COALESCE($10, thumbnail)
+         WHERE id = $11 AND NOT deleted RETURNING id`, [...values, thumbB64, id])
+      saved = r.rows[0]?.id
+      if (!saved) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    } else {
+      const r = await pool.query<{ id: string }>(
+        `INSERT INTO portfolios (title, sub_title, readme, readme_type, site_url, skills, repository_url, category, created_by, updated_by, thumbnail)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) RETURNING id`, [...values, thumbB64])
+      saved = r.rows[0]!.id
     }
     invalidate()
-    return { ok: true, slug }
+    return { ok: true, id: Number(saved) }
   })
 
-  // 삭제는 숨기기만 한다 (deleted_at). DB에서 지우지 않아 되돌릴 수 있다.
-  admin.delete<{ Params: { slug: string } }>('/api/admin/projects/:slug', async (req, reply) => {
-    const r = await pool.query('UPDATE projects SET deleted_at = now() WHERE slug = $1 AND deleted_at IS NULL', [req.params.slug])
-    if (!r.rowCount) return reply.code(404).send({ message: '프로젝트가 없어요' })
+  // 삭제는 표시만 한다 (deleted, deleted_at, deleted_by). DB에서 지우지 않아 되돌릴 수 있다.
+  admin.delete<{ Params: { id: string } }>('/api/admin/projects/:id', async (req, reply) => {
+    if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    const r = await pool.query('UPDATE portfolios SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND NOT deleted', [req.params.id, userOf(req).id])
+    if (!r.rowCount) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     invalidate()
     return { ok: true }
   })
@@ -284,4 +303,4 @@ await migrate(`${ROOT}/migrations`)
 await seed(`${ROOT}/seed`)
 await app.listen({ host: '0.0.0.0', port: PORT })
 
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, async () => { await app.close(); await pool.end(); process.exit(0) })
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, async () => { await app.close(); await pool.end(); await redis.quit().catch(() => {}); process.exit(0) })

@@ -5,22 +5,35 @@
     "github": "https://github.com/gncoding-com",
     "email": "hello@example.com"
   },
+  "categories": [
+    {
+      "key": "software",
+      "label": "소프트웨어"
+    },
+    {
+      "key": "design",
+      "label": "디자인"
+    },
+    {
+      "key": "hardware",
+      "label": "하드웨어"
+    }
+  ],
   "projects": [
     {
-      "slug": "pickle-has-weapon",
+      "id": 3,
+      "slug": "3",
       "title": "Pickle Has Weapon",
       "summary": "라이트한 뱀서류 게임",
-      "period": "2026.10 ~ 진행 중",
-      "status": "개발 중",
-      "role": "기획 · 개발 전담 (1인)",
-      "order": null,
-      "sample": true,
+      "category": "software",
+      "categoryLabel": "소프트웨어",
       "updated": "2026-12",
       "stack": {
-        "frontend": [
+        "dev": [
           "Godot 4",
           "GDScript"
         ],
+        "design": [],
         "infra": [
           "itch.io"
         ]
@@ -29,72 +42,28 @@
         "github": "https://github.com/gncoding-com"
       },
       "embed": "screenshot",
-      "thumbnail": "/media/pickle-has-weapon/thumbnail.webp",
-      "screenshot": "/media/pickle-has-weapon/thumbnail.webp",
+      "thumbnail": "/media/3/thumbnail.webp",
+      "screenshot": "/media/3/thumbnail.webp",
       "video": null,
-      "sections": {
-        "intro": "<p>샘플 내용이에요. 짧게 한 판을 즐기는 뱀서류 게임을 목표로 만들고 있어요. 무기를 모으며 몰려오는 적을 버티는 구조이고, 웹에서 바로 해 볼 수 있게 하는 것이 목표예요.</p>\n",
-        "features": [
-          {
-            "title": "자동 공격",
-            "html": "이동만 하면 장착한 무기가 알아서 공격해요",
-            "image": null
-          },
-          {
-            "title": "무기 조합",
-            "html": "레벨업 때 고른 무기들이 합쳐져 상위 무기가 돼요",
-            "image": null
-          },
-          {
-            "title": "웨이브",
-            "html": "시간이 지날수록 적의 수와 종류가 늘어나요",
-            "image": null
-          }
-        ],
-        "architecture": "<pre class=\"mermaid\">flowchart LR\n  Input[입력] --&gt; Player\n  Player --&gt; WeaponSystem[무기 시스템]\n  Spawner[적 스포너] --&gt; Enemies\n  WeaponSystem --&gt;|충돌| Enemies\n  Enemies --&gt;|경험치| LevelUp[레벨업 화면]\n  LevelUp --&gt; WeaponSystem\n</pre>\n<p>씬 하나에 플레이어, 무기 시스템, 적 스포너를 두고 시그널로 연결했어요.</p>\n",
-        "challenges": [
-          {
-            "title": "적이 많아지면 프레임이 떨어짐",
-            "html": "<ul>\n<li><strong>문제</strong>: 적이 500마리를 넘으면 30fps 아래로 떨어졌어요</li>\n<li><strong>원인</strong>: 적마다 물리 바디와 충돌 검사를 따로 돌렸어요</li>\n<li><strong>해결</strong>: 서버 API로 충돌을 일괄 처리하고, 화면 밖 적은 갱신 주기를 낮췄어요</li>\n<li><strong>결과</strong>: 샘플 수치예요. 1,000마리에서 60fps 유지</li>\n</ul>\n"
-          }
-        ],
-        "retro": "<p>샘플 내용이에요. 시스템을 먼저 크게 설계하기보다, 한 판이 재미있는지부터 빨리 확인했어야 했어요.</p>\n",
-        "roadmap": [
-          {
-            "done": true,
-            "html": "기본 무기 6종"
-          },
-          {
-            "done": false,
-            "html": "웹 빌드 공개"
-          },
-          {
-            "done": false,
-            "html": "보스 웨이브"
-          }
-        ]
-      },
+      "html": "<h2>프로젝트 소개</h2>\n<p>샘플 내용이에요. 짧게 한 판을 즐기는 뱀서류 게임을 목표로 만들고 있어요. 무기를 모으며 몰려오는 적을 버티는 구조이고, 웹에서 바로 해 볼 수 있게 하는 것이 목표예요.</p>\n<h2>주요 기능</h2>\n<ul>\n<li><strong>자동 공격</strong> — 이동만 하면 장착한 무기가 알아서 공격해요</li>\n<li><strong>무기 조합</strong> — 레벨업 때 고른 무기들이 합쳐져 상위 무기가 돼요</li>\n<li><strong>웨이브</strong> — 시간이 지날수록 적의 수와 종류가 늘어나요</li>\n</ul>\n<h2>아키텍처</h2>\n<pre class=\"mermaid\">flowchart LR\n  Input[입력] --&gt; Player\n  Player --&gt; WeaponSystem[무기 시스템]\n  Spawner[적 스포너] --&gt; Enemies\n  WeaponSystem --&gt;|충돌| Enemies\n  Enemies --&gt;|경험치| LevelUp[레벨업 화면]\n  LevelUp --&gt; WeaponSystem\n</pre>\n<p>씬 하나에 플레이어, 무기 시스템, 적 스포너를 두고 시그널로 연결했어요.</p>\n<h2>기술적 도전과 해결</h2>\n<h3>적이 많아지면 프레임이 떨어짐</h3>\n<ul>\n<li><strong>문제</strong>: 적이 500마리를 넘으면 30fps 아래로 떨어졌어요</li>\n<li><strong>원인</strong>: 적마다 물리 바디와 충돌 검사를 따로 돌렸어요</li>\n<li><strong>해결</strong>: 서버 API로 충돌을 일괄 처리하고, 화면 밖 적은 갱신 주기를 낮췄어요</li>\n<li><strong>결과</strong>: 샘플 수치예요. 1,000마리에서 60fps 유지</li>\n</ul>\n<h2>회고</h2>\n<p>샘플 내용이에요. 시스템을 먼저 크게 설계하기보다, 한 판이 재미있는지부터 빨리 확인했어야 했어요.</p>\n<h2>향후 계획</h2>\n<ul>\n<li class=\"pf-task is-done\">기본 무기 6종</li>\n<li class=\"pf-task\">웹 빌드 공개</li>\n<li class=\"pf-task\">보스 웨이브</li>\n</ul>\n",
       "hasMermaid": true
     },
     {
-      "slug": "sample-web-app",
+      "id": 2,
+      "slug": "2",
       "title": "샘플 웹 앱",
       "summary": "iframe으로 바로 써 볼 수 있는 웹 앱 예시",
-      "period": "2026.06 ~ 2026.09",
-      "status": "운영 중",
-      "role": "프론트엔드 · 배포",
-      "order": null,
-      "sample": true,
-      "updated": "2026-09",
+      "category": "software",
+      "categoryLabel": "소프트웨어",
+      "updated": "2026-12",
       "stack": {
-        "frontend": [
+        "dev": [
           "Vue 3",
           "TypeScript",
-          "Vite"
-        ],
-        "backend": [
+          "Vite",
           "Cloudflare Workers"
         ],
+        "design": [],
         "infra": [
           "Cloudflare Pages"
         ]
@@ -104,55 +73,26 @@
         "github": "https://github.com/gncoding-com"
       },
       "embed": "iframe",
-      "thumbnail": "/media/sample-web-app/thumbnail.webp",
-      "screenshot": "/media/sample-web-app/thumbnail.webp",
+      "thumbnail": "/media/2/thumbnail.webp",
+      "screenshot": "/media/2/thumbnail.webp",
       "video": null,
-      "sections": {
-        "intro": "<p>샘플 내용이에요. 배포된 웹 앱은 이렇게 프로젝트 영역에 iframe으로 띄워서, README를 접으면 화면 전체로 써 볼 수 있어요.</p>\n",
-        "features": [
-          {
-            "title": "바로 사용",
-            "html": "설치 없이 상세 화면 안에서 써 볼 수 있어요",
-            "image": null
-          },
-          {
-            "title": "새 탭 열기",
-            "html": "iframe이 좁으면 새 탭으로 열 수 있어요",
-            "image": null
-          },
-          {
-            "title": "자동 배포",
-            "html": "저장소에 푸시하면 데모 주소가 자동으로 갱신돼요",
-            "image": null
-          }
-        ],
-        "architecture": "<pre class=\"mermaid\">flowchart LR\n  Browser[브라우저] --&gt; Pages[Cloudflare Pages]\n  Pages --&gt; Worker[Workers API]\n  Worker --&gt; KV[(KV 저장소)]\n</pre>\n<p>정적 프론트엔드와 작은 API 하나로 이루어진 구조예요.</p>\n",
-        "challenges": [],
-        "retro": "",
-        "roadmap": [
-          {
-            "done": false,
-            "html": "실제 프로젝트 내용으로 바꾸기"
-          }
-        ]
-      },
+      "html": "<h2>프로젝트 소개</h2>\n<p>샘플 내용이에요. 배포된 웹 앱은 이렇게 프로젝트 영역에 iframe으로 띄워서, README를 접으면 화면 전체로 써 볼 수 있어요.</p>\n<h2>주요 기능</h2>\n<ul>\n<li><strong>바로 사용</strong> — 설치 없이 상세 화면 안에서 써 볼 수 있어요</li>\n<li><strong>새 탭 열기</strong> — iframe이 좁으면 새 탭으로 열 수 있어요</li>\n<li><strong>자동 배포</strong> — 저장소에 푸시하면 데모 주소가 자동으로 갱신돼요</li>\n</ul>\n<h2>아키텍처</h2>\n<pre class=\"mermaid\">flowchart LR\n  Browser[브라우저] --&gt; Pages[Cloudflare Pages]\n  Pages --&gt; Worker[Workers API]\n  Worker --&gt; KV[(KV 저장소)]\n</pre>\n<p>정적 프론트엔드와 작은 API 하나로 이루어진 구조예요.</p>\n<h2>향후 계획</h2>\n<ul>\n<li class=\"pf-task\">실제 프로젝트 내용으로 바꾸기</li>\n</ul>\n",
       "hasMermaid": true
     },
     {
-      "slug": "sample-api-server",
+      "id": 1,
+      "slug": "1",
       "title": "샘플 API 서버",
       "summary": "화면이 없는 백엔드 프로젝트를 보여주는 예시",
-      "period": "2025.03 ~ 2025.08",
-      "status": "종료",
-      "role": "백엔드 설계 · 개발",
-      "order": null,
-      "sample": true,
-      "updated": "2025-08",
+      "category": "software",
+      "categoryLabel": "소프트웨어",
+      "updated": "2026-12",
       "stack": {
-        "backend": [
+        "dev": [
           "Go",
           "PostgreSQL"
         ],
+        "design": [],
         "infra": [
           "Docker",
           "GitHub Actions"
@@ -162,33 +102,10 @@
         "github": "https://github.com/gncoding-com"
       },
       "embed": "screenshot",
-      "thumbnail": "/media/sample-api-server/thumbnail.webp",
-      "screenshot": "/media/sample-api-server/thumbnail.webp",
+      "thumbnail": "/media/1/thumbnail.webp",
+      "screenshot": "/media/1/thumbnail.webp",
       "video": null,
-      "sections": {
-        "intro": "<p>샘플 내용이에요. 띄울 화면이 없는 프로젝트는 iframe 대신 큰 스크린샷이나 구성도를 보여주고, 코드는 GitHub 링크로 연결해요.</p>\n",
-        "features": [
-          {
-            "title": "REST API",
-            "html": "인증, 목록, 검색 엔드포인트",
-            "image": null
-          },
-          {
-            "title": "마이그레이션",
-            "html": "스키마 변경을 버전으로 관리해요",
-            "image": null
-          },
-          {
-            "title": "CI",
-            "html": "푸시마다 테스트와 이미지 빌드를 돌려요",
-            "image": null
-          }
-        ],
-        "architecture": "<pre class=\"mermaid\">flowchart LR\n  Client[클라이언트] --&gt; API[Go API]\n  API --&gt; DB[(PostgreSQL)]\n  CI[GitHub Actions] --&gt;|이미지| Registry[컨테이너 레지스트리]\n</pre>\n<p>API 서버 하나와 데이터베이스 하나로 단순하게 구성했어요.</p>\n",
-        "challenges": [],
-        "retro": "",
-        "roadmap": []
-      },
+      "html": "<h2>프로젝트 소개</h2>\n<p>샘플 내용이에요. 띄울 화면이 없는 프로젝트는 iframe 대신 큰 스크린샷이나 구성도를 보여주고, 코드는 GitHub 링크로 연결해요.</p>\n<h2>주요 기능</h2>\n<ul>\n<li><strong>REST API</strong> — 인증, 목록, 검색 엔드포인트</li>\n<li><strong>마이그레이션</strong> — 스키마 변경을 버전으로 관리해요</li>\n<li><strong>CI</strong> — 푸시마다 테스트와 이미지 빌드를 돌려요</li>\n</ul>\n<h2>아키텍처</h2>\n<pre class=\"mermaid\">flowchart LR\n  Client[클라이언트] --&gt; API[Go API]\n  API --&gt; DB[(PostgreSQL)]\n  CI[GitHub Actions] --&gt;|이미지| Registry[컨테이너 레지스트리]\n</pre>\n<p>API 서버 하나와 데이터베이스 하나로 단순하게 구성했어요.</p>\n",
       "hasMermaid": true
     }
   ]
