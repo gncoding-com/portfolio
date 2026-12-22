@@ -20,18 +20,14 @@ const shownSlug = ref(routeSlug.value)
 const current = computed<Project | null>(() => projects.value.find((p) => p.slug === shownSlug.value) ?? null)
 
 const readmeClosed = computed(() => route.query.readme === 'closed')
-const rememberClosed = ref(false)
-onMounted(() => { rememberClosed.value = localStorage.getItem(README_KEY) === '1' })
-
+// 목록/그리드에서 상세로 들어갈 때는 항상 README로 연다. 상세 안에서 다른 프로젝트로 옮길 때만 지금 보던 쪽을 유지한다.
 const linkTo = (slug: string) => {
-  const closed = view.value === 'detail' ? readmeClosed.value : rememberClosed.value
+  const closed = view.value === 'detail' && readmeClosed.value
   return { path: `/projects/${slug}`, query: closed ? { readme: 'closed' } : {} }
 }
 
 function setReadme(closed: boolean) {
   if (closed === readmeClosed.value) return
-  localStorage.setItem(README_KEY, closed ? '1' : '0')
-  rememberClosed.value = closed
   router.replace({ query: { ...route.query, readme: closed ? 'closed' : undefined } })
 }
 
