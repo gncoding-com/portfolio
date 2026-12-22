@@ -51,6 +51,9 @@ html { -webkit-text-size-adjust: 100%; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--blue-500); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background: var(--blue-600); }
+/* 모서리가 둥근 영역 안에서는 막대가 굴곡 전까지만 움직인다 (굴곡에 잘려 보이지 않게). 페이지 전체 스크롤바는 그대로 */
+body *::-webkit-scrollbar-track { margin: var(--r-md); }
+.pf-pane__body::-webkit-scrollbar-track, .pf-logs ul::-webkit-scrollbar-track { margin: var(--r-lg); }
 /* ::-webkit-scrollbar 가 없는 브라우저(Firefox)는 표준 속성으로 */
 @supports not selector(::-webkit-scrollbar) {
   * { scrollbar-width: thin; scrollbar-color: var(--blue-500) transparent; }
