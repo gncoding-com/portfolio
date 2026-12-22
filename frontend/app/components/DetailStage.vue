@@ -463,7 +463,7 @@ function onLogsWheel(e: WheelEvent) {
               <div class="pf-pane__body pf-readme">
                 <div class="pf-readme__body">
                   <header class="pf-rd-head">
-                    <!-- 날짜는 제목의 오른쪽 아래에 글자로만 둔다 -->
+                    <!-- 날짜(target_date)는 제목 바로 오른쪽에 글자로만 둔다 -->
                     <div class="pf-log-title">
                       <h1 id="log-title">{{ shownLog.title }}</h1>
                       <time class="pf-log-title__date" :datetime="shownLog.date">{{ logDate(shownLog.date) }}</time>

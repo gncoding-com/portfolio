@@ -349,8 +349,9 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-log-close { position: absolute; right: 12px; top: 12px; width: 116px; padding: 0; justify-content: center; z-index: 5; box-shadow: var(--shadow-red), inset 0 0 0 1px var(--red-500); }
 .pf-log-close .icon { color: var(--red-500); }
 .pf-log-close:hover { color: var(--red-500); background: var(--red-50); }
-.pf-log-title { display: inline-flex; flex-direction: column; max-width: 100%; }
-.pf-log-title__date { align-self: flex-end; margin-top: 6px; font-size: 0.75rem; font-weight: 500; color: var(--gray-600); font-variant-numeric: tabular-nums; }
+.pf-log-title { max-width: 100%; }
+.pf-log-title h1 { display: inline; }
+.pf-log-title__date { margin-left: 10px; font-size: 0.75rem; font-weight: 500; color: var(--gray-600); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pf-logpane-enter-active { transition: opacity 0.24s var(--quint), transform 0.3s var(--quint); }
 .pf-logpane-leave-active { transition: opacity 0.16s var(--quint); }
 .pf-logpane-enter-from { opacity: 0; transform: translateY(12px); }
