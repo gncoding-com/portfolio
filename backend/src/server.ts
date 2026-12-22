@@ -30,7 +30,8 @@ interface Row {
 }
 const COLUMNS = 'id, title, sub_title, readme, readme_type, site_url, skills, repository_url, category, updated_at'
 
-let cache: { profile: Profile; categories: typeof CATEGORIES; projects: Project[] } | null = null
+const DEFAULT_SITE_TITLE = '포트폴리오'
+let cache: { site: { title: string; subTitle: string }; profile: Profile; categories: typeof CATEGORIES; projects: Project[] } | null = null
 const invalidate = () => { cache = null }
 
 function toProject(r: Row): Project {
@@ -54,13 +55,17 @@ function toProject(r: Row): Project {
 
 async function loadAll() {
   if (cache) return cache
-  const [{ rows: profileRows }, { rows }] = await Promise.all([
+  const [{ rows: profileRows }, { rows }, { rows: owners }] = await Promise.all([
     pool.query<Profile>('SELECT name, intro, github, email FROM profile WHERE id = 1'),
     // 최신 등록순
     pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE NOT deleted ORDER BY id DESC`),
+    // 메인 왼쪽 위 제목·부제는 가장 먼저 가입한 사용자의 값을 쓴다
+    pool.query<{ site_title: string; site_sub_title: string }>('SELECT site_title, site_sub_title FROM users WHERE NOT deleted ORDER BY id LIMIT 1'),
   ])
   const p = profileRows[0] ?? { name: '', intro: '', github: '', email: '' }
-  cache = { profile: { ...p, github: isUrl(p.github) ? p.github : '' }, categories: CATEGORIES, projects: rows.map(toProject) }
+  // 아직 가입한 사용자가 없으면 기본 제목과, 예전 상단 문구(profile.name)를 부제로 보여준다
+  const site = owners[0] ? { title: owners[0].site_title || DEFAULT_SITE_TITLE, subTitle: owners[0].site_sub_title } : { title: DEFAULT_SITE_TITLE, subTitle: p.name }
+  cache = { site, profile: { ...p, github: isUrl(p.github) ? p.github : '' }, categories: CATEGORIES, projects: rows.map(toProject) }
   return cache
 }
 
@@ -86,14 +91,17 @@ app.get<{ Params: { id: string; name: string } }>('/media/:id/:name', async (req
 
 // ---------- 회원가입, 로그인 (세션은 Redis, 동시 로그인 불가) ----------
 
-interface User { id: number; email: string; name: string }
+interface User { id: number; email: string; name: string; siteTitle: string; siteSubTitle: string }
+const publicUser = (u: User) => ({ email: u.email, name: u.name, site_title: u.siteTitle, site_sub_title: u.siteSubTitle })
 const NO_REDIS = { message: '로그인 저장소(Redis)에 연결하지 못했어요. 잠시 후 다시 해 주세요' }
 
 async function currentUser(req: FastifyRequest): Promise<User | 'kicked' | null> {
   const s = await readSession(req.cookies[COOKIE])
   if (s === null || s === 'kicked') return s
-  const { rows } = await pool.query<{ id: string; email: string; name: string }>('SELECT id, email, name FROM users WHERE id = $1 AND NOT deleted', [s])
-  return rows[0] ? { id: Number(rows[0].id), email: rows[0].email, name: rows[0].name } : null
+  const { rows } = await pool.query<{ id: string; email: string; name: string; site_title: string; site_sub_title: string }>(
+    'SELECT id, email, name, site_title, site_sub_title FROM users WHERE id = $1 AND NOT deleted', [s])
+  const r = rows[0]
+  return r ? { id: Number(r.id), email: r.email, name: r.name, siteTitle: r.site_title, siteSubTitle: r.site_sub_title } : null
 }
 
 async function requireAdmin(req: FastifyRequest, reply: FastifyReply) {
@@ -130,13 +138,14 @@ app.post<{ Body: { email?: string; password?: string; name?: string } }>('/api/a
   }
   // 비밀번호는 bcrypt 해시로만 저장한다. 이미 가입한 이메일이면 unique 인덱스가 막는다
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO users (email, password, name) VALUES ($1, crypt($2, gen_salt('bf', 12)), $3)
-     ON CONFLICT (lower(email)) WHERE NOT deleted DO NOTHING RETURNING id`, [email, password, name])
+    `INSERT INTO users (email, password, name, site_sub_title) VALUES ($1, crypt($2, gen_salt('bf', 12)), $3, $4)
+     ON CONFLICT (lower(email)) WHERE NOT deleted DO NOTHING RETURNING id`, [email, password, name, `${name}의 작업물`])
   if (!rows[0]) return reply.code(409).send({ message: '이미 가입한 이메일이에요. 로그인해 주세요' })
   const id = Number(rows[0].id)
   await pool.query('UPDATE users SET created_by = $1, updated_by = $1 WHERE id = $1', [id])
   await startSession(reply, id)
-  return { ok: true, user: { email, name } }
+  invalidate() // 첫 가입자면 메인 제목·부제가 바뀐다
+  return { ok: true, user: { email, name, site_title: DEFAULT_SITE_TITLE, site_sub_title: `${name}의 작업물` } }
 })
 
 app.post<{ Body: { email?: string; password?: string } }>('/api/auth/login', async (req, reply) => {
@@ -146,8 +155,8 @@ app.post<{ Body: { email?: string; password?: string } }>('/api/auth/login', asy
   const email = String(req.body?.email ?? '').trim().toLowerCase()
   const password = String(req.body?.password ?? '')
   const { rows } = email && password
-    ? await pool.query<{ id: string; email: string; name: string }>(
-      'SELECT id, email, name FROM users WHERE lower(email) = $1 AND NOT deleted AND password = crypt($2, password)', [email, password])
+    ? await pool.query<{ id: string; email: string; name: string; site_title: string; site_sub_title: string }>(
+      'SELECT id, email, name, site_title, site_sub_title FROM users WHERE lower(email) = $1 AND NOT deleted AND password = crypt($2, password)', [email, password])
     : { rows: [] }
   const user = rows[0]
   if (!user) {
@@ -156,7 +165,7 @@ app.post<{ Body: { email?: string; password?: string } }>('/api/auth/login', asy
   }
   await clearFailures(req.ip)
   await startSession(reply, Number(user.id)) // 같은 계정으로 로그인해 있던 다른 곳은 여기서 끊긴다
-  return { ok: true, user: { email: user.email, name: user.name } }
+  return { ok: true, user: { email: user.email, name: user.name, site_title: user.site_title, site_sub_title: user.site_sub_title } }
 })
 
 app.post('/api/auth/logout', async (req, reply) => {
@@ -169,7 +178,7 @@ app.get('/api/auth/me', async (req, reply) => {
   if (!redis.isReady) return reply.code(503).send(NO_REDIS)
   const user = await currentUser(req)
   if (user === 'kicked') return { user: null, reason: 'kicked' }
-  return { user: user ? { email: user.email, name: user.name } : null }
+  return { user: user ? publicUser(user) : null }
 })
 
 // ---------- 관리: 포트폴리오 추가·수정·삭제 ----------
@@ -265,6 +274,21 @@ app.register(async (admin) => {
     if (!r.rowCount) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     invalidate()
     return { ok: true }
+  })
+
+  // 메인 왼쪽 위 제목·부제 (내 계정의 site_title, site_sub_title)
+  admin.put<{ Body: { site_title?: string; site_sub_title?: string } }>('/api/admin/site', async (req, reply) => {
+    const title = String(req.body?.site_title ?? '').trim()
+    const sub = String(req.body?.site_sub_title ?? '').trim()
+    const errors: string[] = []
+    if (!title) errors.push('제목을 넣어 주세요')
+    if (title.length > 40) errors.push('제목은 40자까지 넣을 수 있어요')
+    if (sub.length > 120) errors.push('부제는 120자까지 넣을 수 있어요')
+    if (errors.length) return reply.code(422).send({ errors })
+    const me = userOf(req).id
+    await pool.query('UPDATE users SET site_title = $1, site_sub_title = $2, updated_by = $3, updated_at = now() WHERE id = $3', [title, sub, me])
+    invalidate()
+    return { ok: true, site_title: title, site_sub_title: sub }
   })
 
   admin.put<{ Body: Partial<Profile> }>('/api/admin/profile', async (req, reply) => {

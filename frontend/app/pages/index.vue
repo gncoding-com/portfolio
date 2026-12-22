@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // 화면은 app.vue 의 PortfolioShell 이 그린다. 여기서는 메타만 정한다.
 const { data } = await usePortfolio()
-const name = computed(() => data.value?.profile.name || '포트폴리오')
+// 탭 제목: "<부제> · <제목>" (예: OO의 작업물 · 포트폴리오)
+const name = computed(() => [data.value?.site.subTitle, data.value?.site.title || '포트폴리오'].filter(Boolean).join(' · '))
 useSeoMeta({
-  title: () => `${name.value} · 포트폴리오`,
-  description: () => data.value?.profile.intro ?? '',
-  ogTitle: () => `${name.value} · 포트폴리오`,
-  ogDescription: () => data.value?.profile.intro ?? '',
+  title: () => name.value,
+  description: () => data.value?.site.subTitle ?? '',
+  ogTitle: () => name.value,
+  ogDescription: () => data.value?.site.subTitle ?? '',
   ogImage: () => data.value?.projects[0]?.thumbnail,
 })
 </script>

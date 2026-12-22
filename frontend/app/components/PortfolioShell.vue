@@ -12,6 +12,7 @@ const router = useRouter()
 const { data } = await usePortfolio()
 const projects = computed(() => data.value?.projects ?? [])
 const profile = computed(() => data.value?.profile)
+const siteTitles = computed(() => data.value?.site)
 
 const routeSlug = computed(() => (route.path.startsWith('/projects/') ? String(route.params.slug ?? '') : ''))
 // 화면에 보이는 상태. 전환 애니메이션 동안 route 보다 조금 늦게 바뀐다.
@@ -389,8 +390,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating }]">
     <header v-if="view === 'gallery'" class="pf-intro">
       <div class="pf-intro__text">
-        <h1 class="pf-intro__name"><DotText :text="profile?.name || '포트폴리오'" /></h1>
-        <p v-if="profile?.intro" class="pf-intro__lead"><DotText :text="profile.intro" /></p>
+        <h1 class="pf-intro__name"><DotText :text="siteTitles?.title || '포트폴리오'" /></h1>
+        <p v-if="siteTitles?.subTitle" class="pf-intro__lead"><DotText :text="siteTitles.subTitle" /></p>
       </div>
     </header>
     <!-- 연락처: 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다) -->

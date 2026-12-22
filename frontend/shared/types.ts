@@ -34,4 +34,7 @@ export interface Profile {
   email: string
 }
 
-export interface Site { profile: Profile; categories: Category[]; projects: Project[] }
+/** 메인 왼쪽 위 제목과 부제 (users.site_title, site_sub_title) */
+export interface SiteTitles { title: string; subTitle: string }
+
+export interface Site { site: SiteTitles; profile: Profile; categories: Category[]; projects: Project[] }

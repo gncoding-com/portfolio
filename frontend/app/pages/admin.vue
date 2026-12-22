@@ -3,7 +3,7 @@ import type { Profile, ReadmeType, Skills } from '~~/shared/types'
 
 useSeoMeta({ title: '포트폴리오 관리', robots: 'noindex, nofollow' })
 
-interface Me { email: string; name: string }
+interface Me { email: string; name: string; site_title: string; site_sub_title: string }
 const me = ref<Me | null>(null)
 const ready = ref(false)
 const notice = ref('') // 다른 곳에서 로그인해 끊겼을 때 등의 안내
@@ -138,11 +138,15 @@ async function save() {
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) } finally { formState.busy = false }
 }
 
-// ---------- 메인 상단 소개 ----------
+// ---------- 메인 상단 문구 (내 계정의 제목·부제) + 연락처 ----------
+const titles = reactive({ site_title: '', site_sub_title: '' })
+watch(me, (m) => { if (m) Object.assign(titles, { site_title: m.site_title, site_sub_title: m.site_sub_title }) }, { immediate: true })
 const profileState = reactive({ errors: [] as string[], saved: false, busy: false })
 async function saveProfile() {
   profileState.busy = true; profileState.errors = []; profileState.saved = false
   try {
+    const r = await adminFetch<{ site_title: string; site_sub_title: string }>('/api/admin/site', { method: 'PUT', body: { ...titles } })
+    if (me.value) Object.assign(me.value, r)
     await adminFetch('/api/admin/profile', { method: 'PUT', body: { ...profile } })
     profileState.saved = true
     await refreshSite()
@@ -283,16 +287,17 @@ async function saveProfile() {
       </section>
 
       <section class="ad-section" aria-labelledby="profile-title">
-        <h2 id="profile-title">메인 상단 소개</h2>
+        <h2 id="profile-title">메인 상단 문구</h2>
         <form class="ad-card ad-grid" @submit.prevent="saveProfile">
-          <label class="ad-field"><span>이름</span><input v-model="profile.name" maxlength="80"></label>
-          <label class="ad-field"><span>이메일</span><input v-model="profile.email" type="email"></label>
-          <label class="ad-field ad-full"><span>한 줄 소개</span><input v-model="profile.intro" maxlength="300"></label>
+          <label class="ad-field"><span>제목</span><input v-model="titles.site_title" maxlength="40" placeholder="포트폴리오" required></label>
+          <label class="ad-field"><span>부제</span><input v-model="titles.site_sub_title" maxlength="120" :placeholder="`${me.name}의 작업물`"></label>
+          <p class="ad-muted ad-small ad-full">메인 왼쪽 위에 점 글자로 보여요. 가장 먼저 가입한 계정의 값이 사이트에 나와요.</p>
+          <label class="ad-field ad-full"><span>연락처 이메일</span><input v-model="profile.email" type="email"></label>
           <label class="ad-field ad-full"><span>GitHub 주소</span><input v-model="profile.github" type="url" placeholder="https://github.com/..."></label>
           <ul v-if="profileState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in profileState.errors" :key="e">{{ e }}</li></ul>
           <div class="ad-full ad-actions">
             <span v-if="profileState.saved" class="ad-ok" role="status">저장했어요</span>
-            <button class="pf-btn pf-btn--primary ad-submit" :disabled="profileState.busy">소개 저장</button>
+            <button class="pf-btn pf-btn--primary ad-submit" :disabled="profileState.busy">문구 저장</button>
           </div>
         </form>
       </section>
