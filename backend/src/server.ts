@@ -120,7 +120,7 @@ async function startSession(reply: FastifyReply, userId: number) {
   reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'strict', secure: COOKIE_SECURE, maxAge: SESSION_HOURS * 3600 })
 }
 
-app.post<{ Body: { email?: string; password?: string; name?: string } }>('/api/auth/signup', async (req, reply) => {
+app.post<{ Body: { email?: string; password?: string; password_confirm?: string; name?: string } }>('/api/auth/signup', async (req, reply) => {
   if (req.headers['x-pf-admin'] !== '1') return reply.code(403).send({ message: '잘못된 요청이에요' })
   if (!redis.isReady) return reply.code(503).send(NO_REDIS)
   if (await tooManyFailures(req.ip)) return reply.code(429).send({ message: '시도가 많아요. 10분 뒤에 다시 해 주세요' })
@@ -130,17 +130,29 @@ app.post<{ Body: { email?: string; password?: string; name?: string } }>('/api/a
   const errors: string[] = []
   if (!isEmail(email)) errors.push('이메일 형식이 올바르지 않아요')
   if (password.length < 8 || password.length > 72) errors.push('비밀번호는 8자 이상 72자 이하로 넣어 주세요')
+  if (password !== String(req.body?.password_confirm ?? '')) errors.push('비밀번호와 비밀번호 확인이 서로 달라요')
   if (!name || name.length > 40) errors.push('이름(닉네임)은 1자 이상 40자 이하로 넣어 주세요')
   if (errors.length) return reply.code(422).send({ errors })
   if (!SIGNUP_EMAILS.has(email)) {
     await recordFailure(req.ip)
     return reply.code(403).send({ message: '가입이 허용된 이메일이 아니에요' })
   }
-  // 비밀번호는 bcrypt 해시로만 저장한다. 이미 가입한 이메일이면 unique 인덱스가 막는다
-  const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO users (email, password, name, site_sub_title) VALUES ($1, crypt($2, gen_salt('bf', 12)), $3, $4)
-     ON CONFLICT (lower(email)) WHERE NOT deleted DO NOTHING RETURNING id`, [email, password, name, `${name}의 작업물`])
-  if (!rows[0]) return reply.code(409).send({ message: '이미 가입한 이메일이에요. 로그인해 주세요' })
+  // 이메일과 닉네임은 겹칠 수 없다 (지우지 않은 계정 기준). 동시에 가입해도 unique 인덱스가 마지막으로 막는다
+  const dup = await pool.query<{ email: boolean; name: boolean }>(
+    `SELECT bool_or(lower(email) = $1) AS email, bool_or(lower(name) = lower($2)) AS name FROM users WHERE NOT deleted AND (lower(email) = $1 OR lower(name) = lower($2))`, [email, name])
+  if (dup.rows[0]?.email) return reply.code(409).send({ message: '이미 가입한 이메일이에요. 로그인해 주세요' })
+  if (dup.rows[0]?.name) return reply.code(409).send({ message: '이미 쓰고 있는 닉네임이에요. 다른 닉네임을 넣어 주세요' })
+  // 비밀번호는 bcrypt 해시로만 저장한다
+  let rows: { id: string }[]
+  try {
+    ({ rows } = await pool.query<{ id: string }>(
+      `INSERT INTO users (email, password, name, site_sub_title) VALUES ($1, crypt($2, gen_salt('bf', 12)), $3, $4) RETURNING id`,
+      [email, password, name, `${name}의 작업물`]))
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') return reply.code(409).send({ message: '이미 가입한 이메일이거나 쓰고 있는 닉네임이에요' })
+    throw e
+  }
+  if (!rows[0]) return reply.code(500).send({ message: '가입하지 못했어요. 다시 해 주세요' })
   const id = Number(rows[0].id)
   await pool.query('UPDATE users SET created_by = $1, updated_by = $1 WHERE id = $1', [id])
   await startSession(reply, id)

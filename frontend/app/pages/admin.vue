@@ -27,14 +27,16 @@ function handleAuth(e: unknown) {
 }
 
 // ---------- 로그인, 회원가입 ----------
-const auth = reactive({ mode: 'login' as 'login' | 'signup', email: '', password: '', name: '', errors: [] as string[], busy: false })
+const auth = reactive({ mode: 'login' as 'login' | 'signup', email: '', password: '', confirm: '', name: '', errors: [] as string[], busy: false })
 async function doAuth() {
-  auth.busy = true; auth.errors = []; notice.value = ''
+  auth.errors = []; notice.value = ''
+  if (auth.mode === 'signup' && auth.password !== auth.confirm) { auth.errors = ['비밀번호와 비밀번호 확인이 서로 달라요']; return }
+  auth.busy = true
   try {
-    const body = auth.mode === 'signup' ? { email: auth.email, password: auth.password, name: auth.name } : { email: auth.email, password: auth.password }
+    const body = auth.mode === 'signup' ? { email: auth.email, password: auth.password, password_confirm: auth.confirm, name: auth.name } : { email: auth.email, password: auth.password }
     const r = await adminFetch<{ user: Me }>(`/api/auth/${auth.mode}`, { method: 'POST', body })
     me.value = r.user
-    auth.password = ''
+    auth.password = ''; auth.confirm = ''
     loadAll()
   } catch (e) { auth.errors = errorList(e) } finally { auth.busy = false }
 }
@@ -175,11 +177,16 @@ async function saveProfile() {
       </div>
       <form class="ad-card ad-stack" @submit.prevent="doAuth">
         <label class="ad-field"><span>이메일</span><input v-model="auth.email" type="email" autocomplete="username" required></label>
-        <label v-if="auth.mode === 'signup'" class="ad-field"><span>이름 (닉네임)</span><input v-model="auth.name" autocomplete="nickname" maxlength="40" required></label>
+        <label v-if="auth.mode === 'signup'" class="ad-field"><span>이름 (닉네임)</span><input v-model="auth.name" autocomplete="nickname" maxlength="40" required><small class="ad-muted">다른 계정과 겹치지 않아야 해요.</small></label>
         <label class="ad-field">
           <span>비밀번호</span>
           <input v-model="auth.password" type="password" :autocomplete="auth.mode === 'signup' ? 'new-password' : 'current-password'" :minlength="auth.mode === 'signup' ? 8 : undefined" maxlength="72" required>
           <small v-if="auth.mode === 'signup'" class="ad-muted">8자 이상. 미리 허용된 이메일만 가입할 수 있어요.</small>
+        </label>
+        <label v-if="auth.mode === 'signup'" class="ad-field">
+          <span>비밀번호 확인</span>
+          <input v-model="auth.confirm" type="password" autocomplete="new-password" maxlength="72" required :aria-invalid="!!auth.confirm && auth.confirm !== auth.password">
+          <small v-if="auth.confirm && auth.confirm !== auth.password" class="ad-mismatch" role="status">비밀번호와 달라요</small>
         </label>
         <ul v-if="auth.errors.length" class="ad-errors" role="alert"><li v-for="e in auth.errors" :key="e">{{ e }}</li></ul>
         <button class="pf-btn pf-btn--primary ad-submit" :disabled="auth.busy">{{ auth.busy ? '확인하는 중…' : auth.mode === 'signup' ? '가입하고 시작하기' : '로그인' }}</button>
@@ -366,6 +373,7 @@ async function saveProfile() {
 @media (max-width: 600px) { .ad-list li { flex-wrap: wrap; } .ad-list__actions { width: 100%; justify-content: flex-end; } }
 .ad-notice { margin: 16px 0 0; padding: 12px 16px; border-radius: var(--r-md); background: #f3e7cf; color: #7a5310; font-size: 0.9375rem; }
 .ad-small { font-size: 0.8125rem; margin: 0; }
+.ad-mismatch { color: #8a2f1b; }
 .ad-tabs { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; margin-top: 24px; border-radius: 999px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
 .ad-tabs button { height: 36px; padding: 0 18px; border: 0; border-radius: 999px; background: none; color: var(--ink-3); font: inherit; font-size: 0.9375rem; font-weight: 600; cursor: pointer; transition: background-color 0.2s var(--quint), color 0.2s var(--quint); }
 .ad-tabs button[aria-pressed='true'] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1); }
