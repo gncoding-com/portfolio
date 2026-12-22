@@ -27,17 +27,20 @@ const paneEl = (p: Pane) => (p === 'readme' ? readmeEl.value : siteEl.value)
 // ---------- 배지 자리 ----------
 type BadgeId = 'gh' | 'pill' | 'log'
 const BADGES: BadgeId[] = ['gh', 'pill', 'log']
-const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos', pill: 'pf:pill-pos', log: 'pf:log-pos' }
+// 저장 키의 숫자는 기본 배치가 바뀔 때 올린다 (예전 배치에서 저장된 자리를 버리기 위해)
+const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos:2', pill: 'pf:pill-pos:2', log: 'pf:log-pos:2' }
 const GAP = 12
 const PILL_W = 116 // 배지는 모두 같은 크기
 const PILL_H = 40
 const stageSize = reactive({ w: 0, h: 0 })
-// 우측 상단 기준. 기본값: GitHub 배지가 구석, README/화면 배지가 그 왼쪽, 작업일지 배지가 GitHub 아래
+// 우측 상단 기준. 기본값: 오른쪽 끝에 세로 한 줄 (GitHub, README/화면, 작업일지 순서. 없는 배지의 칸은 비우지 않고 당긴다)
 const pos = reactive<Record<BadgeId, { right: number; top: number }>>({
   gh: { right: GAP, top: GAP },
-  pill: { right: GAP * 2 + PILL_W, top: GAP },
-  log: { right: GAP, top: GAP * 2 + PILL_H },
+  pill: { right: GAP, top: GAP * 2 + PILL_H },
+  log: { right: GAP, top: GAP * 3 + PILL_H * 2 },
 })
+// 끌어서 자리를 정한 배지. 나머지는 기본 줄에 선다
+const custom = reactive<Record<BadgeId, boolean>>({ gh: false, pill: false, log: false })
 const placed = ref(false)
 const logs = computed(() => props.project.logs ?? [])
 const exists = (id: BadgeId) => (id === 'gh' ? !!props.project.links.github : id === 'pill' ? !!pillOf.value : logs.value.length > 0)
@@ -67,6 +70,15 @@ function constrain(id: BadgeId, right: number, top: number) {
   }
   return { right: W - left - PILL_W, top }
 }
+/** 자리를 정하지 않은 배지를 기본 줄에 차례로 세운다 */
+function layoutDefaults() {
+  let row = 0
+  for (const id of BADGES) {
+    if (!exists(id)) continue
+    if (!custom[id]) Object.assign(pos[id], { right: GAP, top: GAP + row * (PILL_H + GAP) })
+    row++
+  }
+}
 const slotRect = () => {
   const l = stageSize.w - pos.pill.right - PILL_W
   return { l, t: pos.pill.top, r: l + PILL_W, b: pos.pill.top + PILL_H, w: PILL_W, h: PILL_H }
@@ -86,18 +98,21 @@ onMounted(() => {
   for (const id of BADGES) {
     try {
       const saved = JSON.parse(localStorage.getItem(POS_KEY[id]) ?? 'null')
-      if (saved && typeof saved.right === 'number' && typeof saved.top === 'number') Object.assign(pos[id], { right: saved.right, top: saved.top })
+      if (saved && typeof saved.right === 'number' && typeof saved.top === 'number') { Object.assign(pos[id], { right: saved.right, top: saved.top }); custom[id] = true }
     } catch { /* 무시 */ }
   }
+  layoutDefaults()
   measure()
   placed.value = true
   ro = new ResizeObserver(measure)
   if (stage.value) ro.observe(stage.value)
 })
 onBeforeUnmount(() => { ro?.disconnect(); tl?.kill() })
+// 프로젝트가 바뀌어 배지 구성이 달라지면 기본 줄을 다시 세운다
+watch(() => BADGES.map(exists).join(), () => { layoutDefaults(); measure() }, { flush: 'post' })
 
 // ---------- 일지 닫기 버튼 자리 ----------
-// 일지를 보는 동안 닫기 버튼이 맨 오른쪽 위 구석(GitHub 배지의 처음 자리)에 놓인다. 그 자리와 겹치는 배지는
+// 일지를 보는 동안 닫기 버튼이 맨 오른쪽 위 구석(기본 줄의 첫 칸)에 놓인다. 그 자리가 비어 있으면 아무것도 움직이지 않는다. 그 자리와 겹치는 배지는
 // 아래로 내려 보이고(내려간 자리가 다른 배지와 겹치면 더 아래로), 일지를 닫으면 제자리로 돌아온다.
 // pos(끌어서 정한 자리)는 그대로 두고 보이는 자리만 바꾼다.
 const CLOSE_SLOT = { right: GAP, top: GAP }
@@ -128,7 +143,7 @@ const DRAG_START = 5 // 이만큼(px) 움직여야 끌기로 본다. 그보다 �
 let drag: { id: BadgeId; pointer: number; x: number; y: number; right: number; top: number; moved: boolean } | null = null
 let suppressClick = false
 const dragging = ref<BadgeId | null>(null)
-const save = (id: BadgeId) => localStorage.setItem(POS_KEY[id], JSON.stringify(pos[id]))
+const save = (id: BadgeId) => { custom[id] = true; localStorage.setItem(POS_KEY[id], JSON.stringify(pos[id])) }
 function onDown(e: PointerEvent, id: BadgeId) {
   if (e.button !== 0) return
   suppressClick = false

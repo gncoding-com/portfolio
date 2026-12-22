@@ -307,7 +307,7 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-pane__body { height: 100%; }
 .pf-readme.pf-pane__body { overflow-y: auto; overscroll-behavior: contain; }
 .pf-readme__body { padding: clamp(24px, 3vw, 40px) clamp(20px, 3.2vw, 48px) 48px; }
-@media (min-width: 768px) { .pf-rd-head { padding-right: 260px; } }
+@media (min-width: 768px) { .pf-rd-head { padding-right: 140px; } }
 
 .pf-pill { position: absolute; z-index: 9; padding: 0; border: 0; font-family: inherit; }
 
@@ -334,11 +334,10 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-logs-enter-from, .pf-logs-leave-to { height: 0; margin-bottom: 0; opacity: 0; }
 .pf-pane--log.is-main { z-index: 8; background: var(--surface); }
 /* 일지 닫기: 왼쪽 위, 빨간 테두리 1px 와 연한 빨간 그림자 */
-/* 맨 오른쪽 위 구석, GitHub 배지의 처음 자리 (배지와 같은 크기). 그 자리에 있던 배지는 아래로 내려간다: DetailStage 의 shown */
+/* 맨 오른쪽 위 구석, 배지 기본 줄의 첫 칸 (배지와 같은 크기). 그 자리에 있던 배지는 아래로 내려간다: DetailStage 의 shown */
 .pf-log-close { position: absolute; right: 12px; top: 12px; width: 116px; padding: 0; justify-content: center; z-index: 5; box-shadow: var(--shadow-red), inset 0 0 0 1px var(--red-500); }
 .pf-log-close .icon { color: var(--red-500); }
 .pf-log-close:hover { color: var(--red-500); background: var(--red-50); }
-.pf-pane--log .pf-readme__body { padding-top: 68px; }
 .pf-log-title { display: inline-flex; flex-direction: column; max-width: 100%; }
 .pf-log-title__date { align-self: flex-end; margin-top: 6px; font-size: 0.75rem; font-weight: 500; color: var(--gray-600); font-variant-numeric: tabular-nums; }
 .pf-logpane-enter-active { transition: opacity 0.24s var(--quint), transform 0.3s var(--quint); }
