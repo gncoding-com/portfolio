@@ -68,7 +68,10 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 
 .pf-intro { display: flex; align-items: flex-end; gap: 24px 32px; flex-wrap: wrap; }
 .pf-intro__text { margin-right: auto; }
-.pf-intro__name { font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1.02; font-weight: 720; letter-spacing: -0.035em; }
+/* 머리말의 점 글자 띠 (components/DotBanner.vue) */
+.pf-dots { flex: 0 0 100%; height: clamp(110px, 15vw, 220px); border-radius: var(--r-lg); overflow: hidden; background: linear-gradient(100deg, #5a2c8f, #763fa3 55%, #6a36a0); box-shadow: var(--shadow-1); }
+.pf-dots canvas { display: block; width: 100%; height: 100%; }
+.pf-intro__name { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.02; font-weight: 720; letter-spacing: -0.035em; }
 .pf-intro__lead { margin: 16px 0 0; max-width: 44ch; font-size: 1.125rem; color: var(--ink-2); }
 .pf-intro__links { display: flex; gap: 8px 20px; flex-wrap: wrap; }
 .pf-intro__links a { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); text-decoration: none; font-weight: 500; padding: 6px 0; }

@@ -12,6 +12,8 @@ const router = useRouter()
 const { data } = await usePortfolio()
 const projects = computed(() => data.value?.projects ?? [])
 const profile = computed(() => data.value?.profile)
+// 머리말의 점 글자 띠에 흐르는 문구
+const bannerText = computed(() => `${profile.value?.name || ''} PORTFOLIO`.trim().toUpperCase())
 
 const routeSlug = computed(() => (route.path.startsWith('/projects/') ? String(route.params.slug ?? '') : ''))
 // 화면에 보이는 상태. 전환 애니메이션 동안 route 보다 조금 늦게 바뀐다.
@@ -391,6 +393,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating }]">
     <header v-if="view === 'gallery'" class="pf-intro">
+      <DotBanner :text="bannerText" />
       <div class="pf-intro__text">
         <h1 class="pf-intro__name">{{ profile?.name || '포트폴리오' }}</h1>
         <p v-if="profile?.intro" class="pf-intro__lead">{{ profile.intro }}</p>
