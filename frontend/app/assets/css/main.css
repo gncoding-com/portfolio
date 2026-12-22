@@ -284,8 +284,8 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 /* 배지는 모두 끌어서 옮길 수 있다 (손잡이 없이 배지 자체를 끈다) */
 .pf-stage .pf-badge { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; cursor: pointer; }
 .pf-stage .pf-badge:active { transform: scale(0.97); }
-/* 닫기 버튼에 밀려 내려가거나 돌아올 때는 미끄러지듯 옮겨 간다 (끄는 중에는 바로 따라온다) */
-.pf-stage.is-placed:not(.is-dragging) .pf-badge { transition: box-shadow 0.2s ease, color 0.2s ease, transform 0.16s var(--quint), top 0.3s var(--quint), right 0.3s var(--quint); }
+/* 닫기 버튼에 밀리거나, 커서에 비켜나거나, 놓인 뒤 빈자리로 들어갈 때는 미끄러지듯 옮겨 간다. 끄는 배지만 커서를 바로 따라온다 */
+.pf-stage.is-placed .pf-badge:not(.is-dragging) { transition: box-shadow 0.2s ease, color 0.2s ease, transform 0.16s var(--quint), top 0.3s var(--quint), right 0.3s var(--quint); }
 .pf-stage .pf-badge.is-dragging { z-index: 11; transform: scale(1.04); transition: box-shadow 0.2s ease; color: var(--blue-700); box-shadow: var(--shadow-2), inset 0 0 0 1.5px var(--blue-500); }
 .pf-stage .pf-badge:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 2px; }
 /* 마우스를 올리면 살짝 흔들린다 (끄는 중에는 멈춘다). transform 과 겹치지 않게 rotate 속성을 쓴다 */

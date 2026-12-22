@@ -107,7 +107,7 @@ onMounted(() => {
   ro = new ResizeObserver(measure)
   if (stage.value) ro.observe(stage.value)
 })
-onBeforeUnmount(() => { ro?.disconnect(); tl?.kill(); cancelAnimationFrame(dragRaf) })
+onBeforeUnmount(() => { ro?.disconnect(); tl?.kill() })
 // 프로젝트가 바뀌어 배지 구성이 달라지면 기본 줄을 다시 세운다
 watch(() => BADGES.map(exists).join(), () => { layoutDefaults(); measure() }, { flush: 'post' })
 
@@ -118,12 +118,13 @@ watch(() => BADGES.map(exists).join(), () => { layoutDefaults(); measure() }, { 
 const CLOSE_SLOT = { right: GAP, top: GAP }
 const hits = (a: { right: number; top: number }, b: { right: number; top: number }) =>
   Math.abs(a.right - b.right) < PILL_W - 0.5 && Math.abs(a.top - b.top) < PILL_H - 0.5
-const shown = computed<Record<BadgeId, { right: number; top: number }>>(() => {
+/** 끌지 않을 때의 제자리 (일지 닫기 버튼에 밀린 것까지 반영). 끄는 중인 배지는 밀지 않는다 */
+const rest = computed<Record<BadgeId, { right: number; top: number }>>(() => {
   const out = { gh: { ...pos.gh }, pill: { ...pos.pill }, log: { ...pos.log } }
   if (!activeLog.value) return out
   const done: { right: number; top: number }[] = [CLOSE_SLOT]
   // 위에 있는 배지부터 자리를 잡아야 밀려 내려온 배지가 아래 배지를 다시 밀 수 있다
-  for (const id of BADGES.filter(exists).sort((a, b) => pos[a].top - pos[b].top)) {
+  for (const id of BADGES.filter((b) => exists(b) && b !== dragging.value).sort((a, b) => pos[a].top - pos[b].top)) {
     const p = out[id]
     for (let guard = 0; guard < 6; guard++) {
       const o = done.find((d) => hits(p, d))
@@ -134,95 +135,33 @@ const shown = computed<Record<BadgeId, { right: number; top: number }>>(() => {
   }
   return out
 })
+// 끄는 동안 커서가 들어와서 잠깐 비켜난 배지의 자리
+const dodge = reactive<Partial<Record<BadgeId, { right: number; top: number }>>>({})
+const shown = computed<Record<BadgeId, { right: number; top: number }>>(() => ({
+  gh: dodge.gh ?? rest.value.gh, pill: dodge.pill ?? rest.value.pill, log: dodge.log ?? rest.value.log,
+}))
+/** 배지 o 가 비켜날 자리: 왼쪽, 아래, 위, 오른쪽 순서로 무대 안에 있고 다른 배지와 겹치지 않는 첫 칸 */
+function dodgeSpot(o: BadgeId, dragged: BadgeId) {
+  const home = rest.value[o]
+  const taken = BADGES.filter((b) => b !== o && b !== dragged && exists(b)).map((b) => shown.value[b])
+  if (activeLog.value) taken.push(CLOSE_SLOT)
+  const options = [
+    { right: home.right + PILL_W + GAP, top: home.top },
+    { right: home.right, top: home.top + PILL_H + GAP },
+    { right: home.right, top: home.top - PILL_H - GAP },
+    { right: home.right - PILL_W - GAP, top: home.top },
+  ]
+  const fits = (q: { right: number; top: number }) =>
+    q.right >= GAP && q.right <= stageSize.w - PILL_W - GAP && q.top >= GAP && q.top <= stageSize.h - PILL_H - GAP && !taken.some((t) => hits(q, t))
+  return options.find(fits) ?? options[0]!
+}
 const styleOf = (id: BadgeId) => ({ right: `${shown.value[id].right}px`, top: `${shown.value[id].top}px` })
 // 배지 상태에서도 안의 내용은 메인 크기로 둔다 (iframe을 다시 불러오지 않고, 다시 펼칠 때 줄바꿈이 튀지 않게)
 const frozenStyle = computed(() => ({ width: `${stageSize.w}px`, height: `${stageSize.h}px` }))
 
 // ---------- 배지 끌어서 옮기기 ----------
 const DRAG_START = 5 // 이만큼(px) 움직여야 끌기로 본다. 그보다 적으면 그냥 누른 것
-type Pt = { left: number; top: number }
-type Box = { l: number; t: number; r: number; b: number }
-type Route = { axis: 'x' | 'y'; dir: -1 | 1 }
-let drag: { id: BadgeId; pointer: number; x: number; y: number; right: number; top: number; moved: boolean; target: Pt; route: Route | null; lag: boolean } | null = null
-let dragRaf = 0
-
-// ---------- 끄는 배지의 길 찾기 ----------
-// 포인터가 다른 배지를 가로질러 가도 끄는 배지는 순간이동하지 않는다. 막히지 않은 길은 포인터를 바로 따라가고,
-// 다른 배지에 막히면 가장자리를 따라 미끄러지거나 가까운 쪽으로 돌아서 간다 (돌아가는 동안은 프레임마다 조금씩만 움직인다).
-const STEP = 3 // 한 번에 옮겨 보는 거리(px)
-const DETOUR_PER_FRAME = 22 // 막혀서 돌아갈 때 한 프레임에 움직이는 거리(px)
-const clampPt = (q: Pt): Pt => ({
-  left: Math.min(Math.max(q.left, GAP), Math.max(GAP, stageSize.w - PILL_W - GAP)),
-  top: Math.min(Math.max(q.top, GAP), Math.max(GAP, stageSize.h - PILL_H - GAP)),
-})
-/** 끄는 배지가 들어가면 안 되는 자리: 다른 배지(와 일지 닫기 버튼) 둘레에 간격만큼 여유를 둔 상자 */
-function obstaclesFor(id: BadgeId): Box[] {
-  const spots = BADGES.filter((o) => o !== id && exists(o)).map((o) => shown.value[o])
-  if (activeLog.value) spots.push(CLOSE_SLOT)
-  return spots.map((q) => { const l = stageSize.w - q.right - PILL_W; return { l: l - GAP, t: q.top - GAP, r: l + PILL_W + GAP, b: q.top + PILL_H + GAP } })
-}
-const blockerAt = (q: Pt, obs: Box[]) => obs.find((o) => q.left < o.r - 0.5 && q.left + PILL_W > o.l + 0.5 && q.top < o.b - 0.5 && q.top + PILL_H > o.t + 0.5)
-/** cur 에서 target 쪽으로 한 프레임만큼 나아간 자리 */
-function advance(cur: Pt, target: Pt, obs: Box[], st: { route: Route | null; lag: boolean }): Pt {
-  let at = cur, budget = DETOUR_PER_FRAME
-  // 돌아가느라 포인터에서 멀어졌으면, 길이 뚫려도 한 번에 뛰지 않고 남은 거리의 일부씩 따라잡는다
-  let catchUp = Math.max(DETOUR_PER_FRAME, Math.hypot(target.left - cur.left, target.top - cur.top) * 0.28)
-  const open = (left: number, top: number) => { const q = clampPt({ left, top }); return blockerAt(q, obs) || (q.left === at.left && q.top === at.top) ? null : q }
-  for (let n = 0; n < 2000; n++) {
-    const dx = target.left - at.left, dy = target.top - at.top, dist = Math.hypot(dx, dy)
-    if (dist < 0.5) { st.lag = false; break }
-    const s = Math.min(STEP, dist)
-    const direct = open(at.left + (dx / dist) * s, at.top + (dy / dist) * s)
-    if (direct) { // 막히지 않은 길: 포인터를 그대로 따라간다
-      if (st.lag && (catchUp -= s) < 0) break
-      at = direct; st.route = null; continue
-    }
-    if (budget <= 0) break
-    budget -= STEP
-    st.lag = true
-    const stepX = Math.abs(dx) > 0.5 ? open(at.left + Math.sign(dx) * Math.min(STEP, Math.abs(dx)), at.top) : null
-    const stepY = Math.abs(dy) > 0.5 ? open(at.left, at.top + Math.sign(dy) * Math.min(STEP, Math.abs(dy))) : null
-    if (st.route) {
-      // 돌아가는 중: 막혔던 방향이 뚫리면 그쪽으로, 아니면 돌아가는 방향으로 계속
-      const forward = st.route.axis === 'y' ? stepX : stepY
-      if (forward) { at = forward; continue }
-      if (st.route.axis === 'y' ? Math.abs(dx) <= 0.5 : Math.abs(dy) <= 0.5) break // 갈 곳이 다른 배지 자리 안이면 그 옆에서 멈춘다
-      const around = st.route.axis === 'y' ? open(at.left, at.top + st.route.dir * STEP) : open(at.left + st.route.dir * STEP, at.top)
-      if (!around) break
-      at = around
-      continue
-    }
-    // 가장자리를 따라 미끄러질 수 있으면 미끄러진다 (더 많이 남은 방향 먼저)
-    const slide = stepX && stepY ? (Math.abs(dx) >= Math.abs(dy) ? stepX : stepY) : stepX ?? stepY
-    if (slide) { at = slide; continue }
-    // 정면으로 막혔다: 막은 배지의 가까운 쪽 끝으로 돌아간다
-    const alongX = Math.abs(dx) >= Math.abs(dy)
-    const hit = blockerAt(clampPt(alongX ? { left: at.left + Math.sign(dx) * STEP, top: at.top } : { left: at.left, top: at.top + Math.sign(dy) * STEP }), obs)
-    if (!hit) break
-    if (alongX) {
-      const up = hit.t - PILL_H, down = hit.b
-      const upOk = up >= GAP, downOk = down <= stageSize.h - PILL_H - GAP
-      if (!upOk && !downOk) break
-      st.route = { axis: 'y', dir: upOk && (!downOk || at.top - up <= down - at.top) ? -1 : 1 }
-    } else {
-      const left = hit.l - PILL_W, right = hit.r
-      const leftOk = left >= GAP, rightOk = right <= stageSize.w - PILL_W - GAP
-      if (!leftOk && !rightOk) break
-      st.route = { axis: 'x', dir: leftOk && (!rightOk || at.left - left <= right - at.left) ? -1 : 1 }
-    }
-  }
-  return at
-}
-function dragTick() {
-  dragRaf = 0
-  if (!drag) return
-  const cur: Pt = { left: stageSize.w - pos[drag.id].right - PILL_W, top: pos[drag.id].top }
-  const next = advance(cur, drag.target, obstaclesFor(drag.id), drag)
-  Object.assign(pos[drag.id], { right: stageSize.w - next.left - PILL_W, top: next.top })
-  // 아직 돌아가는 중이면 다음 프레임에 이어서 간다
-  const moved = Math.hypot(next.left - cur.left, next.top - cur.top) > 0.1
-  if (moved && Math.hypot(drag.target.left - next.left, drag.target.top - next.top) > 0.5) dragRaf = requestAnimationFrame(dragTick)
-}
+let drag: { id: BadgeId; pointer: number; x: number; y: number; right: number; top: number; moved: boolean } | null = null
 let suppressClick = false
 const dragging = ref<BadgeId | null>(null)
 const save = (id: BadgeId) => { custom[id] = true; localStorage.setItem(POS_KEY[id], JSON.stringify(pos[id])) }
@@ -230,7 +169,7 @@ function onDown(e: PointerEvent, id: BadgeId) {
   if (e.button !== 0) return
   suppressClick = false
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-  drag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, right: shown.value[id].right, top: shown.value[id].top, moved: false, target: { left: 0, top: 0 }, route: null, lag: false }
+  drag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, right: shown.value[id].right, top: shown.value[id].top, moved: false }
 }
 function onMove(e: PointerEvent) {
   if (!drag || e.pointerId !== drag.pointer) return
@@ -239,16 +178,34 @@ function onMove(e: PointerEvent) {
     if (Math.hypot(dx, dy) < DRAG_START) return
     drag.moved = true
     dragging.value = drag.id
-    // 일지 닫기 버튼에 밀려 내려와 있던 배지는 지금 보이는 자리에서 출발한다
-    Object.assign(pos[drag.id], { right: drag.right, top: drag.top })
   }
-  drag.target = clampPt({ left: stageSize.w - (drag.right - dx) - PILL_W, top: drag.top + dy })
-  if (!dragRaf) dragRaf = requestAnimationFrame(dragTick)
+  // 끄는 배지는 커서에 그대로 붙어 다닌다 (다른 배지 위로도 겹쳐서 지나간다)
+  const W = stageSize.w, H = stageSize.h
+  Object.assign(pos[drag.id], {
+    right: Math.min(Math.max(drag.right - dx, GAP), Math.max(GAP, W - PILL_W - GAP)),
+    top: Math.min(Math.max(drag.top + dy, GAP), Math.max(GAP, H - PILL_H - GAP)),
+  })
+  // 비켜 주는 판단은 커서 위치로 한다: 커서가 다른 배지의 제자리 안에 들어가면 그 배지가 옆 빈칸으로 비켜나고, 나오면 돌아온다
+  const box = stage.value?.getBoundingClientRect()
+  if (!box) return
+  const cx = e.clientX - box.left, cy = e.clientY - box.top
+  for (const o of BADGES) {
+    if (o === drag.id || !exists(o)) continue
+    const home = rest.value[o], left = W - home.right - PILL_W
+    const inside = cx >= left && cx <= left + PILL_W && cy >= home.top && cy <= home.top + PILL_H
+    if (inside && !dodge[o]) dodge[o] = dodgeSpot(o, drag.id)
+    else if (!inside && dodge[o]) delete dodge[o]
+  }
 }
 function onUp(e: PointerEvent) {
   if (!drag || e.pointerId !== drag.pointer) return
-  cancelAnimationFrame(dragRaf); dragRaf = 0
-  if (drag.moved) { suppressClick = true; save(drag.id) }
+  if (drag.moved) {
+    suppressClick = true
+    // 비켜났던 배지는 제자리로 돌아오고, 놓은 자리가 다른 배지와 겹치면 끌던 배지가 가장 가까운 빈자리로 미끄러져 들어간다
+    for (const o of BADGES) delete dodge[o]
+    Object.assign(pos[drag.id], constrain(drag.id, pos[drag.id].right, pos[drag.id].top))
+    save(drag.id)
+  }
   drag = null
   dragging.value = null
 }
