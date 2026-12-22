@@ -3,6 +3,7 @@
 // 갤러리 → 상세: 고르지 않은 카드는 구겨져 별똥별로 사이드바에 꽂히고, 그 뒤 고른 카드가 커지며 상세 화면이 된다 (utils/starfall.ts).
 // 상세 → 메인: 상세가 사라지고 메인의 세 열(이름 / 썸네일 / 설명)이 떠오른다.
 import { gsap } from 'gsap'
+import { Flip } from 'gsap/Flip'
 import type { Project } from '~~/shared/types'
 
 if (import.meta.client) setupMotion()
@@ -45,20 +46,34 @@ const HOME_MODE_KEY = 'pf:home-mode'
 const homeMode = ref<'list' | 'grid'>('list')
 const homeEl = ref<HTMLElement>()
 onMounted(() => { if (localStorage.getItem(HOME_MODE_KEY) === 'grid') homeMode.value = 'grid' })
+let homeFlip: gsap.core.Timeline | null = null
 async function setHomeMode(mode: 'list' | 'grid') {
   if (mode === homeMode.value) return
   localStorage.setItem(HOME_MODE_KEY, mode)
   const el = homeEl.value
   if (!el || reduced()) { homeMode.value = mode; await nextTick(); pickHome(); return }
-  // 잠깐 가라앉았다가 새 배치로 떠오른다. 보고 있던 프로젝트가 화면 안에 오도록 맞춘다.
-  await gsap.to(el, { opacity: 0, y: 8, duration: 0.16, ease: 'quint' })
+  homeFlip?.progress(1)
+
+  // 썸네일은 같은 요소라서, 지금 자리에서 새 자리로 미끄러지듯 옮겨 간다 (GSAP Flip).
+  // 리스트에만 있는 이름·설명은 먼저 물러나고, 새 배치에만 있는 글자는 썸네일이 자리 잡을 즈음 떠오른다.
+  const side = el.querySelectorAll('.pf-index ol, .pf-brief')
+  if (mode === 'grid') await gsap.to(side, { opacity: 0, duration: 0.16, ease: 'quint' })
+  const items = gsap.utils.toArray<HTMLElement>('.pf-reel__item', el)
+  const state = Flip.getState(items, { props: 'opacity' })
+  el.classList.add('is-flipping')
   homeMode.value = mode
   await nextTick()
+  gsap.set(side, { clearProps: 'opacity' })
   if (mode === 'list') document.querySelector<HTMLElement>(`.pf-reel__item[data-slug="${homeSlug.value}"]`)?.scrollIntoView({ block: 'center' })
   else window.scrollTo(0, 0)
   pickHome()
-  gsap.fromTo(el, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.4, ease: 'quint', clearProps: 'opacity,transform' })
-  gsap.fromTo('.pf-reel__item', { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.45, ease: 'quint', stagger: 0.04, clearProps: 'opacity,transform' })
+  await nextTick()
+
+  const tl = gsap.timeline({ onComplete: () => { el.classList.remove('is-flipping'); gsap.set(items, { clearProps: 'all' }); homeFlip = null } })
+  homeFlip = tl
+  tl.add(Flip.from(state, { duration: 0.65, ease: 'inout', stagger: 0.035, scale: true, props: 'opacity', zIndex: 2 }), 0)
+  if (mode === 'grid') tl.fromTo(el.querySelectorAll('.pf-reel__cap'), { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.35, ease: 'out', stagger: 0.035, clearProps: 'opacity,transform' }, 0.4)
+  else tl.fromTo(el.querySelectorAll('.pf-index ol, .pf-brief'), { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'out', clearProps: 'opacity' }, 0.35)
 }
 
 let homeRaf = 0

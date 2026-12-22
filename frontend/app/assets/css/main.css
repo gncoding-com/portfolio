@@ -127,6 +127,9 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-home.is-grid .pf-reel__cap span { color: var(--ink-2); font-size: 0.875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (hover: hover) { .pf-home.is-grid .pf-reel__item:hover .pf-reel__thumb { transform: translateY(-4px); box-shadow: var(--shadow-2); } }
 
+/* 보기 전환 중에는 Flip이 위치와 크기를 직접 움직이므로 CSS 전환을 끈다 */
+.pf-home.is-flipping .pf-reel__item { transition: none; }
+
 /* 보기 방식 토글: 왼쪽 목록 맨 위에 고정 */
 .pf-index .pf-view { position: absolute; top: 20px; left: 0; z-index: 2; }
 .pf-view { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 999px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
