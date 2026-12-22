@@ -54,6 +54,100 @@ function loadAll() {
   refreshSite().then(() => Object.assign(profile, site.value?.profile ?? {}))
 }
 
+// ---------- 순서 바꾸기 (끌어서 놓기) ----------
+// 끄는 동안에는 화면의 목록만 바꾸고, 놓았을 때 순서를 저장한다.
+type Item = (typeof projects.value)[number]
+const ordered = ref<Item[]>([])
+const listRef = ref<{ $el: HTMLElement } | null>(null)
+const listEl = computed(() => listRef.value?.$el ?? null)
+const drag = reactive({ id: 0, active: false, saving: false, message: '' })
+let dragStart = { y: 0, pointer: 0, before: '' }
+watch(projects, (v) => { if (!drag.id) ordered.value = [...v] }, { immediate: true })
+const orderKey = () => ordered.value.map((p) => p.id).join(',')
+
+function onRowDown(e: PointerEvent, id: number) {
+  if (e.button !== 0 || drag.saving || ordered.value.length < 2) return
+  if ((e.target as HTMLElement).closest('button, input')) return
+  drag.id = id; drag.active = false
+  dragStart = { y: e.clientY, pointer: e.pointerId, before: orderKey() }
+  window.addEventListener('pointermove', onRowMove)
+  window.addEventListener('pointerup', onRowUp)
+  window.addEventListener('pointercancel', onRowUp)
+}
+function onRowMove(e: PointerEvent) {
+  if (e.pointerId !== dragStart.pointer) return
+  if (!drag.active) {
+    if (Math.abs(e.clientY - dragStart.y) < 5) return
+    drag.active = true
+  }
+  e.preventDefault()
+  const rows = [...(listEl.value?.children ?? [])] as HTMLElement[]
+  const from = ordered.value.findIndex((p) => p.id === drag.id)
+  if (from < 0) return
+  // 포인터가 다른 줄의 가운데를 넘어가면 그 자리로 옮긴다
+  let to = from
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!.getBoundingClientRect()
+    const mid = r.top + r.height / 2
+    if (i < from && e.clientY < mid) { to = i; break }
+    if (i > from && e.clientY > mid) to = i
+  }
+  if (to !== from) moveItem(from, to)
+}
+function moveItem(from: number, to: number) {
+  const next = [...ordered.value]
+  const [it] = next.splice(from, 1)
+  next.splice(to, 0, it!)
+  ordered.value = next
+}
+function onRowUp(e: PointerEvent) {
+  if (e.pointerId !== dragStart.pointer) return
+  window.removeEventListener('pointermove', onRowMove)
+  window.removeEventListener('pointerup', onRowUp)
+  window.removeEventListener('pointercancel', onRowUp)
+  const changed = orderKey() !== dragStart.before
+  // 끈 직후의 클릭으로 제목 링크가 열리지 않게 한다
+  if (drag.active) { skipClick = true; setTimeout(() => { skipClick = false }, 0) }
+  drag.id = 0; drag.active = false
+  if (changed) saveOrder()
+}
+// 키보드: 줄에 초점을 두고 위/아래 화살표로 옮긴다
+function onRowKey(e: KeyboardEvent, id: number) {
+  if (e.target !== e.currentTarget || drag.saving) return
+  const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
+  if (!d) return
+  const from = ordered.value.findIndex((p) => p.id === id)
+  const to = from + d
+  if (from < 0 || to < 0 || to >= ordered.value.length) return
+  e.preventDefault()
+  moveItem(from, to)
+  nextTick(() => (listEl.value?.children[to] as HTMLElement | undefined)?.focus())
+  saveOrder()
+}
+let skipClick = false
+function onRowClick(e: MouseEvent) { if (skipClick) { e.preventDefault(); e.stopPropagation() } }
+let saveSeq = 0
+async function saveOrder() {
+  const seq = ++saveSeq
+  drag.saving = true; drag.message = ''
+  try {
+    await adminFetch('/api/admin/projects/order', { method: 'PUT', body: { ids: ordered.value.map((p) => p.id) } })
+    if (seq !== saveSeq) return
+    await refreshSite()
+    drag.message = '순서를 저장했어요'
+  } catch (e) {
+    if (seq !== saveSeq) return
+    if (!handleAuth(e)) drag.message = errorList(e)[0] ?? '순서를 저장하지 못했어요'
+    await refreshSite().catch(() => {})
+    ordered.value = [...projects.value]
+  } finally { if (seq === saveSeq) drag.saving = false }
+}
+onBeforeUnmount(() => {
+  window.removeEventListener('pointermove', onRowMove)
+  window.removeEventListener('pointerup', onRowUp)
+  window.removeEventListener('pointercancel', onRowUp)
+})
+
 // ---------- 포트폴리오 폼 ----------
 const blank = () => ({
   id: 0, title: '', sub_title: '', category: 'software', readme_type: 'md' as ReadmeType, readme: README_TEMPLATE,
@@ -200,12 +294,19 @@ async function saveProfile() {
       <section class="ad-section" aria-labelledby="list-title">
         <div class="ad-section__head">
           <h2 id="list-title">등록된 포트폴리오 <span class="ad-muted">{{ projects.length }}</span></h2>
+          <span class="ad-muted ad-small" role="status">{{ drag.message || (ordered.length > 1 ? '끌어서 순서를 바꿀 수 있어요' : '') }}</span>
         </div>
-        <ul class="ad-list">
-          <li v-for="p in projects" :key="p.id" :class="{ 'is-editing': form.id === p.id }">
-            <img :src="p.thumbnail" alt="" width="96" height="60">
+        <TransitionGroup ref="listRef" tag="ul" name="ad-move" class="ad-list" :class="{ 'is-dragging': drag.active }">
+          <li
+            v-for="p in ordered" :key="p.id"
+            :class="{ 'is-editing': form.id === p.id, 'is-dragged': drag.active && drag.id === p.id }"
+            :tabindex="ordered.length > 1 ? 0 : undefined"
+            :aria-label="ordered.length > 1 ? `${p.title}. 위아래 화살표로 순서를 바꿀 수 있어요` : undefined"
+            @pointerdown="onRowDown($event, p.id)" @keydown="onRowKey($event, p.id)" @click.capture="onRowClick" @dragstart.prevent"
+          >
+            <img :src="p.thumbnail" alt="" width="96" height="60" draggable="false">
             <div class="ad-list__text">
-              <NuxtLink :to="`/projects/${p.slug}`" class="ad-list__title">{{ p.title }}</NuxtLink>
+              <NuxtLink :to="`/projects/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
               <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.summary"> · {{ p.summary }}</template></span>
             </div>
             <div class="ad-list__actions">
@@ -213,7 +314,7 @@ async function saveProfile() {
               <button type="button" class="pf-btn ad-danger" :aria-label="`${p.title} 내리기`" @click="remove(p.id, p.title)"><Icon name="trash" />내리기</button>
             </div>
           </li>
-        </ul>
+        </TransitionGroup>
       </section>
 
       <section ref="formEl" class="ad-section" aria-labelledby="form-title">
@@ -362,9 +463,17 @@ async function saveProfile() {
 .ad-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ad-list li { display: flex; align-items: center; gap: 16px; padding: 12px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-1); }
 .ad-list li.is-editing { box-shadow: 0 0 0 2px var(--accent); }
+.ad-list li[tabindex] { cursor: grab; user-select: none; -webkit-user-select: none; transition: box-shadow 0.18s ease, scale 0.18s ease; }
+.ad-list li[tabindex] img { touch-action: none; }
+.ad-list li:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ad-list.is-dragging, .ad-list.is-dragging li { cursor: grabbing; }
+.ad-list li.is-dragged { position: relative; z-index: 1; scale: 1.015; box-shadow: 0 0 0 2px var(--accent), 0 12px 28px rgb(0 0 0 / 0.16); }
+.ad-move-move { transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+.ad-list li.is-dragged.ad-move-move { transition: none; }
+@media (prefers-reduced-motion: reduce) { .ad-move-move { transition: none; } }
 .ad-list img { width: 96px; height: 60px; object-fit: cover; border-radius: 8px; flex: none; background: var(--panel); }
 .ad-list__text { display: grid; min-width: 0; flex: 1; }
-.ad-list__title { font-weight: 650; text-decoration: none; }
+.ad-list__title { font-weight: 650; text-decoration: none; justify-self: start; }
 .ad-list__title:hover { text-decoration: underline; }
 .ad-list__text .ad-muted { font-size: 0.875rem; }
 .ad-list__actions { display: flex; gap: 8px; flex: none; }

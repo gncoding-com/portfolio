@@ -58,7 +58,7 @@ async function loadAll() {
   const [{ rows: profileRows }, { rows }, { rows: owners }] = await Promise.all([
     pool.query<Profile>('SELECT name, intro, github, email FROM profile WHERE id = 1'),
     // 최신 등록순
-    pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE NOT deleted ORDER BY id DESC`),
+    pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE NOT deleted ORDER BY sort_order, id DESC`),
     // 메인 왼쪽 위 제목·부제는 가장 먼저 가입한 사용자의 값을 쓴다
     pool.query<{ site_title: string; site_sub_title: string }>('SELECT site_title, site_sub_title FROM users WHERE NOT deleted ORDER BY id LIMIT 1'),
   ])
@@ -199,7 +199,7 @@ app.register(async (admin) => {
   admin.addHook('preHandler', requireAdmin)
 
   admin.get('/api/admin/projects', async () => {
-    const { rows } = await pool.query('SELECT id, title, category, updated_at FROM portfolios WHERE NOT deleted ORDER BY id DESC')
+    const { rows } = await pool.query('SELECT id, title, category, updated_at FROM portfolios WHERE NOT deleted ORDER BY sort_order, id DESC')
     return { projects: rows.map((r) => ({ id: Number(r.id), title: r.title, category: r.category, updated_at: r.updated_at })) }
   })
 
@@ -271,12 +271,33 @@ app.register(async (admin) => {
       if (!saved) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     } else {
       const r = await pool.query<{ id: string }>(
-        `INSERT INTO portfolios (title, sub_title, readme, readme_type, site_url, skills, repository_url, category, created_by, updated_by, thumbnail)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) RETURNING id`, [...values, thumbB64])
+        // 새 포트폴리오는 맨 앞에 놓는다
+        `INSERT INTO portfolios (title, sub_title, readme, readme_type, site_url, skills, repository_url, category, created_by, updated_by, thumbnail, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, (SELECT COALESCE(MIN(sort_order), 1) - 1 FROM portfolios WHERE NOT deleted)) RETURNING id`, [...values, thumbB64])
       saved = r.rows[0]!.id
     }
     invalidate()
     return { ok: true, id: Number(saved) }
+  })
+
+  // 표시 순서 저장. 보이는 포트폴리오의 id 를 원하는 순서대로 모두 보낸다.
+  admin.put<{ Body: { ids?: unknown } }>('/api/admin/projects/order', async (req, reply) => {
+    const raw = Array.isArray(req.body?.ids) ? req.body.ids : []
+    const ids = raw.map((v) => Number(v))
+    if (!ids.length || ids.some((n) => !Number.isSafeInteger(n) || n <= 0) || new Set(ids).size !== ids.length) {
+      return reply.code(400).send({ message: '순서 정보가 올바르지 않아요' })
+    }
+    const live = await pool.query<{ id: string }>('SELECT id FROM portfolios WHERE NOT deleted')
+    const have = new Set(live.rows.map((r) => Number(r.id)))
+    if (have.size !== ids.length || ids.some((n) => !have.has(n))) {
+      return reply.code(409).send({ message: '목록이 바뀌었어요. 새로 고친 뒤 다시 해 주세요' })
+    }
+    await pool.query(
+      `UPDATE portfolios p SET sort_order = o.n, updated_by = $2, updated_at = now()
+         FROM unnest($1::bigint[]) WITH ORDINALITY AS o(id, n)
+        WHERE p.id = o.id AND NOT p.deleted AND p.sort_order IS DISTINCT FROM o.n::int`, [ids, userOf(req).id])
+    invalidate()
+    return { ok: true }
   })
 
   // 삭제는 표시만 한다 (deleted, deleted_at, deleted_by). DB에서 지우지 않아 되돌릴 수 있다.
