@@ -1,5 +1,5 @@
 # 메인 상단에 보이는 정보. 실제 값으로 바꿔 주세요.
-name: 대장
-intro: 직접 만든 사이드 프로젝트를 모아 두었어요. 카드를 누르면 설명과 실제 프로젝트를 볼 수 있어요.
+name: 전표찬의 작업물
+intro: 프론트 / 백엔드 / 서버 / 하드웨어 작업물을 모아두었습니다. 카드를 클릭하시면 상세 내용을 확인할 수 있습니다.
 github: https://github.com/gncoding-com
 email: hello@example.com
