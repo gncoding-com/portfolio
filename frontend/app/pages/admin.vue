@@ -640,6 +640,27 @@ async function saveProfile() {
 .ad-tabs--small button { height: 30px; padding: 0 12px; font-size: 0.8125rem; }
 .ad-login .ad-card { margin-top: 16px; }
 .ad-readme-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* 코드 뷰어 (형식이 HTML 일 때): 줄 번호 + 색칠한 pre 위에 투명한 textarea */
+.ad-code.is-code { display: grid; grid-template-columns: auto minmax(0, 1fr); border: 1px solid var(--gray-300); border-radius: var(--r-md); background: var(--gray-50); overflow: hidden; transition: border-color 0.2s var(--quint), box-shadow 0.2s var(--quint); }
+.ad-code.is-code:hover { border-color: var(--gray-400); }
+.ad-code.is-code:focus-within { border-color: var(--blue-500); box-shadow: 0 0 0 3px var(--blue-100); }
+.ad-code__body { position: relative; min-width: 0; }
+.ad-code.is-code .ad-code__body { background: var(--surface); }
+.ad-code__nums, .ad-code__hl, .ad-field .ad-code.is-code textarea { margin: 0; font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 0.8125rem; line-height: 1.6; tab-size: 2; white-space: pre; }
+.ad-code__gutter { position: relative; border-right: 1px solid var(--line); font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 0.8125rem; }
+.ad-code__nums { position: absolute; inset: 0; padding: 11px 10px 11px 0; text-align: right; color: var(--gray-400); overflow: hidden; user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
+.ad-code__hl { position: absolute; inset: 0; padding: 11px 14px; overflow: hidden; pointer-events: none; color: var(--gray-800); }
+.ad-field .ad-code.is-code textarea, .ad-field .ad-code.is-code textarea:hover, .ad-field .ad-code.is-code textarea:focus {
+  position: relative; display: block; border: 0; border-radius: 0; box-shadow: none; background: transparent; color: transparent; caret-color: var(--ink);
+  padding: 11px 14px; overflow: auto; resize: vertical;
+}
+.ad-code.is-code textarea::selection { background: var(--blue-100); color: transparent; }
+.ad-code:not(.is-code) textarea { display: block; }
+.hl-tag { color: var(--blue-700); font-weight: 600; }
+.hl-attr { color: var(--gray-700); }
+.hl-value { color: var(--blue-500); }
+.hl-punct { color: var(--gray-500); }
+.hl-comment { color: var(--gray-500); font-style: italic; }
 .ad-preview { border: 1px solid var(--gray-300); border-radius: var(--r-md); background: var(--surface); padding: 16px 20px; overflow: auto; max-height: 70vh; }
 .ad-preview > p { margin: 0; font-size: 0.875rem; }
 .ad-preview .pf-rd-body { max-width: 76ch; transition: opacity 0.2s var(--quint); }
