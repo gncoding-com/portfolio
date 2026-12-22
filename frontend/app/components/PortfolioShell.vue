@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 카드 갤러리와 좌측 목록은 같은 DOM이다.
-// 갤러리 → 상세: 카드가 종이비행기로 접혀 사이드바 항목 자리로 날아가 꽂힌다 (utils/paperPlane.ts).
+// 갤러리 → 상세: 고르지 않은 카드는 구겨져 별똥별로 사이드바에 꽂히고, 그 뒤 고른 카드가 커지며 상세 화면이 된다 (utils/starfall.ts).
 // 상세 → 갤러리: 그 역순으로, 목록 항목이 GSAP Flip으로 카드 자리로 돌아가며 썸네일이 펼쳐진다.
 import { gsap } from 'gsap'
 import { Flip } from 'gsap/Flip'
@@ -93,21 +93,27 @@ async function transition(toDetail: boolean, slug: string) {
     active = tl
     const items = gsap.utils.toArray<HTMLElement>('.pf-card', shell.value!)
     gsap.set(items, { opacity: 0 })
-    const { last } = addFlights(tl, items.map((item, i) => ({
+    const mainPane = shell.value!.querySelector<HTMLElement>('.pf-pane.is-main')
+    const badges = shell.value!.querySelectorAll('.pf-stage__badge, .pf-pill')
+    const flights = items.map((item, i) => ({
       from: from[i]!, to: item.getBoundingClientRect(), item,
-      color: randomNeon(), thumb: projects.value[i]?.thumbnail ?? '', delay: delayOf(i, 0.06), extra: randomExtra(),
-    })))
+      color: randomNeon(), thumb: projects.value[i]?.thumbnail ?? '', delay: 0, extra: randomExtra(),
+    }))
+    // 고른 카드는 남아서 커지고, 나머지는 구겨져 별똥별로 날아간다 (70ms 간격으로 출발)
+    const hero = clicked >= 0 && mainPane ? { ...flights[clicked]!, to: mainPane.getBoundingClientRect() } : null
+    const stars = flights.filter((_, i) => i !== clicked || !hero)
+    stars.forEach((s, n) => { s.delay = Math.min(n * 0.07, 0.35) })
+    const fx = addStarfall(tl, stars, hero)
+    tl.eventCallback('onComplete', () => { fx.done(); active = null; animating.value = false; focusAfter(true, prevSlug) })
     if (listBg.value) {
       // 데스크톱은 좌측 패널이 옆으로, 모바일은 상단 탭 바가 아래로 펼쳐진다
       const axis = matchMedia('(max-width: 767px)').matches ? 'scaleY' : 'scaleX'
-      tl.fromTo(listBg.value, { [axis]: 0 }, { [axis]: 1, duration: 0.4, clearProps: 'transform' }, 0.05)
+      tl.fromTo(listBg.value, { [axis]: 0 }, { [axis]: 1, duration: 0.5, clearProps: 'transform' }, 0.1)
     }
-    tl.fromTo('.pf-nav__all', { opacity: 0 }, { opacity: 1, duration: 0.3, clearProps: 'opacity' }, 0.2)
-    // 마지막 비행기가 꽂힌 뒤에 메인 창이 위로 20px 올라오며 나타나고, 배지가 이어서 자리 잡는다
-    const mainPane = shell.value!.querySelector('.pf-pane.is-main')
-    const badges = shell.value!.querySelectorAll('.pf-stage__badge, .pf-pill')
-    if (mainPane) { gsap.set(mainPane, { opacity: 0 }); tl.fromTo(mainPane, { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.45, clearProps: 'opacity,transform' }, last) }
-    if (badges.length) { gsap.set(badges, { opacity: 0 }); tl.fromTo(badges, { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.25, stagger: 0.05, ease: 'out', clearProps: 'opacity,transform' }, last + 0.25) }
+    tl.fromTo('.pf-nav__all', { opacity: 0 }, { opacity: 1, duration: 0.3, clearProps: 'opacity' }, 0.3)
+    // 커지는 카드 아래에서 실제 상세 화면이 겹쳐 나타나고, 배지가 이어서 자리 잡는다
+    if (mainPane) { gsap.set(mainPane, { opacity: 0 }); tl.fromTo(mainPane, { opacity: 0, scale: 0.97 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'out', clearProps: 'opacity,transform' }, fx.heroStart + 0.3) }
+    if (badges.length) { gsap.set(badges, { opacity: 0 }); tl.fromTo(badges, { opacity: 0, scale: 0.92 }, { opacity: 1, scale: 1, duration: 0.25, stagger: 0.05, ease: 'out', clearProps: 'opacity,transform' }, fx.end - 0.1) }
     return
   }
 

@@ -210,9 +210,27 @@ a.pf-badge:active { transform: scale(0.97); }
 .pf-film__card img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: var(--r-md); }
 .pf-flight-layer { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
 .pf-flight-card { position: fixed; border-radius: var(--r-lg); background-size: cover; background-position: center; box-shadow: var(--shadow-2); transform-origin: 50% 48%; }
-.pf-flight-plane { position: fixed; width: 74px; height: 54px; filter: drop-shadow(0 8px 12px rgb(21 23 28 / 0.35)); transform-origin: 50% 50%; will-change: transform; }
-.pf-flight-plane svg { width: 100%; height: 100%; overflow: visible; }
-.pf-flight-trail { position: fixed; height: 2px; transform-origin: left center; opacity: 0; filter: blur(0.4px); }
+.pf-flight-card { will-change: transform, clip-path; }
+.pf-flight-hero { z-index: 2; box-shadow: var(--shadow-2), 0 24px 60px rgb(21 23 28 / 0.18); }
+/* 구겨진 종이: 여러 방향의 접힌 면이 밝고 어둡게 겹친다 */
+.pf-flight-paper {
+  position: absolute; inset: 0; opacity: 0; border-radius: inherit;
+  background:
+    conic-gradient(from 20deg at 38% 42%, #fff 0 12%, #c9ced6 0 27%, #eef0f3 0 41%, #b4bac4 0 58%, #f7f8fa 0 72%, #cfd4db 0 88%, #e6e9ed 0),
+    #e3e6eb;
+  background-blend-mode: multiply;
+}
+/* 별똥별: 머리가 원점에 있고 꼬리가 뒤(왼쪽)로 뻗는다 */
+.pf-star { position: fixed; left: 0; top: 0; width: 0; height: 0; opacity: 0; will-change: transform; }
+.pf-star::before {
+  content: ''; position: absolute; right: 0; top: -1.5px; width: 150px; height: 3px; border-radius: 3px;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--neon) 55%, transparent) 55%, var(--neon) 88%, #fff);
+}
+.pf-star::after {
+  content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 30%, var(--neon) 55%, transparent 72%);
+  box-shadow: 0 0 14px 3px color-mix(in oklab, var(--neon) 70%, transparent);
+}
 
 /* README 내용 */
 .pf-rd-head h1 { font-size: clamp(1.75rem, 2.6vw, 2.25rem); font-weight: 720; letter-spacing: -0.03em; line-height: 1.15; outline: none; }
