@@ -45,6 +45,16 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+
+/* 스크롤바: 포인터와 같은 파란색(--blue-500), 얇게. 사이트 안의 모든 스크롤 영역에 적용 */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--blue-500); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background: var(--blue-600); }
+/* ::-webkit-scrollbar 가 없는 브라우저(Firefox)는 표준 속성으로 */
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--blue-500) transparent; }
+}
 body {
   margin: 0;
   background: var(--paper);
@@ -273,7 +283,7 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 
 /* 작업일지: 무대 위의 가로 카드 줄과, 고른 일지를 보여주는 창 */
 .pf-logs { flex: none; height: 96px; margin-bottom: 12px; border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
-.pf-logs ul { list-style: none; margin: 0; padding: 10px; height: 100%; display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--gray-300) transparent; }
+.pf-logs ul { list-style: none; margin: 0; padding: 10px; height: 100%; display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; }
 .pf-logs li { flex: none; }
 .pf-logs__card {
   display: grid; align-content: center; gap: 2px; width: 232px; height: 100%; padding: 0 14px;
