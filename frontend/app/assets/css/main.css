@@ -316,20 +316,31 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-pane__open { position: absolute; left: 12px; bottom: 12px; z-index: 5; }
 
 /* 작업일지: 무대 위의 가로 카드 줄과, 고른 일지를 보여주는 창 */
-.pf-logs { flex: none; height: 96px; margin-bottom: 12px; border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
-.pf-logs ul { list-style: none; margin: 0; padding: 10px; height: 100%; display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; }
-.pf-logs li { flex: none; }
+.pf-logs { flex: none; height: 92px; margin-bottom: 12px; border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+.pf-logs ul { list-style: none; margin: 0; padding: 0 24px; height: 100%; display: flex; overflow-x: auto; overscroll-behavior-x: contain; }
+/* 타임라인: 회색 선 위에 날짜가 점과 함께 놓이고, 그 아래에 제목과 부제. 바탕은 칠하지 않고 고른 일지만 파란색으로 표시한다 */
+.pf-logs li { position: relative; flex: none; }
+.pf-logs li::before { content: ''; position: absolute; left: 0; right: 0; top: 24px; height: 2px; background: var(--gray-200); }
+.pf-logs li:last-child::before { right: auto; width: 40px; background: linear-gradient(90deg, var(--gray-200), transparent); }
 .pf-logs__card {
-  display: grid; align-content: center; gap: 2px; width: 232px; height: 100%; padding: 0 14px;
-  border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
-  transition: background-color 0.2s var(--quint), box-shadow 0.2s var(--quint), transform 0.16s var(--quint);
+  position: relative; display: grid; align-content: start; justify-items: start; gap: 2px; min-width: 168px; max-width: 280px; height: 100%; padding: 16px 36px 0 0;
+  border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
 }
-.pf-logs__card time { font-size: 0.75rem; font-weight: 600; color: var(--blue-700); font-variant-numeric: tabular-nums; }
-.pf-logs__card strong { font-size: 0.875rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pf-logs__card span { font-size: 0.8125rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pf-logs__card:hover { background: var(--fill-strong); }
-.pf-logs__card:active { transform: scale(0.98); }
-.pf-logs__card.is-active { background: var(--blue-50); box-shadow: inset 0 0 0 1.5px var(--blue-500); }
+.pf-logs__card time {
+  display: inline-flex; align-items: center; gap: 8px; height: 18px; padding-right: 10px; margin-bottom: 4px; background: var(--surface);
+  font-size: 0.75rem; font-weight: 500; color: var(--gray-600); font-variant-numeric: tabular-nums; transition: color 0.2s var(--quint);
+}
+.pf-logs__card time::before {
+  content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 2px var(--gray-400);
+  transition: background-color 0.2s var(--quint), box-shadow 0.2s var(--quint);
+}
+.pf-logs__card strong { max-width: 100%; font-size: 0.875rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.2s var(--quint); }
+.pf-logs__card span { max-width: 100%; font-size: 0.75rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-logs__card:hover strong { color: var(--blue-700); }
+.pf-logs__card:hover time::before { box-shadow: inset 0 0 0 2px var(--blue-500); }
+.pf-logs__card.is-active time { color: var(--blue-700); font-weight: 600; }
+.pf-logs__card.is-active time::before { background: var(--blue-500); box-shadow: 0 0 0 3px var(--blue-100); }
+.pf-logs__card.is-active strong { color: var(--blue-700); font-weight: 600; }
 .pf-logs-enter-active, .pf-logs-leave-active { transition: height 0.32s var(--quint), margin-bottom 0.32s var(--quint), opacity 0.2s var(--quint); }
 .pf-logs-enter-from, .pf-logs-leave-to { height: 0; margin-bottom: 0; opacity: 0; }
 /* 일지 창: 바탕은 페이지 색, 그 위에 흰 일지 한 장(.pf-logframe). 일지끼리 넘길 때는 프로젝트를 넘길 때의 필름 효과를 가로로 쓴다:
@@ -356,7 +367,9 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-logpane-leave-active { transition: opacity 0.16s var(--quint); }
 .pf-logpane-enter-from { opacity: 0; transform: translateY(12px); }
 .pf-logpane-leave-to { opacity: 0; }
-@media (max-width: 767px) { .pf-logs { height: 84px; margin-bottom: 8px; } .pf-logs__card { width: 200px; } }
+@media (max-width: 767px) { .pf-logs { height: 84px; margin-bottom: 8px; } .pf-logs ul { padding: 0 16px; } .pf-logs__card { padding-top: 12px; } .pf-logs li::before { top: 20px; } }
+/* 작업 일지 본문은 읽기 폭 제한 없이 일지 창의 너비를 다 쓴다 */
+.pf-pane--log .pf-rd-sec { max-width: none; }
 
 /* 왼쪽 목록의 화면 / README 토글: 메인의 보기 토글(.pf-view)과 같은 모양. 여기서는 자리만 잡는다 */
 /* 굵게 하지 않고 더 작게. 고른 프로젝트 바로 아래에 붙이고, 아래에 회색 선을 둔다 */
