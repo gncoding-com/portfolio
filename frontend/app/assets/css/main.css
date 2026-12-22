@@ -202,14 +202,12 @@ body:has(.pf--gallery) { background: var(--surface); }
 }
 /* 같은 움직임을 이름만 달리해 둔다: 방향이 바뀔 때마다 animation 이 새로 시작되게 */
 @keyframes pf-view-wave-a {
-  0% { transform: translateY(0); color: inherit; }
-  40% { transform: translateY(-0.22em); color: var(--blue-500); }
-  100% { transform: translateY(0); color: inherit; }
+  0%, 100% { color: inherit; }
+  40% { color: var(--blue-500); }
 }
 @keyframes pf-view-wave-b {
-  0% { transform: translateY(0); color: inherit; }
-  40% { transform: translateY(-0.22em); color: var(--blue-500); }
-  100% { transform: translateY(0); color: inherit; }
+  0%, 100% { color: inherit; }
+  40% { color: var(--blue-500); }
 }
 
 @media (max-width: 899px) {
