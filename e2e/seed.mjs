@@ -67,7 +67,7 @@ export async function seed() {
   await must(api.post('/api/admin/groups', { title: '연재 묶음', sub_title: '두 편짜리 글', project_ids: [ids.part1, ids.part2, ids.md], translations: { en: { title: 'Series', sub_title: '' } } }))
   await must(api.put('/api/admin/options/names', { lang: 'en', names: { [o.sw]: 'Software' } }))
   await must(api.put('/api/admin/site', { site_title: '테스터 작업실', site_sub_title: '테스터의 작업물', home_view: 'list', translations: { en: { site_title: 'Tester Studio', site_sub_title: '' } } }))
-  await must(api.put('/api/admin/profile', { github: 'https://github.com/example', contact_email: 'contact@example.com' }))
+  await must(api.put('/api/admin/profile', { github: 'https://github.com/example', instagram: 'https://www.instagram.com/example/', contact_email: 'contact@example.com' }))
   return { cookie: api.cookie, api }
 }
 /** 로그인 시도 제한을 푼다 (테스트끼리 영향을 주지 않게) */

@@ -4,6 +4,9 @@ const isGrid = (p) => p.locator('.pf-home').evaluate((e) => e.classList.contains
 const listView = async (t, o) => { const p = await t.go(await t.page(o)); if (await isGrid(p)) { await mode(p, 'list').click(); await p.waitForTimeout(1500) } return p }
 const gridView = async (t, o) => { const p = await t.go(await t.page(o)); if (!await isGrid(p)) { await mode(p, 'grid').click(); await p.waitForTimeout(1500) } return p }
 
+const text = (p, s) => p.locator(s).evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return { y: b.y, h: b.height, cy: b.y + b.height / 2 } })
+const say_ = (p) => p.locator('.pf-copied').innerText()
+
 export default { key: 'C', name: '메인 화면', tests: [
   { id: 'C01', prod: true, title: '왼쪽 위 제목과 부제', expect: '관리 화면에서 정한 제목과 부제가 점 글자로 보이고, 마우스가 지나가면 점이 흩어졌다 돌아온다', async run(t) {
     const p = await t.go(await t.page())
@@ -71,8 +74,8 @@ export default { key: 'C', name: '메인 화면', tests: [
   { id: 'C09', prod: true, title: '메일과 GitHub 의 자리', expect: '리스트에서는 GitHub 이 메일 아래, 그리드에서는 메일 왼쪽 같은 줄이다', async run(t) {
     if (!t.site.profile.github || !t.site.profile.email) skip('메일이나 GitHub 이 없어서 건너뜀')
     const p = await listView(t)
-    const m = p.locator('.pf-intro__links a').nth(0), g = p.locator('.pf-intro__links a').nth(1)
-    eq([await m.getAttribute('href'), await g.getAttribute('href'), await g.getAttribute('target')], [`mailto:${t.site.profile.email}`, t.site.profile.github, '_blank'], '링크')
+    const m = p.locator('.pf-mail button'), g = p.locator('.pf-intro__github')
+    eq([(await m.innerText()).trim(), await g.getAttribute('href'), await g.getAttribute('target')], [t.site.profile.email, t.site.profile.github, '_blank'], '링크')
     let a = await box(m), b = await box(g)
     ok(b.y > a.y + 15 && Math.abs(b.x + b.w - a.x - a.w) < 3, '리스트: GitHub 이 메일 아래에 없음')
     await mode(p, 'grid').click(); await p.waitForTimeout(700)
@@ -85,17 +88,17 @@ export default { key: 'C', name: '메인 화면', tests: [
     const p = await gridView(t, { h: 500 })
     await p.evaluate(() => window.scrollTo(0, 9999)); await p.waitForTimeout(400)
     if (await p.evaluate(() => scrollY) < 200) skip('글이 적어 스크롤이 짧음')
-    const a = await box(p.locator('.pf-home .pf-view')), b = await box(p.locator('.pf-intro__links a').first())
+    const a = await box(p.locator('.pf-home .pf-view')), b = await box(p.locator('.pf-mail button'))
     ok(a.y >= 0 && a.y < 80 && b.y >= 0 && b.y < 80, `화면 위에 없음 (${a.y}, ${b.y})`)
     near(a.cy, b.cy, 8, '두 줄의 높이')
     await t.shot(p, '상단 고정')
   } },
-  { id: 'C11', prod: true, title: '방문자 수 자리', expect: '이메일 바로 위에 "방문자 오늘 n · 전체 n" 이 작게 나온다', async run(t) {
+  { id: 'C11', prod: true, title: '방문자 수 자리', expect: '인스타그램(없으면 이메일) 바로 위에 "방문자 오늘 n · 전체 n" 이 작게 나온다', async run(t) {
     const p = await listView(t)
     const v = p.locator('.pf-visits.is-ready'); await v.waitFor()
     ok(/^방문자 오늘 [\d,]+ · 전체 [\d,]+$/.test((await v.innerText()).replace(/\s+/g, ' ').trim()), await v.innerText())
     const a = await box(v), m = await box(p.locator('.pf-intro__links a').first())
-    ok(a.y < m.y && Math.abs(a.x + a.w - m.x - m.w) < 3, '이메일 위에 없음')
+    ok(a.cy < m.cy && Math.abs(a.x + a.w - m.x - m.w) < 3, '연락처 위에 없음')
     ok(parseFloat(await css(v, 'fontSize')) <= 12, '글자가 작지 않음')
   } },
   { id: 'C12', prod: true, title: '그룹 배지', expect: '묶인 글의 썸네일에만 그룹 이름 배지가 붙는다 (리스트와 그리드 모두)', async run(t) {
@@ -158,5 +161,38 @@ export default { key: 'C', name: '메인 화면', tests: [
     const p = await t.go(await t.page(), '/other')
     ok((await p.locator('.pf-empty').innerText()).length > 3, '안내가 없음')
     await must(c.put(`/api/admin/projects/${x.id}/active`, { active: true }))
+  } },
+  { id: 'C20', prod: true, title: '인스타그램 링크', expect: '방문자 수 아래, 이메일 위에 인스타그램이 나오고 새 창으로 열린다. 리스트/그리드 토글은 이메일과 같은 줄이고, 어느 것도 겹치지 않는다', async run(t) {
+    if (!t.site.profile.instagram) skip('인스타그램 주소가 없어서 건너뜀')
+    const seen = async (p, what) => {
+      const [v, i, m, g] = [await text(p, '.pf-visits'), await text(p, '.pf-intro__insta'), await text(p, '.pf-mail button'), await box(p.locator('.pf-home .pf-view'))]
+      ok(v.y + v.h <= i.y + 1 && i.y + i.h <= m.y + 1, `${what}: 위에서부터 방문자, 인스타그램, 이메일이 아니거나 겹침`)
+      if (g?.h) near(g.cy, m.cy, 8, `${what}: 토글과 이메일의 줄`)
+      await t.shot(p, what)
+    }
+    const p = await listView(t), a = p.locator('.pf-intro__insta')
+    eq([await a.getAttribute('href'), await a.getAttribute('target')], [t.site.profile.instagram, '_blank'], '링크')
+    await seen(p, '리스트'); await seen(await gridView(t), '그리드'); await seen(await t.go(await t.page({ w: 375, h: 800, touch: true })), '휴대폰')
+  } },
+  { id: 'C21', prod: true, title: '메일을 눌러 복사하기', expect: '메일을 누르면 주소가 복사되고, 누른 자리에서 폭죽이 터지며 "복사되었습니다." 말풍선이 잠깐 떴다 사라진다. 다섯 언어 모두 그 언어로 나온다', async run(t) {
+    if (!t.site.profile.email) skip('메일이 없어서 건너뜀')
+    const p = await listView(t), m = p.locator('.pf-mail button'), say = p.locator('.pf-copied')
+    await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: t.origin })
+    await t.burst(p, '복사와 폭죽', () => m.click(), { ms: 2600, every: 90 })
+    eq(await p.evaluate(() => navigator.clipboard.readText()), t.site.profile.email, '복사된 글자')
+    await until(async () => !await say.count() && !await p.locator('.pf-burst').count(), '말풍선과 폭죽이 치워짐')
+    await m.click(); eq(await say.innerText(), '복사되었습니다.', '말풍선'); ok(await p.locator('.pf-burst').count(), '폭죽이 없음')
+    await p.waitForTimeout(350); const a = await box(say), b = await box(m); ok(a.y >= b.y + b.h && a.x + a.w <= 1440 && a.y - b.y - b.h < 12, '말풍선 자리'); await t.shot(p, '말풍선')
+    for (const [lang, want] of [['en', 'Copied.'], ['de', 'Kopiert.'], ['ja', 'コピーしました。'], ['zh', '已复制。']]) { const q = await t.go(await t.page({ lang, reduced: true })); await q.context().grantPermissions(['clipboard-write'], { origin: t.origin }); await q.locator('.pf-mail button').click(); eq(await say_(q), want, lang); eq(await q.locator('.pf-burst').count(), 0, '동작 줄이기에서 폭죽') }
+    const f = await t.go(await t.page({ w: 375, h: 800, touch: true })); await f.locator('.pf-mail button').tap(); await f.locator('.pf-copied').waitFor(); await f.waitForTimeout(300); await noSideScroll(f, '375px'); await t.shot(f, '휴대폰')
+  } },
+  { id: 'C22', title: '복사할 수 없을 때', expect: '클립보드를 쓸 수 없는 주소(http)에서는 예전 방식으로 복사하고, 그것도 안 되면 "복사되었습니다"라고 하지 않는다', async run(t) {
+    const p = await t.go(await t.page()); await p.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); window.n = 0; document.execCommand = () => { window.n++; return true } })
+    await p.locator('.pf-mail button').click(); eq([await say_(p), await p.evaluate(() => window.n)], ['복사되었습니다.', 1], '예전 방식')
+    await p.evaluate(() => { document.execCommand = () => false }); await p.locator('.pf-mail button').click(); await until(async () => await say_(p) === '복사하지 못했어요', '실패 안내')
+  } },
+  { id: 'C23', title: '휴대폰의 긴 제목', expect: '제목이 화면 폭에 꽉 차도 점 글자 때문에 가로 스크롤이 생기지 않는다', async run(t) {
+    const p = await t.go(await t.page({ w: 375, h: 800, touch: true })); await p.locator('.pf-intro__name .pf-dottext').evaluate((e) => { e.style.width = '330px' })
+    await noSideScroll(p, '375px')
   } },
 ] }

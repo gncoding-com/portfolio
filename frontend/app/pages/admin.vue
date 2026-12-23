@@ -4,7 +4,7 @@ import type { PreviewPost } from '~/components/PreviewModal.vue'
 
 useSeoMeta({ title: '포트폴리오 관리', robots: 'noindex, nofollow' })
 
-interface Me { email: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; contact_email: string }
+interface Me { email: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; instagram: string; contact_email: string }
 const me = ref<Me | null>(null)
 const ready = ref(false)
 const notice = ref('') // 다른 곳에서 로그인해 끊겼을 때 등의 안내
@@ -472,11 +472,11 @@ const siteText = computed(() => (siteLang.value === 'ko' ? titles : titles.tr[si
 async function loadSiteTr() {
   try { titles.tr = editableTr(SITE_FIELDS, (await adminFetch<{ translations: Translations }>('/api/admin/site')).translations) } catch (e) { if (!handleAuth(e)) profileState.errors = errorList(e) }
 }
-const contact = reactive({ github: '', contact_email: '' })
+const contact = reactive({ github: '', instagram: '', contact_email: '' })
 watch(me, (m) => {
   if (!m) return
   Object.assign(titles, { site_title: m.site_title, site_sub_title: m.site_sub_title, home_view: m.home_view })
-  Object.assign(contact, { github: m.github, contact_email: m.contact_email })
+  Object.assign(contact, { github: m.github, instagram: m.instagram, contact_email: m.contact_email })
 }, { immediate: true })
 const profileState = reactive({ errors: [] as string[], saved: false, busy: false })
 async function saveProfile() {
@@ -484,8 +484,8 @@ async function saveProfile() {
   profileState.busy = true; profileState.errors = []; profileState.saved = false
   try {
     const r = await adminFetch<{ site_title: string; site_sub_title: string; home_view: HomeView }>('/api/admin/site', { method: 'PUT', body: { site_title: titles.site_title, site_sub_title: titles.site_sub_title, home_view: titles.home_view, translations: titles.tr } })
-    const c = await adminFetch<{ github: string; contact_email: string }>('/api/admin/profile', { method: 'PUT', body: { ...contact } })
-    if (me.value) Object.assign(me.value, { site_title: r.site_title, site_sub_title: r.site_sub_title, home_view: r.home_view, github: c.github, contact_email: c.contact_email })
+    const c = await adminFetch<{ github: string; instagram: string; contact_email: string }>('/api/admin/profile', { method: 'PUT', body: { ...contact } })
+    if (me.value) Object.assign(me.value, { site_title: r.site_title, site_sub_title: r.site_sub_title, home_view: r.home_view, github: c.github, instagram: c.instagram, contact_email: c.contact_email })
     profileState.saved = true
     await refreshSite()
   } catch (e) { if (!handleAuth(e)) profileState.errors = errorList(e) } finally { profileState.busy = false }
@@ -691,6 +691,7 @@ async function saveProfile() {
             <TextToggle class="ad-toggle" :model-value="titles.home_view" :options="HOME_VIEWS" label="기본 보기" @update:model-value="titles.home_view = $event" />
             <small class="ad-muted">내 사이트를 처음 열 때의 보기 방식이에요. 보는 사람은 화면에서 바꿀 수 있어요.</small>
           </div>
+          <label class="ad-field ad-full"><span>인스타그램 주소</span><input v-model="contact.instagram" type="url" placeholder="https://www.instagram.com/..."></label>
           <label class="ad-field ad-full"><span>연락처 이메일</span><input v-model="contact.contact_email" type="email"></label>
           <label class="ad-field ad-full"><span>GitHub 주소</span><input v-model="contact.github" type="url" placeholder="https://github.com/..."></label>
           <ul v-if="profileState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in profileState.errors" :key="e">{{ e }}</li></ul>

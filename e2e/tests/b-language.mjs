@@ -103,7 +103,7 @@ export default { key: 'B', name: '언어 띠와 국기, 다국어', tests: [
   { id: 'B10', prod: true, title: '주소의 언어가 이어짐', expect: '?lang= 이 쿠키보다 먼저이고, 상세와 전체 보기로 옮겨 다녀도 주소에 남는다', async run(t) {
     const p = await t.go(await t.page({ lang: 'de' }), `/${t.site.user}?lang=en`)
     eq(await p.locator('html').getAttribute('lang'), 'en', '언어')
-    await p.locator('.pf-brief__more').click(); await p.locator('.pf-detail').waitFor()
+    await p.locator('.pf-reel__item').first().click(); await p.locator('.pf-detail').waitFor()
     ok(p.url().includes('lang=en'), '상세 주소에 lang 이 없음')
     await p.waitForTimeout(2500)
     await p.locator('.pf-nav__all').click(); await p.locator('.pf-home').waitFor()

@@ -1,4 +1,4 @@
-import { client, eq, ok, LOCAL } from '../lib.mjs'
+import { client, eq, ok, skip, LOCAL } from '../lib.mjs'
 
 export default { key: 'A', name: '주소와 첫 화면', tests: [
   { id: 'A01', prod: true, title: '첫 주소(/)의 가입자 목록', expect: '이메일만 심플하게 나오고, 누르면 그 사람의 사이트(/닉네임)로 간다', async run(t) {
@@ -65,6 +65,7 @@ export default { key: 'A', name: '주소와 첫 화면', tests: [
   } },
   { id: 'A11', prod: true, title: '운영의 HTTPS', expect: 'http 로 들어오면 https 로 넘어간다', async run(t) {
     if (!t.prod) { ok(true); return }
+    if (process.env.HTTPS_PROXY) skip('프록시를 거치는 환경에서는 http 로 접속할 수 없음')
     const r = await fetch(t.origin.replace('https:', 'http:'), { redirect: 'manual' })
     ok(r.status >= 301 && r.status <= 308 && r.headers.get('location')?.startsWith('https://'), `https 로 넘기지 않음 (${r.status})`)
   } },

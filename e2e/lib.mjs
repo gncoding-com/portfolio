@@ -18,7 +18,7 @@ const load = (name) => {
 }
 export const sharp = load('sharp')
 const { chromium } = load('playwright')
-export const launch = () => chromium.launch({ args: ['--no-sandbox'], ...(process.env.E2E_CHROME ? { channel: process.env.E2E_CHROME } : {}) })
+export const launch = (proxy) => chromium.launch({ args: ['--no-sandbox'], ...(proxy ? { proxy: { server: proxy } } : {}), ...(process.env.E2E_CHROME ? { channel: process.env.E2E_CHROME } : {}) })
 
 export class Skip extends Error {}
 export const skip = (why) => { throw new Skip(why) }

@@ -428,7 +428,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-  <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating }]">
+  <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating, 'has-insta': profile?.instagram }]">
     <header v-if="view === 'gallery'" class="pf-intro">
       <div class="pf-intro__text">
         <h1 class="pf-intro__name"><DotText :text="siteTitles?.title || t('portfolio')" /></h1>
@@ -436,12 +436,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
       <LangFlag />
     </header>
-    <!-- 연락처: 그리드에서는 GitHub 과 메일이 한 줄, 리스트로 바뀌면 GitHub 이 메일 아래로 미끄러져 내려간다. 그리드로 돌아갈 때는 다른 요소의 전환이 끝난 뒤(homeFlipping 해제)에 올라간다. 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다) -->
+    <!-- 연락처: 그리드에서는 GitHub 과 메일이 한 줄, 리스트로 바뀌면 GitHub 이 메일 아래로 미끄러져 내려간다. 그리드로 돌아갈 때는 다른 요소의 전환이 끝난 뒤(homeFlipping 해제)에 올라간다. 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다). 인스타그램이 있으면 방문자 수와 메일 사이에 한 줄이 들어가고, 메일과 토글이 같이 그만큼 내려간다 (--row-y) -->
     <div v-if="view === 'gallery'" class="pf-toplinks">
       <p v-if="!fixed" class="pf-visits" :class="{ 'is-ready': visits }">{{ t('visitors') }} <template v-if="visits">{{ t('today') }} <b>{{ visits.today.toLocaleString(lang) }}</b> · {{ t('total') }} <b>{{ visits.total.toLocaleString(lang) }}</b></template></p>
       <nav class="pf-intro__links" :class="{ 'is-pair': profile?.github && profile?.email, 'is-list': homeMode === 'list' || homeFlipping }" :aria-label="t('contact')">
-        <a v-if="profile?.email" :href="`mailto:${profile.email}`"><Icon name="mail" />{{ profile.email }}</a>
-        <a v-if="profile?.github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
+        <a v-if="profile?.instagram" class="pf-intro__insta" :href="profile.instagram" target="_blank" rel="noopener noreferrer"><Icon name="instagram" />Instagram</a>
+        <CopyMail v-if="profile?.email" :email="profile.email" />
+        <a v-if="profile?.github" class="pf-intro__github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
       </nav>
     </div>
 

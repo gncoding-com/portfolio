@@ -83,6 +83,8 @@ export interface ProjectLog {
 /** 연락처 (users.github, contact_email) */
 export interface Profile {
   github: string
+  /** 정적 스냅샷에는 없을 수 있다 */
+  instagram?: string
   email: string
 }
 

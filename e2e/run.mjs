@@ -3,6 +3,7 @@
 //   node e2e/run.mjs --prod https://gncoding.com/cbmja   운영 사이트에서 읽기 전용 항목만
 //   node e2e/run.mjs --only B03,D06  또는  --area D     일부만
 //   node e2e/run.mjs --doc                        목록 문서를 다시 만든다.  --check 는 문서가 최신인지만 본다
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Ctx, LOCAL, OUT, ROOT, Skip, launch } from './lib.mjs'
@@ -26,6 +27,10 @@ if (has('--check')) {
 }
 
 const prodUrl = arg('--prod')
+// 프록시를 거쳐야 하는 환경에서는 Node 의 fetch 도 프록시를 쓰도록 다시 시작한다 (시작할 때만 정할 수 있음)
+if (prodUrl && process.env.HTTPS_PROXY && !process.env.NODE_USE_ENV_PROXY) {
+  process.exit(spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, NODE_USE_ENV_PROXY: '1' } }).status ?? 1)
+}
 const only = arg('--only')?.split(','), area = arg('--area')?.split(',')
 const env = { prod: !!prodUrl }
 if (prodUrl) { const u = new URL(prodUrl); env.origin = u.origin; env.user = decodeURIComponent(u.pathname.split('/')[1] ?? '') } else {
@@ -41,7 +46,7 @@ env.load = async (lang = 'ko') => {
 }
 env.site = await env.load()
 env.projects = env.site.projects
-env.browser = await launch()
+env.browser = await launch(env.prod && process.env.HTTPS_PROXY)
 
 const wanted = all.filter((t) => (!only || only.includes(t.id)) && (!area || area.includes(t.area)) && (!env.prod || t.prod || t.manual))
 if (!only && !area) rmSync(OUT, { recursive: true, force: true })
