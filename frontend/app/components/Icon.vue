@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 한 가지 선 두께(1.75)로 그린 아이콘. GitHub만 채운 마크.
-defineProps<{ name: 'github' | 'mail' | 'external' | 'collapse' | 'doc' | 'grid' | 'list' | 'check' | 'circle' | 'play' | 'plus' | 'undo' | 'eye' | 'eye-off' | 'trash' | 'edit' | 'logout' | 'log' | 'link' | 'close' | 'globe' }>()
+defineProps<{ name: 'github' | 'mail' | 'external' | 'collapse' | 'doc' | 'grid' | 'list' | 'check' | 'circle' | 'play' | 'plus' | 'undo' | 'eye' | 'eye-off' | 'trash' | 'edit' | 'logout' | 'log' | 'link' | 'close' | 'globe' | 'image' }>()
 </script>
 
 <template>
@@ -16,6 +16,7 @@ defineProps<{ name: 'github' | 'mail' | 'external' | 'collapse' | 'doc' | 'grid'
     <template v-else-if="name === 'list'"><rect x="4" y="5" width="5" height="5" rx="1.2" /><path d="M12.5 7.5H20" /><rect x="4" y="14" width="5" height="5" rx="1.2" /><path d="M12.5 16.5H20" /></template>
     <template v-else-if="name === 'check'"><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><path d="m8 12.5 2.5 2.5L16 9.5" /></template>
     <template v-else-if="name === 'circle'"><rect x="3.5" y="3.5" width="17" height="17" rx="4" /></template>
+    <template v-else-if="name === 'image'"><rect x="4" y="5" width="16" height="14" rx="2" /><circle cx="9" cy="10" r="1.5" /><path d="m5 17 4.5-4 3 2.5L16 12l4 3.5" /></template>
     <template v-else-if="name === 'play'"><path d="M8 5.5v13l10-6.5Z" /></template>
     <template v-else-if="name === 'plus'"><path d="M12 5v14M5 12h14" /></template>
     <template v-else-if="name === 'eye'"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></template>

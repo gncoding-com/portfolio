@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string">
-// 글자와 아이콘만으로 된 둘 중 하나 고르기 토글 (메인의 리스트/그리드, 상세의 화면/README).
+// 글자와 아이콘만으로 된 둘 중 하나 고르기 토글 (메인의 리스트/그리드, 상세의 사이트(썸네일)/블로그).
 // 켜진 쪽 글자가 커지고, 바꾸는 순간 파란색이 두 글자 전체를 한 번 가로지른다:
 // 왼쪽 항목 → 오른쪽 항목이면 왼쪽 끝에서 오른쪽 끝으로(ltr), 반대면 오른쪽 끝에서 왼쪽 끝으로(rtl). 움직임은 CSS animation.
 type IconName = InstanceType<typeof import('./Icon.vue').default>['$props']['name']

@@ -34,7 +34,7 @@ const iframeLoaded = ref(false)
     <video v-else-if="project.embed === 'video' && project.video" class="pf-viewport__video" :src="project.video" :poster="project.screenshot ?? undefined" controls playsinline preload="metadata" />
 
     <div v-else-if="project.embed !== 'none'" class="pf-viewport__shot">
-      <img :src="project.screenshot ?? project.thumbnail" :alt="`${project.title} ${t('screen')}`">
+      <img :src="project.screenshot ?? project.thumbnail" :alt="`${project.title} ${t('thumbnail')}`">
     </div>
 
     <div v-else class="pf-viewport__none">

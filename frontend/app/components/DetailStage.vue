@@ -22,6 +22,7 @@ const t = useT()
 const relatedOpen = defineModel<boolean>('relatedOpen', { required: true })
 
 const hasSite = computed(() => props.project.embed !== 'none')
+const isSite = computed(() => props.project.embed === 'iframe') // 화면 쪽이 사이트인지 썸네일인지
 const mainPane = computed<Pane>(() => (hasSite.value ? props.main : 'readme'))
 
 // 화면에 그리는 상태. 전환 중에는 빨려 들어가는 창(leaving)도 메인 크기로 남아 있다.
@@ -475,7 +476,7 @@ function onRowWheel(e: WheelEvent) {
       @pointerdown="onDown($event, 'pill')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
       @click="onBadgeClick($event, 'pill')" @keydown="onBadgeKey($event, 'pill')"
     >
-      <Icon :name="pillOf === 'readme' ? 'doc' : 'play'" /><span>{{ pillOf === 'readme' ? 'README' : t('screen') }}</span>
+      <Icon :name="pillOf === 'readme' ? 'doc' : isSite ? 'globe' : 'image'" /><span>{{ t(pillOf === 'readme' ? 'blog' : isSite ? 'site' : 'thumbnail') }}</span>
       <span class="sr-only">{{ t('enlarge') }}</span>
     </button>
 

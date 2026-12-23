@@ -95,9 +95,13 @@ function ghostOf(src: HTMLElement, layer: HTMLElement) {
   layer.appendChild(g)
   return g
 }
-// 보기 토글과 화면/README 토글은 같은 TextToggle (글자와 아이콘만, 파란색이 한 번 흘러간다)
+// 보기 토글과 사이트(또는 썸네일)/블로그 토글은 같은 TextToggle (글자와 아이콘만, 파란색이 한 번 흘러간다)
 const VIEWS = computed(() => [{ value: 'list', label: t('list'), icon: 'list' }, { value: 'grid', label: t('grid'), icon: 'grid' }] as const)
-const PANES = computed(() => [{ value: 'site', label: t('screen'), icon: 'play' }, { value: 'readme', label: 'README', icon: 'doc' }] as const)
+// 사이트 주소가 있으면 사이트를, 없으면 썸네일을 보여 주므로 이름도 그에 맞춘다
+const panesOf = (p: Project) => {
+  const site = p.embed === 'iframe'
+  return [{ value: 'site', label: t(site ? 'site' : 'thumbnail'), icon: site ? 'globe' : 'image' }, { value: 'readme', label: t('blog'), icon: 'doc' }] as const
+}
 
 async function setHomeMode(mode: HomeView) {
   if (mode === homeMode.value) return
@@ -489,7 +493,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <span class="pf-card__title">{{ p.title }}</span>
           </NuxtLink>
           <TextToggle
-            v-if="p.slug === shownSlug && p.embed !== 'none'" class="pf-mode" :model-value="readmeClosed ? 'site' : 'readme'" :options="PANES"
+            v-if="p.slug === shownSlug && p.embed !== 'none'" class="pf-mode" :model-value="readmeClosed ? 'site' : 'readme'" :options="panesOf(p)"
             :label="`${p.title} ${t('switchView')}`" @update:model-value="setReadme($event === 'site')"
           />
         </li>
