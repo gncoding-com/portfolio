@@ -756,10 +756,12 @@ async function saveProfile() {
 
 <style>
 .ad { min-height: 100dvh; padding: 0 clamp(16px, 4vw, 48px) 96px; }
-.ad-top { display: flex; justify-content: space-between; align-items: center; height: 64px; max-width: 1040px; margin: 0 auto; }
+.ad-top { gap: 12px; display: flex; justify-content: space-between; align-items: center; height: 64px; max-width: 1040px; margin: 0 auto; }
 .ad-top__home { color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 0.9375rem; transition: color 0.2s var(--quint); }
 .ad-top__home:hover { color: var(--blue-700); }
-.ad-top__me { display: flex; gap: 12px; align-items: center; color: var(--ink); font-weight: 600; font-size: 0.9375rem; }
+.ad-top__home, .ad-top__me .pf-btn { flex: none; white-space: nowrap; }
+.ad-top__me { min-width: 0; display: flex; gap: 12px; align-items: center; color: var(--ink); font-weight: 600; font-size: 0.9375rem; }
+.ad-top__me > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ad-main { max-width: 1040px; margin: 0 auto; }
 .ad-main h1 { font-size: clamp(1.5rem, 2.4vw, 1.75rem); font-weight: 700; letter-spacing: -0.02em; margin: 16px 0 4px; }
 .ad-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; }

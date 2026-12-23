@@ -1,0 +1,67 @@
+import { box, dragTo, eq, must, near, ok, sql, until } from '../lib.mjs'
+import { temp, wipe } from './f-admin-list.mjs'
+const start = async (t, o) => t.admin(await t.page({ login: t.cookie, w: 1600, h: 900, ...o }))
+const row = (p, title) => p.locator('section[aria-labelledby=list-title] .ad-list > li').filter({ has: p.locator('.ad-list__title', { hasText: title }) })
+const log = (p, title) => p.locator('.ad-logs .ad-log').filter({ hasText: title })
+const group = (p) => p.locator('section[aria-labelledby=group-title]')
+const day = (l) => l.locator('time').evaluateAll((v) => v.map((e) => e.dateTime))
+const note = (p, s) => p.locator('.nt').filter({ hasText: s })
+const clearNotes = () => sql('DELETE FROM notes')
+
+export default { key: 'H', name: '관리 화면: 작업 일지, 그룹, 설정, 메모', tests: [
+  { id: 'H01', writes: true, title: '작업 일지 펼치기와 추가', expect: '버튼을 누르면 줄 아래로 펼쳐지고, + 카드가 그 자리에서 입력 폼이 된다. 저장하면 최근 날짜가 위로 온다', async run(t) {
+    const p = await start(t), r = row(p, '마크다운 글'); await r.scrollIntoViewIfNeeded(); await t.burst(p, '일지 펼치기', () => r.getByRole('button', { name: '작업 일지' }).click(), { ms: 900, every: 70, min: 3 })
+    await log(p, '첫 기록').waitFor(); await t.burst(p, '+ 카드가 폼으로', () => r.locator('.ad-log__add').click(), { ms: 900, every: 70, min: 3 })
+    const f = r.locator('.ad-log__form'); await f.locator('input[maxlength="120"]').fill('새 기록'); await f.locator('input[type=date]').fill('2026-02-15'); await f.locator('textarea').fill('새 일지'); await t.shot(p, '일지 폼'); await f.locator('.pf-btn--primary').click(); await log(p, '새 기록').waitFor()
+    eq(await day(r.locator('.ad-logs')), ['2026-03-03', '2026-02-15', '2026-02-02', '2026-01-01'], '관리 화면 순서'); eq((await t.load()).projects.find((x) => x.title === '마크다운 글').logs.map((l) => l.date), ['2026-01-01', '2026-02-02', '2026-02-15', '2026-03-03'], '공개 순서')
+    sql("DELETE FROM processes WHERE title = '새 기록'")
+  } },
+  { id: 'H02', writes: true, title: '일지 고치기, 비활성화, 삭제, 복구', expect: '수정은 그 카드에서 바로 되고, 비활성화하면 공개 화면에서만 사라진다. 삭제하면 휴지통에 가고 복구된다', async run(t) {
+    const id = await temp(t, '일지 시험'); const l = (await must(t.api.post('/api/admin/logs', { portfolio_id: id, title: '원래', content: 'x', readme_type: 'md', target_date: '2026-01-01' }))).id
+    const p = await start(t), r = row(p, '일지 시험'), pub = async () => (await t.load()).projects.find((x) => x.id === id).logs.map((x) => x.title); await r.getByRole('button', { name: '작업 일지' }).click()
+    await log(p, '원래').getByRole('button', { name: '수정' }).click(); await r.locator('.ad-log__form input[maxlength="120"]').fill('고침'); await r.locator('.ad-log__form .pf-btn--primary').click(); await log(p, '고침').waitFor(); eq(await pub(), ['고침'], '수정')
+    await log(p, '고침').getByRole('button', { name: /비활성화/ }).click(); await log(p, '고침').locator('.ad-off').waitFor(); eq(await pub(), [], '비활성화'); await log(p, '고침').getByRole('button', { name: /활성화/ }).click(); await until(async () => (await pub()).length, '활성화')
+    await log(p, '고침').getByRole('button', { name: /삭제/ }).click(); const tr = p.locator('.ad-trashlogs'); await tr.getByText('고침').waitFor(); eq(await pub(), [], '삭제'); await tr.getByRole('button', { name: /복구/ }).click(); await until(async () => (await pub()).length, '복구'); await wipe(t, id); eq(sql(`SELECT count(*) FROM processes WHERE id = ${l}`), '0', '함께 지운 일지')
+  } },
+  { id: 'H03', writes: true, title: '일지 미리보기와 잘못된 입력', expect: '일지도 모달로 미리 보고, 날짜나 제목이 없으면 저장되지 않는다', async run(t) {
+    const p = await start(t), r = row(p, '마크다운 글'); await r.getByRole('button', { name: '작업 일지' }).click(); await log(p, '첫 기록').getByRole('button', { name: /미리보기/ }).click(); eq(await p.locator('.pv__box #log-title').innerText(), '첫 기록', '제목'); await p.waitForTimeout(400); await t.shot(p, '일지 미리보기')
+    const x = t.projects.find((v) => v.title === '마크다운 글').id; for (const v of [{ title: '', target_date: '2026-01-01' }, { title: 'a', target_date: '2026-02-30' }, { title: 'a', target_date: '' }]) eq((await t.api.post('/api/admin/logs', { portfolio_id: x, content: '', readme_type: 'md', ...v })).status, 422, JSON.stringify(v))
+  } },
+  { id: 'H04', writes: true, title: '프로젝트 그룹 만들기', expect: '제목과 부제를 넣고 묶을 글을 골라 저장하면 썸네일 배지와 연관이 생긴다. 다른 그룹에 있는 글은 고를 수 없다', async run(t) {
+    const a = await temp(t, '묶음 가'), b = await temp(t, '묶음 나'), p = await start(t); await group(p).getByRole('button', { name: '그룹 추가' }).click(); await group(p).locator('input[maxlength="60"]').fill('새 묶음')
+    ok(await group(p).locator('label', { hasText: '연재 1부' }).locator('input').isDisabled(), '이미 묶인 글을 고를 수 있음'); for (const s of ['묶음 가', '묶음 나']) await group(p).locator('.ad-group__pick label', { hasText: s }).click(); await group(p).scrollIntoViewIfNeeded(); await t.shot(p, '그룹 폼')
+    await group(p).locator('.ad-submit').click(); await group(p).locator('.ad-group__row', { hasText: '새 묶음' }).waitFor(); const g = (await t.load()).projects.filter((x) => x.group?.title === '새 묶음'); eq(g.map((x) => x.id).sort(), [a, b].sort(), '묶인 글')
+    eq((await t.api.post('/api/admin/groups', { title: '겹침', project_ids: [a] })).status, 409, '두 그룹에 넣기')
+    await group(p).getByRole('button', { name: '새 묶음 그룹 삭제' }).click(); await until(async () => !(await t.load()).projects.some((x) => x.group?.title === '새 묶음'), '삭제'); ok((await t.load()).projects.some((x) => x.id === a), '글까지 지워짐'); await wipe(t, a); await wipe(t, b)
+  } },
+  { id: 'H05', writes: true, title: '혼자 남은 그룹', expect: '같이 묶인 글이 모두 비활성이면 연관 배지가 나오지 않는다', async run(t) {
+    const a = await temp(t, '혼자 가'), b = await temp(t, '혼자 나'), g = (await must(t.api.post('/api/admin/groups', { title: '혼자', project_ids: [a, b] }))).id; await must(t.api.put(`/api/admin/projects/${b}/active`, { active: false }))
+    const p = await t.go(await t.page(), String(a)); eq(await p.locator('.pf-badge--related').count(), 0, '연관 배지'); await must(t.api.delete(`/api/admin/groups/${g}`)); await wipe(t, a); await wipe(t, b)
+  } },
+  { id: 'H06', writes: true, title: '분류·기술 이름 번역', expect: '한 번만 넣으면 그 선택지를 고른 모든 글에 쓰인다', async run(t) {
+    const p = await start(t), s = p.locator('section[aria-labelledby=names-title]'), i = s.locator('label', { hasText: '하드웨어' }).locator('input'); await i.fill('Hardware'); await s.locator('.ad-submit').click(); await s.getByText('저장했어요').waitFor(); await s.scrollIntoViewIfNeeded(); await t.shot(p, '이름 번역')
+    ok((await t.load('en')).projects.find((x) => x.title === 'Markdown post').categories.includes('Hardware'), '반영되지 않음'); await i.fill(''); await s.locator('.ad-submit').click(); await until(async () => !(await t.load('en')).projects.some((x) => x.categories.includes('Hardware')), '지운 번역')
+  } },
+  { id: 'H07', writes: true, title: '메인 화면 설정', expect: '제목, 부제, 기본 보기(리스트/그리드), 연락처를 바꾸면 공개 화면에 바로 나온다', async run(t) {
+    const p = await start(t), s = p.locator('section[aria-labelledby=profile-title]'); await s.locator('input[maxlength="40"]').fill('바꾼 제목'); await s.getByRole('button', { name: '그리드' }).click(); await s.locator('input[type=email]').fill('changed@example.com'); await s.locator('.ad-submit').click(); await s.getByText('저장했어요').waitFor()
+    const q = await t.go(await t.page()); eq((await q.locator('.pf-intro__name').innerText()).trim(), '바꾼 제목', '제목'); ok(await q.locator('.pf-home.is-grid').count(), '그리드로 열리지 않음'); ok(await q.getByText('changed@example.com').count(), '메일'); await t.shot(q, '바뀐 메인')
+    await must(t.api.put('/api/admin/site', { site_title: '테스터 작업실', site_sub_title: '테스터의 작업물', home_view: 'list' })); await must(t.api.put('/api/admin/profile', { github: 'https://github.com/example', contact_email: 'contact@example.com' })); eq((await t.load('en')).site.title, 'Tester Studio', '번역이 남아 있음')
+  } },
+  { id: 'H08', writes: true, title: '메모 붙이기', expect: '메모 추가를 누르면 포스트잇 모달이 뜨고 색과 프로젝트를 고른다. 저장하면 본문 옆 빈 공간에 붙는다', async run(t) {
+    clearNotes(); const p = await start(t); await t.burst(p, '메모 모달', () => p.getByRole('button', { name: '메모 추가' }).click(), { ms: 700, every: 60, min: 2 }); const m = p.locator('.ntm'); await m.locator('input.ntm__title').fill('할 일'); await m.locator('textarea').fill('첫째\n둘째'); await m.locator('.ntm__colors label').nth(2).click(); await m.locator('select').selectOption({ label: '마크다운 글' }); await t.shot(p, '메모 쓰기'); await m.getByRole('button', { name: '저장' }).click(); await note(p, '할 일').waitFor(); await until(async () => !await m.count(), '모달이 닫힘')
+    const b = await box(note(p, '할 일')), c = await box(p.locator('.ad-main')); ok(b.x >= c.x + c.w, '본문을 가림'); ok((await note(p, '할 일').getAttribute('class')).includes('nt--pink') && (await note(p, '할 일').innerText()).includes('마크다운 글'), '색이나 프로젝트'); await t.shot(p, '붙은 메모')
+  } },
+  { id: 'H09', writes: true, title: '메모 옮기기와 크기 바꾸기', expect: '끌면 옮겨지고 모서리를 끌면 커진다. 새로 고쳐도 그대로이고, 끌고 난 뒤 모달이 열리지 않는다. 화면을 내려도 제자리다', async run(t) {
+    clearNotes(); await must(t.api.post('/api/admin/notes', { title: '옮길 메모', content: '', color: 'yellow', x: 560, y: 100, w: 200, h: 160 })); const p = await start(t), n = note(p, '옮길 메모'); await n.waitFor(); const a = await box(n)
+    await t.burst(p, '메모 끌기', () => dragTo(p, a, { x: a.cx - 200, y: a.cy + 250 }, 20), { ms: 800, every: 70 }); const b = await box(n); near(b.x, a.x - 200, 3, 'x'); near(b.y, a.y + 250, 3, 'y'); eq(await p.locator('.ntm').count(), 0, '모달')
+    await dragTo(p, { cx: b.x + b.w - 6, cy: b.y + b.h - 6 }, { x: b.x + b.w + 54, y: b.y + b.h + 34 }); await p.waitForTimeout(400); const c = await box(n); near(c.w, b.w + 60, 4, '폭'); near(c.h, b.h + 40, 4, '높이')
+    await p.evaluate(() => window.scrollTo(0, 800)); await p.waitForTimeout(200); near((await box(n)).y, c.y, 1, '스크롤 뒤 자리'); await p.reload(); await n.waitFor(); const d = await box(n); near(d.x, c.x, 2, '새로 고친 뒤 x'); near(d.w, c.w, 2, '새로 고친 뒤 폭')
+  } },
+  { id: 'H10', writes: true, title: '메모 보기, 고치기, 지우기', expect: '누르면 크게 열리고 같은 포스트잇에서 고친다. 고치던 중 닫으면 물어보고, 삭제는 확인한 뒤 지운다', async run(t) {
+    clearNotes(); await must(t.api.post('/api/admin/notes', { title: '볼 메모', content: '내용', color: 'green', x: 560, y: 100, w: 200, h: 160 })); const p = await start(t), m = p.locator('.ntm'); await note(p, '볼 메모').click(); await m.waitFor(); await p.waitForTimeout(300); await t.shot(p, '메모 보기'); await m.getByRole('button', { name: '수정' }).click(); await m.locator('textarea').fill('고친 내용')
+    p.deny = true; await p.keyboard.press('Escape'); await p.waitForTimeout(300); eq([p.dialogs.length, await m.count()], [1, 1], '닫기 확인'); p.deny = false; await m.locator('textarea').press('Control+Enter'); await m.getByText('고친 내용').waitFor(); await m.getByRole('button', { name: '삭제' }).click(); await until(async () => !await note(p, '볼 메모').count(), '삭제')
+  } },
+  { id: 'H11', writes: true, title: '좁은 창의 메모', expect: '좌우 빈 공간이 없으면 본문을 가리지 않고 제목 아래에 나란히 나온다', async run(t) {
+    clearNotes(); await must(t.api.post('/api/admin/notes', { title: '좁은 메모', content: '', color: 'blue', x: 560, y: 100, w: 200, h: 160 })); const p = await start(t, { w: 1200 }); await note(p, '좁은 메모').waitFor(); eq(await note(p, '좁은 메모').evaluate((e) => getComputedStyle(e).position), 'relative', '자리 방식'); await t.shot(p, '좁은 창'); clearNotes()
+  } },
+] }

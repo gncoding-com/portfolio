@@ -167,6 +167,16 @@ cd frontend && npm run dev:host   # 모든 주소에서 접속 허용
 
 같은 Tailscale 네트워크의 기기에서 `http://<PC의 Tailscale 주소>:3000` 으로 열어요.
 
+## 회귀 테스트
+
+목록과 돌리는 방법은 [docs/regression-test.md](docs/regression-test.md) 에 있어요. 브라우저를 직접 조작하고 약 0.1초 간격으로 캡처해요. 기능을 바꿀 때는 `e2e/tests` 도 같이 고쳐요 (규칙은 [CLAUDE.md](CLAUDE.md)).
+
+```sh
+npm ci --prefix backend && npm ci --prefix frontend     # 처음 한 번. 브라우저는 playwright (전역 설치) 를 써요
+e2e/stack.sh up && node e2e/run.mjs                     # 임시 사이트에서 전부
+node e2e/run.mjs --prod https://gncoding.com/cbmja      # 운영 사이트에서 읽기 전용만
+```
+
 ## 디자인
 
 색, 글자, 모양, 부품 기준은 [docs/design-guide.md](docs/design-guide.md)에 있어요. 흰색, 회색, 파란색만 쓰는 대시보드 컨셉이에요.
