@@ -55,3 +55,6 @@ export interface SiteTitles { title: string; subTitle: string }
 
 /** 한 사람의 사이트 (/<닉네임>). user 는 닉네임 */
 export interface Site { user: string; site: SiteTitles; profile: Profile; projects: Project[] }
+
+/** 첫 주소(/)의 목록 한 줄. user 는 닉네임(주소) */
+export interface UserLink { user: string; email: string }

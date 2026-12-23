@@ -97,7 +97,11 @@ app.get('/api/health', async () => {
   return { ok: true, redis: redis.isReady }
 })
 
-// 사이트는 사람마다 따로 연다 (/<닉네임>). 모두를 한꺼번에 보여 주는 주소는 없다
+// 첫 주소(/)의 가입자 목록: 이메일과 닉네임(주소)만, 가입한 순서로
+app.get('/api/users', async () =>
+  (await pool.query<{ user: string; email: string }>('SELECT name AS "user", email FROM users WHERE NOT deleted ORDER BY id')).rows)
+
+// 사이트는 사람마다 따로 연다 (/<닉네임>)
 app.get<{ Params: { name: string } }>('/api/users/:name/projects', async (req, reply) =>
   (await loadSite(req.params.name)) ?? reply.code(404).send({ message: '없는 주소예요' }))
 
