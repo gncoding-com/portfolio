@@ -27,6 +27,17 @@ export default { key: 'I', name: '방문자, 번역 도구, 서버', tests: [
   { id: 'I05', writes: true, title: '서버를 껐다 켜기', expect: '다시 켜져도 자료, 순서, 로그인이 그대로이고 마이그레이션이 다시 돌아도 문제가 없다', async run(t) {
     const a = JSON.stringify(await t.load()); execFileSync(join(ROOT, 'e2e/stack.sh'), ['restart-api'], { stdio: 'ignore' }); eq(JSON.stringify(await t.load()) === a, true, '같은 자료'); eq((await t.api.get('/api/admin/projects')).status, 200, '로그인')
   } },
+  { id: 'I12', writes: true, title: '배포 중에 백엔드가 꺼져 있을 때', expect: '"없는 주소예요"(404)가 아니라 "문제가 생겼어요. 잠시 후 새로 고쳐 주세요."(503)가 나오고, 다시 켜지면 새로 고침으로 열린다', async run(t) {
+    const stack = (c) => execFileSync(join(ROOT, 'e2e/stack.sh'), [c], { stdio: 'ignore' }), p = await t.page(), slug = t.projects[0].slug
+    stack('stop-api')
+    try {
+      for (const path of [`/${t.site.user}`, `/${t.site.user}/${slug}`]) { eq((await p.goto(t.origin + path)).status(), 503, path); await p.getByRole('heading', { name: '문제가 생겼어요' }).waitFor() }
+      await t.shot(p, '백엔드가 꺼진 동안')
+      eq((await p.goto(t.origin)).status(), 503, '첫 주소'); await p.goto(`${t.origin}/${t.site.user}/${slug}`)
+    } finally { stack('start-api') }
+    eq((await p.reload()).status(), 200, '다시 켜진 뒤'); await p.locator('.pf-detail').waitFor()
+    eq((await p.goto(`${t.origin}/${t.site.user}/999999`)).status(), 404, '정말 없는 글')
+  } },
   { id: 'I06', writes: true, title: '타입 검사', expect: '백엔드와 프론트의 타입 검사가 통과한다', async run() {
     for (const [dir, cmd] of [['backend', 'npx tsc --noEmit'], ['frontend', 'npx nuxt typecheck']]) try { execSync(cmd, { cwd: join(ROOT, dir), stdio: 'pipe' }) } catch (e) { throw new Error(`${dir}: ${String(e.stdout).slice(-300)}`) }
   } },

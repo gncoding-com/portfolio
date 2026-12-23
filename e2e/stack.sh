@@ -59,6 +59,8 @@ up() {
 case "${1:-}" in
   up) up ;;
   down) down; echo "껐어요" ;;
+  stop-api) kill "$(cat "$RUN/api.pid")"; sleep 1 ;;
+  start-api) api ;;
   restart-api) kill "$(cat "$RUN/api.pid")"; sleep 1; api ;;
-  *) echo "사용법: e2e/stack.sh up | down | restart-api"; exit 2 ;;
+  *) echo "사용법: e2e/stack.sh up | down | stop-api | start-api | restart-api"; exit 2 ;;
 esac

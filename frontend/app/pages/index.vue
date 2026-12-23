@@ -3,6 +3,8 @@ import type { UserLink } from '~~/shared/types'
 
 // 첫 주소(/): 가입한 사람의 이메일만 보여 주고, 누르면 그 사람의 사이트로 간다. 오른쪽 위 버튼은 관리 화면으로 간다.
 const { data: users, error } = await useFetch<UserLink[]>('/api/users', { key: 'users' })
+const event = useRequestEvent()
+if (error.value && event) setResponseStatus(event, 503)
 // 이메일이 검색 결과에 모이지 않게 이 화면은 검색에서 뺀다
 useSeoMeta({ title: '포트폴리오', robots: 'noindex' })
 </script>

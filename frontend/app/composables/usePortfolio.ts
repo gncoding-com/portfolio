@@ -14,3 +14,9 @@ export const usePortfolio = (user: string) => {
       }), { dedupe: 'defer' })
     : useFetch<Site>(`/api/users/${encodeURIComponent(user)}/projects`, { key: `projects:${user}`, query: { lang }, dedupe: import.meta.server ? 'defer' : 'cancel' })
 }
+
+/** 사이트를 그릴 수 없을 때의 오류. 정말 없는 주소만 404 이고, 백엔드에 닿지 못했거나(배포로 다시 켜지는 중) 고장이면 503 이다. 검색 엔진이 주소가 없어진 것으로 알지 않게 나눈다 */
+export const siteError = (failed: { statusCode?: number } | null | undefined, missing: string) =>
+  failed && failed.statusCode !== 404
+    ? createError({ statusCode: 503, statusMessage: '잠시 연결할 수 없어요', fatal: true })
+    : createError({ statusCode: 404, statusMessage: missing, fatal: true })
