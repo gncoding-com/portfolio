@@ -2,12 +2,14 @@
 // 관리 화면의 게시물 미리보기 모달. 프로젝트와 작업일지를 공개 화면과 같은 컴포넌트로 그린다.
 // 브라우저의 <dialog> 는 맨 위 층에 떠서 직접 그리는 포인터(plugins/cursor-trail)를 가리므로,
 // body 로 옮긴 창 + 뒤 화면 inert 로 만든다.
-import type { Project, ProjectLog } from '~~/shared/types'
+import type { Lang, Project, ProjectLog } from '~~/shared/types'
 
 export type PreviewPost = { kind: 'project'; project: Project } | { kind: 'log'; log: ProjectLog }
-const props = defineProps<{ kind: 'project' | 'log'; post: PreviewPost | null; draft: boolean; error: string }>()
+const props = defineProps<{ kind: 'project' | 'log'; post: PreviewPost | null; draft: boolean; error: string; lang: Lang }>()
 const emit = defineEmits<{ close: [] }>()
 
+// 본문 안의 고정 문구(기술, 링크 등)도 미리 보는 언어로 나온다
+provide(LANG_KEY, computed(() => props.lang))
 const NAMES = { project: '프로젝트', log: '작업 일지' } as const
 const isEmpty = computed(() => !!props.post && !(props.post.kind === 'project' ? props.post.project.html : props.post.log.html))
 const body = ref<HTMLElement>()
@@ -24,7 +26,7 @@ useModal(() => emit('close'), () => closeBtn.value?.focus())
       <div class="pv" @click.self="emit('close')">
         <section class="pv__box" role="dialog" aria-modal="true" aria-labelledby="preview-title">
           <header class="pv__head">
-            <h2 id="preview-title">{{ NAMES[props.kind] }} 미리보기</h2>
+            <h2 id="preview-title">{{ NAMES[props.kind] }} 미리보기<template v-if="props.lang !== 'ko'"> ({{ LANGS.find((l) => l.value === props.lang)?.name }})</template></h2>
             <span v-if="props.draft" class="pv__note">아직 저장하지 않은 내용이에요</span>
             <button ref="closeBtn" type="button" class="pv__close" aria-label="미리보기 닫기" title="닫기" @click="emit('close')"><Icon name="close" /></button>
           </header>

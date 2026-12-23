@@ -4,7 +4,7 @@
 // 형식이 HTML 이면 입력 칸이 코드 뷰어(줄 번호, 태그·속성 색 구분)가 된다: 색칠한 <pre> 위에 투명한 textarea 를 겹친다.
 import type { ReadmeType } from '~~/shared/types'
 
-const props = defineProps<{ label: string; rows?: number; required?: boolean }>()
+const props = defineProps<{ label: string; rows?: number; required?: boolean; placeholder?: string }>()
 const content = defineModel<string>({ required: true })
 const type = defineModel<ReadmeType>('type', { required: true })
 const emit = defineEmits<{ preview: [] }>()
@@ -55,7 +55,7 @@ function onTab(e: KeyboardEvent) {
         <pre v-if="isCode" ref="hl" class="ad-code__hl" aria-hidden="true" v-html="highlighted" />
         <textarea
           ref="area" v-model="content" :rows="props.rows ?? 10" spellcheck="false" autocapitalize="off" autocomplete="off"
-          :wrap="isCode ? 'off' : undefined" :aria-label="props.label" :required="props.required"
+          :wrap="isCode ? 'off' : undefined" :aria-label="props.label" :required="props.required" :placeholder="props.placeholder"
           @scroll="syncScroll" @keydown="onTab"
         />
       </div>

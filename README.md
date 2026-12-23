@@ -33,6 +33,8 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 - 이메일 인증은 없어요. 허용한 이메일을 아는 사람이 먼저 가입할 수 있으니, 공개하기 전에 가입을 끝내 두세요.
 - 포트폴리오마다 작업일지(진행 과정)를 달 수 있어요. 관리 화면의 '작업 일지' 버튼으로 추가하고, 상세 화면의 '작업일지' 배지로 봐요 (processes 표).
 - 1부, 2부처럼 나눠 쓴 포트폴리오는 관리 화면의 '프로젝트 그룹'에서 묶어요. 리스트와 그리드의 썸네일에 그룹 배지가 붙고, 상세 화면의 '연관' 배지로 같이 묶인 것을 봐요. 포트폴리오 하나는 그룹 하나에만 넣을 수 있어요.
+- 글은 한국어(원문), 영어, 독일어, 일본어, 중국어로 넣을 수 있어요. 관리 화면의 입력 폼 위에 있는 KO / EN / DE / JA / ZH 토글로 언어를 바꿔 넣고, 분류와 기술 이름은 '분류·기술 이름 번역'에서 한 번만 넣어요. 번역이 없는 칸은 영어, 그것도 없으면 한국어로 보여요.
+- 공개 화면의 언어는 주소의 `?lang=en`, 전에 고른 언어, 브라우저 언어 순서로 정해져요. 언어별 링크를 공유하려면 주소에 `?lang=`을 붙이면 돼요. 고정 문구는 `frontend/app/utils/messages.ts` 에 있어요. 정적 사이트(Netlify)는 한국어로만 나와요.
 - 관리 화면의 목록을 끌어서(또는 위아래 화살표로) 포트폴리오 표시 순서를 바꿀 수 있어요. 새로 추가한 것은 맨 앞에 놓여요.
 - 관리 화면 맨 위에 서버의 CPU, RAM, 디스크 사용량이 나와요 (5초마다 새로 읽음). 백엔드가 도는 컴퓨터의 값이에요.
 - 관리 화면에 포스트잇 메모를 붙일 수 있어요. '메모 추가'로 만들고, 끌어서 옮기고, 오른쪽 아래 모서리로 크기를 바꿔요. 누르면 크게 열려요. 좌우 빈 공간이 좁은 화면에서는 제목 아래에 나란히 나와요.
@@ -44,7 +46,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 
 ## DB 구조
 
-`portfolio_options`, `portfolio_group_items` 를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
+`portfolio_options`, `portfolio_group_items` 와 번역 표(`*_translations`)를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
 
 | 표 | 컬럼 |
 | --- | --- |
@@ -56,6 +58,11 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 | `portfolio_groups` | `title`, `sub_title`. 주인은 `created_by` |
 | `portfolio_group_items` | `group_id`, `portfolio_id`(그룹 하나에만) |
 | `notes` | `title`, `content`, `project_id`(없어도 됨), `color`, `pos_x`, `pos_y`, `width`, `height`. 주인은 `created_by` |
+| `portfolio_translations` | `portfolio_id`, `lang`(en/de/ja/zh), `title`, `sub_title`, `readme`, `readme_type`. 한국어 원문은 `portfolios` 에 있고, 빈 값은 아직 번역하지 않은 것 |
+| `process_translations` | `process_id`, `lang`, `title`, `sub_title`, `content`, `readme_type` |
+| `portfolio_group_translations` | `group_id`, `lang`, `title`, `sub_title` |
+| `option_translations` | `option_id`, `lang`, `name` |
+| `user_translations` | `user_id`, `lang`, `site_title`, `site_sub_title` |
 
 - 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 화면 설정"에서 바꿔요.
 - 예전 컬럼 `portfolios.category`, `skills` 와 `profile` 표는 남아 있지만 더는 쓰지 않아요 (009 에서 옮김).

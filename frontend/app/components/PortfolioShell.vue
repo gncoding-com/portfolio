@@ -10,6 +10,9 @@ if (import.meta.client) setupMotion()
 const props = defineProps<{ user: string }>() // 닉네임 (/<닉네임>). 사람이 바뀌면 app.vue 가 새로 그린다
 const home = sitePath(props.user)
 const route = useRoute()
+const t = useT()
+const { withLang } = useLang()
+const homeTo = computed(() => ({ path: home, query: withLang() }))
 const router = useRouter()
 const { data } = await usePortfolio(props.user)
 const projects = computed(() => data.value?.projects ?? [])
@@ -26,7 +29,7 @@ const readmeClosed = computed(() => route.query.readme === 'closed')
 // 목록/그리드에서 상세로 들어갈 때는 항상 README로 연다. 상세 안에서 다른 프로젝트로 옮길 때만 지금 보던 쪽을 유지한다.
 const linkTo = (slug: string) => {
   const closed = view.value === 'detail' && readmeClosed.value
-  return { path: `${home}/${slug}`, query: closed ? { readme: 'closed' } : {} }
+  return { path: `${home}/${slug}`, query: withLang(closed ? { readme: 'closed' } : {}) }
 }
 
 function setReadme(closed: boolean) {
@@ -88,8 +91,8 @@ function ghostOf(src: HTMLElement, layer: HTMLElement) {
   return g
 }
 // 보기 토글과 화면/README 토글은 같은 TextToggle (글자와 아이콘만, 파란색이 한 번 흘러간다)
-const VIEWS = [{ value: 'list', label: '리스트', icon: 'list' }, { value: 'grid', label: '그리드', icon: 'grid' }] as const
-const PANES = [{ value: 'site', label: '화면', icon: 'play' }, { value: 'readme', label: 'README', icon: 'doc' }] as const
+const VIEWS = computed(() => [{ value: 'list', label: t('list'), icon: 'list' }, { value: 'grid', label: t('grid'), icon: 'grid' }] as const)
+const PANES = computed(() => [{ value: 'site', label: t('screen'), icon: 'play' }, { value: 'readme', label: 'README', icon: 'doc' }] as const)
 
 async function setHomeMode(mode: HomeView) {
   if (mode === homeMode.value) return
@@ -409,7 +412,7 @@ function onKey(e: KeyboardEvent) {
   if (t?.closest('input, textarea, select, [contenteditable]')) return
   // README가 메인이면 사이트를 메인으로, 사이트가 메인이면(또는 사이트가 없으면) 갤러리로
   if (!readmeClosed.value && current.value?.embed !== 'none') { markInstant(); setReadme(true) }
-  else router.push(home)
+  else router.push(homeTo.value)
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
@@ -419,13 +422,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating }]">
     <header v-if="view === 'gallery'" class="pf-intro">
       <div class="pf-intro__text">
-        <h1 class="pf-intro__name"><DotText :text="siteTitles?.title || '포트폴리오'" /></h1>
+        <h1 class="pf-intro__name"><DotText :text="siteTitles?.title || t('portfolio')" /></h1>
         <p v-if="siteTitles?.subTitle" class="pf-intro__lead"><DotText :text="siteTitles.subTitle" /></p>
       </div>
+      <LangPicker />
     </header>
     <!-- 연락처: 그리드에서는 GitHub 과 메일이 한 줄, 리스트로 바뀌면 GitHub 이 메일 아래로 미끄러져 내려간다. 그리드로 돌아갈 때는 다른 요소의 전환이 끝난 뒤(homeFlipping 해제)에 올라간다. 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다) -->
     <div v-if="view === 'gallery'" class="pf-toplinks">
-      <nav class="pf-intro__links" :class="{ 'is-pair': profile?.github && profile?.email, 'is-list': homeMode === 'list' || homeFlipping }" aria-label="연락처">
+      <nav class="pf-intro__links" :class="{ 'is-pair': profile?.github && profile?.email, 'is-list': homeMode === 'list' || homeFlipping }" :aria-label="t('contact')">
         <a v-if="profile?.email" :href="`mailto:${profile.email}`"><Icon name="mail" />{{ profile.email }}</a>
         <a v-if="profile?.github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
       </nav>
@@ -433,10 +437,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
     <div v-if="view === 'detail'" ref="listBg" class="pf-listbg" aria-hidden="true" />
 
-    <p v-if="view === 'gallery' && !projects.length" class="pf-empty">아직 등록된 프로젝트가 없어요.</p>
-    <section v-if="view === 'gallery' && projects.length" ref="homeEl" class="pf-home" :class="{ 'is-grid': homeMode === 'grid', 'is-flipping': homeFlipping }" aria-label="프로젝트">
-      <nav class="pf-index" aria-label="프로젝트 이름">
-        <TextToggle :model-value="homeMode" :options="VIEWS" label="보기 방식" @update:model-value="setHomeMode" />
+    <p v-if="view === 'gallery' && !projects.length" class="pf-empty">{{ t('empty') }}</p>
+    <section v-if="view === 'gallery' && projects.length" ref="homeEl" class="pf-home" :class="{ 'is-grid': homeMode === 'grid', 'is-flipping': homeFlipping }" :aria-label="t('projects')">
+      <nav class="pf-index" :aria-label="t('projectNames')">
+        <TextToggle :model-value="homeMode" :options="VIEWS" :label="t('viewMode')" @update:model-value="setHomeMode" />
         <ol>
           <li v-for="(p, i) in projects" :key="p.slug" :class="{ 'is-active': p.slug === homeProject?.slug }">
             <button type="button" class="pf-index__link" :aria-current="p.slug === homeProject?.slug ? 'true' : undefined" @click="onIndexClick(p.slug)">
@@ -447,7 +451,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </nav>
 
       <div class="pf-reel">
-        <NuxtLink v-for="p in projects" :key="p.slug" :to="linkTo(p.slug)" class="pf-reel__item" :class="{ 'is-active': p.slug === homeProject?.slug }" :data-slug="p.slug" :aria-label="`${p.title}${p.group ? `, ${p.group.title} 그룹` : ''} 자세히 보기`">
+        <NuxtLink v-for="p in projects" :key="p.slug" :to="linkTo(p.slug)" class="pf-reel__item" :class="{ 'is-active': p.slug === homeProject?.slug }" :data-slug="p.slug" :aria-label="`${p.title}${p.group ? `, ${p.group.title} ${t('group')}` : ''}, ${t('more')}`">
           <span class="pf-reel__thumb"><img :src="p.thumbnail" alt="" loading="lazy" decoding="async" width="1600" height="1000"><span v-if="p.group" class="pf-reel__group"><Icon name="link" /><b>{{ p.group.title }}</b></span></span>
           <span class="pf-reel__cap"><strong>{{ p.title }}</strong><span>{{ p.summary }}</span></span>
         </NuxtLink>
@@ -461,14 +465,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <ul v-if="homeStack(homeProject).length" class="pf-brief__stack">
               <li v-for="t in homeStack(homeProject)" :key="t">#{{ t }}</li>
             </ul>
-            <NuxtLink :to="linkTo(homeProject.slug)" class="pf-brief__more">자세히 보기<Icon name="external" /></NuxtLink>
+            <NuxtLink :to="linkTo(homeProject.slug)" class="pf-brief__more">{{ t('more') }}<Icon name="external" /></NuxtLink>
           </div>
         </Transition>
       </aside>
     </section>
 
-    <nav v-if="view === 'detail'" class="pf-nav" aria-label="프로젝트">
-      <NuxtLink :to="home" class="pf-nav__all"><Icon name="grid" />전체 보기</NuxtLink>
+    <nav v-if="view === 'detail'" class="pf-nav" :aria-label="t('projects')">
+      <div class="pf-nav__top">
+        <NuxtLink :to="homeTo" class="pf-nav__all"><Icon name="grid" />{{ t('all') }}</NuxtLink>
+        <LangPicker />
+      </div>
       <ul class="pf-cards">
         <li v-for="p in projects" :key="p.slug" class="pf-card" :class="{ 'is-current': p.slug === shownSlug }" :data-slug="p.slug">
           <NuxtLink :to="linkTo(p.slug)" class="pf-card__link" :aria-current="p.slug === shownSlug ? 'page' : undefined">
@@ -476,7 +483,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           </NuxtLink>
           <TextToggle
             v-if="p.slug === shownSlug && p.embed !== 'none'" class="pf-mode" :model-value="readmeClosed ? 'site' : 'readme'" :options="PANES"
-            :label="`${p.title} 보기 전환`" @update:model-value="setReadme($event === 'site')"
+            :label="`${p.title} ${t('switchView')}`" @update:model-value="setReadme($event === 'site')"
           />
         </li>
       </ul>

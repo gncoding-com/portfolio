@@ -3,10 +3,12 @@
 // 자기 스타일(style 태그나 속성)을 가진 html(framed)은 iframe 안에 그려서, 글의 스타일이 사이트에 번지지 않고 글의 화면 폭 조건도 본문 폭에 맞게 한다.
 // sandbox 에 allow-scripts 가 없어 스크립트는 돌지 않는다. allow-same-origin 은 내용 높이를 재는 데만 쓴다.
 const props = defineProps<{ html: string; framed: boolean; title: string }>()
+const { lang } = useLang()
+const t = useT()
 
 // 글이 정하지 않은 것의 기본 모양. :where 라서 글의 스타일이 언제나 이긴다
 const BASE = ':where(body){margin:0;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;line-height:1.6;color:#191f28}:where(img){max-width:100%}'
-const srcdoc = computed(() => `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${BASE}</style></head><body>${props.html}</body></html>`)
+const srcdoc = computed(() => `<!DOCTYPE html><html lang="${lang.value}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${BASE}</style></head><body>${props.html}</body></html>`)
 const box = ref<HTMLElement>()
 const frame = ref<HTMLIFrameElement>()
 
@@ -45,7 +47,7 @@ onBeforeUnmount(() => ro?.disconnect())
 
 <template>
   <div v-if="framed" ref="box" class="pf-rd-sec pf-rd-framed">
-    <iframe ref="frame" class="pf-htmlframe" :srcdoc="srcdoc" :title="`${title} 본문`" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" @load="onLoad" />
+    <iframe ref="frame" class="pf-htmlframe" :srcdoc="srcdoc" :title="`${title} ${t('body')}`" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" @load="onLoad" />
   </div>
   <!-- 서버가 md 는 변환하고 html 은 위험한 태그를 걸러서 내려준다 -->
   <article v-else class="pf-rd-sec pf-prose pf-rd-body" v-html="html" />

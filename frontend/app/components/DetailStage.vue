@@ -17,6 +17,7 @@ const props = defineProps<{
   linkTo: (slug: string) => RouteLocationRaw
 }>()
 const emit = defineEmits<{ swap: [] }>()
+const t = useT()
 // 프로젝트를 옮기면 이 컴포넌트는 새로 그려지므로, 연관 줄을 펼쳤는지는 부모가 들고 있는다
 const relatedOpen = defineModel<boolean>('relatedOpen', { required: true })
 
@@ -372,6 +373,8 @@ watch(logId, (id, old) => {
   if (i >= 0 && o >= 0) logDir.value = i > o ? 'next' : 'prev'
   if (i >= 0) shownLog.value = logs.value[i]!
 })
+// 언어를 바꾸면 보고 있던 일지도 새 언어의 글로 바꾼다
+watch(logs, () => { if (activeLog.value) shownLog.value = activeLog.value })
 function toggleLogs() {
   logsOpen.value = !logsOpen.value
   if (!logsOpen.value) logId.value = 0
@@ -402,7 +405,7 @@ function onRowWheel(e: WheelEvent) {
   <div class="pf-stagewrap">
   <!-- 작업일지 카드 줄: 배지를 누르면 무대 위에 열린다 -->
   <Transition name="pf-logs">
-    <nav v-if="logsOpen && logs.length" class="pf-logs" aria-label="작업일지">
+    <nav v-if="logsOpen && logs.length" class="pf-logs" :aria-label="t('log')">
       <ul @wheel="onRowWheel">
         <li v-for="l in logs" :key="l.id">
           <button type="button" class="pf-logs__card" :class="{ 'is-active': l.id === logId }" :aria-pressed="l.id === logId" @click="pickLog(l.id)">
@@ -416,7 +419,7 @@ function onRowWheel(e: WheelEvent) {
   </Transition>
   <!-- 연관 프로젝트 줄: 그리드의 카드를 작게 줄여 나열한다 -->
   <Transition name="pf-logs">
-    <nav v-if="relatedOpen && related.length" class="pf-related" :aria-label="`연관 프로젝트: ${project.group?.title}`">
+    <nav v-if="relatedOpen && related.length" class="pf-related" :aria-label="`${t('relatedProjects')}: ${project.group?.title}`">
       <p class="pf-related__head"><strong>{{ project.group?.title }}</strong><span v-if="project.group?.summary">{{ project.group.summary }}</span></p>
       <ul ref="relatedRow" @wheel="onRowWheel">
         <li v-for="p in related" :key="p.id">
@@ -433,7 +436,7 @@ function onRowWheel(e: WheelEvent) {
     <a
       v-if="project.links.github" :href="project.links.github" target="_blank" rel="noopener noreferrer" draggable="false"
       class="pf-badge pf-badge--github pf-stage__badge" :class="{ 'is-dragging': dragging === 'gh' }" :style="styleOf('gh')"
-      title="누르면 GitHub 열기, 끌면 옮기기"
+      :title="t('tipGithub')"
       @pointerdown="onDown($event, 'gh')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
       @click="onBadgeClick($event, 'gh')" @keydown="onBadgeKey($event, 'gh')"
     >
@@ -461,39 +464,39 @@ function onRowWheel(e: WheelEvent) {
         <a
           v-if="project.links.demo" :href="project.links.demo" target="_blank" rel="noopener noreferrer"
           class="pf-btn pf-btn--float pf-pane__open"
-        ><Icon name="external" />새 탭에서 열기</a>
+        ><Icon name="external" />{{ t('openTab') }}</a>
       </div>
     </section>
 
     <!-- 메인이 아닌 쪽의 배지. GitHub 배지와 같은 모양, 색으로 구분 -->
     <button
       v-if="pillOf" type="button" class="pf-pill pf-badge" :class="[`pf-badge--${pillOf}`, { 'is-dragging': dragging === 'pill' }]" :style="styleOf('pill')"
-      title="누르면 크게 보기, 끌면 옮기기"
+      :title="t('tipPill')"
       @pointerdown="onDown($event, 'pill')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
       @click="onBadgeClick($event, 'pill')" @keydown="onBadgeKey($event, 'pill')"
     >
-      <Icon :name="pillOf === 'readme' ? 'doc' : 'play'" /><span>{{ pillOf === 'readme' ? 'README' : '화면' }}</span>
-      <span class="sr-only">크게 보기</span>
+      <Icon :name="pillOf === 'readme' ? 'doc' : 'play'" /><span>{{ pillOf === 'readme' ? 'README' : t('screen') }}</span>
+      <span class="sr-only">{{ t('enlarge') }}</span>
     </button>
 
     <!-- 작업일지 배지: GitHub 배지 아래 -->
     <button
       v-if="logs.length" type="button" class="pf-stage__badge pf-badge pf-badge--log" :class="{ 'is-dragging': dragging === 'log', 'is-on': logsOpen }" :style="styleOf('log')"
-      :aria-expanded="logsOpen" title="누르면 작업일지 열기, 끌면 옮기기"
+      :aria-expanded="logsOpen" :title="t('tipLog')"
       @pointerdown="onDown($event, 'log')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
       @click="onBadgeClick($event, 'log')" @keydown="onBadgeKey($event, 'log')"
     >
-      <Icon name="log" /><span>작업일지</span>
+      <Icon name="log" /><span>{{ t('log') }}</span>
     </button>
 
     <!-- 연관 배지: 작업일지 배지 아래 -->
     <button
       v-if="related.length" type="button" class="pf-stage__badge pf-badge pf-badge--related" :class="{ 'is-dragging': dragging === 'rel', 'is-on': relatedOpen }" :style="styleOf('rel')"
-      :aria-expanded="relatedOpen" title="누르면 연관 프로젝트 열기, 끌면 옮기기"
+      :aria-expanded="relatedOpen" :title="t('tipRelated')"
       @pointerdown="onDown($event, 'rel')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
       @click="onBadgeClick($event, 'rel')" @keydown="onBadgeKey($event, 'rel')"
     >
-      <Icon name="link" /><span>연관</span>
+      <Icon name="link" /><span>{{ t('related') }}</span>
     </button>
 
     <!-- 고른 작업일지: 메인 창 위에 겹쳐 뜬다 -->
@@ -510,7 +513,7 @@ function onRowWheel(e: WheelEvent) {
             </div>
           </Transition>
         </div>
-        <button type="button" class="pf-btn pf-btn--float pf-log-close" @click="logId = 0"><Icon name="close" />일지 닫기</button>
+        <button type="button" class="pf-btn pf-btn--float pf-log-close" @click="logId = 0"><Icon name="close" />{{ t('closeLog') }}</button>
       </section>
     </Transition>
   </div>

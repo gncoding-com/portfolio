@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 관리 화면의 프로젝트 그룹: 1부, 2부처럼 나눠 쓴 포트폴리오를 묶는다. 그룹의 추가와 수정은 같은 입력 폼을 쓴다.
-import type { AdminGroup } from '~~/shared/types'
+import type { AdminGroup, Lang } from '~~/shared/types'
 
 interface Item { id: number; title: string; thumbnail: string; active: boolean }
 const props = defineProps<{ projects: Item[]; handleAuth: (e: unknown) => boolean }>()
@@ -9,7 +9,11 @@ const emit = defineEmits<{ changed: [] }>()
 const NEW = -1
 const groups = ref<AdminGroup[]>([])
 const editing = ref(0) // 0 닫힘, -1 새 그룹, 그 밖에는 수정 중인 그룹 id
-const form = reactive({ title: '', sub_title: '', project_ids: [] as number[] })
+const FIELDS = ['title', 'sub_title'] as const
+const form = reactive({ title: '', sub_title: '', project_ids: [] as number[], tr: editableTr(FIELDS) })
+// 제목과 부제 칸은 고른 언어의 글을 보여 준다 (ko 는 원문)
+const lang = ref<Lang>('ko')
+const text = computed(() => (lang.value === 'ko' ? form : form.tr[lang.value]))
 const state = reactive({ busy: false, errors: [] as string[] })
 const titleEl = ref<HTMLInputElement>()
 
@@ -26,17 +30,19 @@ onMounted(load)
 watch(() => props.projects.map((p) => p.id).sort().join(), (_, old) => { if (old) load() })
 
 async function open(g?: AdminGroup) {
-  Object.assign(form, { title: g?.title ?? '', sub_title: g?.sub_title ?? '', project_ids: g ? membersOf(g).map((p) => p.id) : [] })
+  Object.assign(form, { title: g?.title ?? '', sub_title: g?.sub_title ?? '', project_ids: g ? membersOf(g).map((p) => p.id) : [], tr: editableTr(FIELDS, g?.translations) })
+  lang.value = 'ko'
   state.errors = []
   editing.value = g?.id ?? NEW
   await nextTick()
   titleEl.value?.focus()
 }
 async function save() {
+  if (!form.title.trim()) { lang.value = 'ko'; state.errors = ['한국어 그룹 제목을 넣어 주세요']; return }
   state.busy = true; state.errors = []
   const live = form.project_ids.filter((id) => props.projects.some((p) => p.id === id))
   try {
-    await adminFetch('/api/admin/groups', { method: 'POST', body: { ...form, project_ids: live, id: editing.value > 0 ? editing.value : undefined } })
+    await adminFetch('/api/admin/groups', { method: 'POST', body: { title: form.title, sub_title: form.sub_title, translations: form.tr, project_ids: live, id: editing.value > 0 ? editing.value : undefined } })
     editing.value = 0
     await load()
     emit('changed')
@@ -66,9 +72,10 @@ async function remove(g: AdminGroup) {
     <ul v-else class="ad-list">
       <li v-for="g in (editing === NEW ? [null, ...groups] : groups)" :key="g?.id ?? NEW" :class="{ 'is-editing': editing === (g?.id ?? NEW) }">
         <form v-if="editing === (g?.id ?? NEW)" class="ad-group__form ad-stack" @submit.prevent="save">
+          <div class="ad-langbar"><LangTabs v-model="lang" :states="fillStates(FIELDS, form, form.tr)" /></div>
           <div class="ad-group__names">
-            <label class="ad-field"><span>그룹 제목 <em>필수</em></span><input :ref="(el) => { titleEl = (el as HTMLInputElement | null) ?? undefined }" v-model="form.title" maxlength="60" required></label>
-            <label class="ad-field"><span>그룹 부제</span><input v-model="form.sub_title" maxlength="200"></label>
+            <label class="ad-field"><span>그룹 제목 <em v-if="lang === 'ko'">필수</em></span><input :ref="(el) => { titleEl = (el as HTMLInputElement | null) ?? undefined }" v-model="text.title" maxlength="60" :required="lang === 'ko'" :placeholder="lang === 'ko' ? undefined : form.title"></label>
+            <label class="ad-field"><span>그룹 부제</span><input v-model="text.sub_title" maxlength="200" :placeholder="lang === 'ko' ? undefined : form.sub_title"></label>
           </div>
           <fieldset class="ad-group__pick">
             <legend>묶을 포트폴리오 <span class="ad-muted">{{ form.project_ids.length }}</span></legend>

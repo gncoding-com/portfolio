@@ -4,6 +4,20 @@ import { join } from 'node:path'
 
 export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 })
 
+/** 한 트랜잭션으로 실행한다. 중간에 오류가 나면 모두 되돌린다 */
+export async function transaction<T>(run: (db: pg.PoolClient) => Promise<T>): Promise<T> {
+  const db = await pool.connect()
+  try {
+    await db.query('BEGIN')
+    const out = await run(db)
+    await db.query('COMMIT')
+    return out
+  } catch (e) {
+    await db.query('ROLLBACK').catch(() => {})
+    throw e
+  } finally { db.release() }
+}
+
 /** migrations/*.sql 을 이름 순서대로 한 번씩 실행한다 */
 export async function migrate(dir: string) {
   const client = await pool.connect()

@@ -3,15 +3,16 @@ import cookie from '@fastify/cookie'
 import multipart from '@fastify/multipart'
 import sharp from 'sharp'
 import { fileURLToPath } from 'node:url'
-import { pool, migrate } from './db.ts'
+import { pool, migrate, transaction } from './db.ts'
 import { addSample, seed } from './seed.ts'
 import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts'
-import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, parsePicks, pickedOptions, savePicks } from './options.ts'
+import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, optionNames, parsePicks, pickedOptions, saveOptionNames, savePicks } from './options.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
 import { systemStatus } from './system.ts'
 import { MAX_NOTE_CONTENT, MAX_NOTE_TITLE, NOTE_COLORS, addNote, canAttach, deleteNote, editNote, listNotes, moveNote, parseLayout } from './notes.ts'
-import type { HomeView, NoteColor, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReadmeType } from './types.ts'
+import { TR_LANGS, loadTranslations, localize, parseTranslations, saveTranslations, toLang } from './translations.ts'
+import type { HomeView, Lang, NoteColor, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReadmeType, TrLang } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4000)
@@ -19,12 +20,14 @@ const COOKIE = 'pf_session'
 const COOKIE_SECURE = process.env.COOKIE_SECURE === 'true'
 const MAX_IMAGE = 10 * 1024 * 1024
 const MAX_README = 200 * 1024
+// 폼 한 번에 다섯 언어의 본문이 함께 온다 (JSON 으로 싸면서 조금 늘어난다)
+const MAX_FORM = 2 * 1024 * 1024
 // 회원가입은 여기 적힌 이메일만 할 수 있다 (쉼표로 구분). 비어 있으면 아무도 가입할 수 없다
 const SIGNUP_EMAILS = new Set((process.env.SIGNUP_ALLOWED_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, trustProxy: true, bodyLimit: 1024 * 1024 })
 await app.register(cookie)
-await app.register(multipart, { limits: { fileSize: MAX_IMAGE, files: 2, fields: 20, fieldSize: MAX_README + 1024 } })
+await app.register(multipart, { limits: { fileSize: MAX_IMAGE, files: 2, fields: 20, fieldSize: MAX_FORM } })
 
 // ---------- 공개 데이터 ----------
 
@@ -37,7 +40,7 @@ const names = (v: Option[]) => v.map((o) => o.name)
 
 const DEFAULT_SITE_TITLE = '포트폴리오'
 interface Site { user: string; site: { title: string; subTitle: string; homeView: HomeView }; profile: Profile; projects: Project[] }
-// 사용자별 공개 데이터 (열쇠: 사용자 id)
+// 사용자별, 언어별 공개 데이터 (열쇠: 사용자 id:언어)
 const cache = new Map<string, Site>()
 const invalidate = () => cache.clear()
 
@@ -68,29 +71,33 @@ function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: Proj
   }
 }
 
-/** 닉네임으로 그 사람의 사이트 내용을 읽는다. 없는 닉네임이면 null (대소문자는 구분하지 않는다) */
-async function loadSite(name: string): Promise<Site | null> {
+/** 닉네임으로 그 사람의 사이트 내용을 고른 언어로 읽는다. 없는 닉네임이면 null (대소문자는 구분하지 않는다) */
+async function loadSite(name: string, lang: Lang): Promise<Site | null> {
   const { rows: [u] } = await pool.query<{ id: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; contact_email: string }>(
     'SELECT id, name, site_title, site_sub_title, home_view, github, contact_email FROM users WHERE lower(name) = lower($1) AND NOT deleted', [name])
   if (!u) return null
-  const hit = cache.get(u.id)
+  const key = `${u.id}:${lang}`
+  const hit = cache.get(key)
   if (hit) return hit
   const [{ rows }, { rows: logRows }, groups] = await Promise.all([
     pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE created_by = $1 AND NOT deleted AND active ORDER BY sort_order, id DESC`, [u.id]),
     // 작업일지는 날짜순 (같은 날이면 등록순)
     pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE NOT deleted AND active AND portfolio_id IN (SELECT id FROM portfolios WHERE created_by = $1) ORDER BY processes.target_date, id`, [u.id]),
-    groupsByPortfolio(u.id),
+    groupsByPortfolio(u.id, lang),
   ])
-  const picked = await pickedOptions(rows.map((r) => r.id))
+  const picked = await pickedOptions(rows.map((r) => r.id), lang)
+  const [trP, trL, trS] = lang === 'ko' ? [] : await Promise.all([
+    loadTranslations('portfolio', rows.map((r) => r.id)), loadTranslations('log', logRows.map((l) => l.id)), loadTranslations('site', [u.id])])
+  const head = localize('site', u, trS?.get(Number(u.id)), lang)
   const logsOf = new Map<string, ProjectLog[]>()
-  for (const l of logRows) logsOf.set(l.portfolio_id, [...(logsOf.get(l.portfolio_id) ?? []), toLog(l)])
+  for (const l of logRows) logsOf.set(l.portfolio_id, [...(logsOf.get(l.portfolio_id) ?? []), toLog(localize('log', l, trL?.get(Number(l.id)), lang))])
   const site: Site = {
     user: u.name,
-    site: { title: u.site_title || DEFAULT_SITE_TITLE, subTitle: u.site_sub_title, homeView: u.home_view },
+    site: { title: head.site_title || DEFAULT_SITE_TITLE, subTitle: head.site_sub_title, homeView: u.home_view },
     profile: { github: isUrl(u.github) ? u.github : '', email: u.contact_email },
-    projects: rows.map((r) => toProject(r, picked.get(Number(r.id))!, logsOf.get(r.id), groups.get(Number(r.id)))),
+    projects: rows.map((r) => toProject(localize('portfolio', r, trP?.get(Number(r.id)), lang), picked.get(Number(r.id))!, logsOf.get(r.id), groups.get(Number(r.id)))),
   }
-  cache.set(u.id, site)
+  cache.set(key, site)
   return site
 }
 
@@ -103,9 +110,9 @@ app.get('/api/health', async () => {
 app.get('/api/users', async () =>
   (await pool.query<{ user: string; email: string }>('SELECT name AS "user", email FROM users WHERE NOT deleted ORDER BY id')).rows)
 
-// 사이트는 사람마다 따로 연다 (/<닉네임>)
-app.get<{ Params: { name: string } }>('/api/users/:name/projects', async (req, reply) =>
-  (await loadSite(req.params.name)) ?? reply.code(404).send({ message: '없는 주소예요' }))
+// 사이트는 사람마다 따로 연다 (/<닉네임>). lang 을 주지 않으면 한국어(원문)
+app.get<{ Params: { name: string }; Querystring: { lang?: string } }>('/api/users/:name/projects', async (req, reply) =>
+  (await loadSite(req.params.name, toLang(req.query.lang))) ?? reply.code(404).send({ message: '없는 주소예요' }))
 
 // 썸네일은 DB에 base64 로 들어 있고, 화면에는 이미지 주소로 내려준다
 app.get<{ Params: { id: string; name: string } }>('/media/:id/:name', async (req, reply) => {
@@ -239,6 +246,7 @@ app.get('/api/auth/me', async (req, reply) => {
 app.register(async (admin) => {
   admin.addHook('preHandler', requireAdmin)
   // 작업일지는 속한 포트폴리오의 주인 것이다
+  const TEXT_LIMITS = { title: { label: '제목', max: 120 }, sub_title: { label: '부제', max: 200 }, readme: { label: 'README', max: MAX_README }, content: { label: '내용', max: MAX_README } }
   const MY_LOG = (me: string) => `portfolio_id IN (SELECT id FROM portfolios WHERE created_by = ${me})`
 
   admin.get('/api/admin/projects', async (req) => {
@@ -262,12 +270,13 @@ app.register(async (admin) => {
     return {
       id: Number(r.id), title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type,
       site_url: r.site_url, repository_url: r.repository_url, options: (await pickedOptions([r.id])).get(Number(r.id))!,
+      translations: (await loadTranslations('portfolio', [r.id])).get(Number(r.id))!,
       thumbnail: `/media/${r.id}/thumbnail?v=${r.updated_at.getTime()}`,
     }
   })
 
   // 폼: 제목, 부제, README(md/html), 사이트 주소, 저장소 주소, 썸네일,
-  // options(분류와 기술에서 고른 선택지 id: {category, dev, design, infra}). id 가 있으면 수정
+  // options(분류와 기술에서 고른 선택지 id: {category, dev, design, infra}), translations({en: {title, sub_title, readme, readme_type}, ...}). id 가 있으면 수정
   admin.post('/api/admin/projects', async (req, reply) => {
     const fields: Record<string, string> = {}
     let thumb: Buffer | null = null
@@ -301,6 +310,9 @@ app.register(async (admin) => {
     if (!README_TYPES.includes(readmeType)) errors.push('README 형식은 md 또는 html 이어야 해요')
     if (site && !isUrl(site)) errors.push('사이트 주소는 http(s) 주소여야 해요')
     if (repository && !isUrl(repository)) errors.push('저장소 주소는 http(s) 주소여야 해요')
+    let rawTr: unknown
+    try { rawTr = fields.translations === undefined ? undefined : JSON.parse(fields.translations) } catch { rawTr = null }
+    const translations = parseTranslations('portfolio', rawTr, TEXT_LIMITS, errors)
     if (!picks.some((p) => p.kind === 'category')) errors.push('분류를 하나 이상 골라 주세요')
     if (!id && !thumb) errors.push('썸네일을 넣어 주세요')
     if (!errors.length && !(await canPick(me, picks, id))) errors.push('고를 수 없는 분류나 기술이 있어요. 새로 고친 뒤 다시 해 주세요')
@@ -313,10 +325,7 @@ app.register(async (admin) => {
     }
 
     const values = [title, subTitle, readme, readmeType, site, repository, me, thumbB64]
-    const db = await pool.connect()
-    let saved: string | undefined
-    try {
-      await db.query('BEGIN')
+    const saved = await transaction(async (db) => {
       const r = id
         ? await db.query<{ id: string }>(
           `UPDATE portfolios SET title = $1, sub_title = $2, readme = $3, readme_type = $4, site_url = $5, repository_url = $6,
@@ -326,13 +335,13 @@ app.register(async (admin) => {
           // 새 포트폴리오는 맨 앞에 놓는다
           `INSERT INTO portfolios (title, sub_title, readme, readme_type, site_url, repository_url, created_by, updated_by, thumbnail, sort_order)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, (SELECT COALESCE(MIN(sort_order), 1) - 1 FROM portfolios WHERE created_by = $7 AND NOT deleted)) RETURNING id`, values)
-      saved = r.rows[0]?.id
-      if (saved) await savePicks(db, saved, picks.map((p) => p.id))
-      await db.query('COMMIT')
-    } catch (e) {
-      await db.query('ROLLBACK').catch(() => {})
-      throw e
-    } finally { db.release() }
+      const row = r.rows[0]
+      if (row) {
+        await savePicks(db, row.id, picks.map((p) => p.id))
+        await saveTranslations(db, 'portfolio', row.id, translations)
+      }
+      return row?.id
+    })
     if (!saved) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     invalidate()
     return { ok: true, id: Number(saved) }
@@ -449,11 +458,12 @@ app.register(async (admin) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     // 관리 화면에서는 최근 날짜가 위로 온다
     const { rows } = await pool.query<LogRow & { active: boolean }>(`SELECT ${LOG_COLUMNS}, active FROM processes WHERE portfolio_id = $1 AND ${MY_LOG('$2')} AND NOT deleted ORDER BY processes.target_date DESC, id DESC`, [req.params.id, userOf(req).id])
-    return { logs: rows.map((r) => ({ id: Number(r.id), title: r.title, sub_title: r.sub_title, content: r.content, readme_type: r.readme_type, target_date: r.target_date, active: r.active })) }
+    const tr = await loadTranslations('log', rows.map((r) => r.id))
+    return { logs: rows.map((r) => ({ translations: tr.get(Number(r.id))!, id: Number(r.id), title: r.title, sub_title: r.sub_title, content: r.content, readme_type: r.readme_type, target_date: r.target_date, active: r.active })) }
   })
 
   // 추가(id 없음) 또는 수정(id 있음)
-  admin.post<{ Body: { id?: number; portfolio_id?: number; title?: string; sub_title?: string; content?: string; readme_type?: string; target_date?: string } }>('/api/admin/logs', async (req, reply) => {
+  admin.post<{ Body: { id?: number; portfolio_id?: number; title?: string; sub_title?: string; content?: string; readme_type?: string; target_date?: string; translations?: unknown } }>('/api/admin/logs', { bodyLimit: MAX_FORM }, async (req, reply) => {
     const b = req.body ?? {}
     const id = Number(b.id ?? 0), portfolioId = Number(b.portfolio_id ?? 0)
     const title = String(b.title ?? '').trim(), sub = String(b.sub_title ?? '').trim()
@@ -466,23 +476,22 @@ app.register(async (admin) => {
     if (!(README_TYPES as readonly string[]).includes(type)) errors.push('내용 형식은 md 또는 html 이어야 해요')
     if (Buffer.byteLength(content) > MAX_README) errors.push('내용이 너무 길어요 (200KB까지)')
     if (!Number.isSafeInteger(id) || id < 0 || !Number.isSafeInteger(portfolioId) || portfolioId < 0) errors.push('요청이 올바르지 않아요')
+    const translations = parseTranslations('log', b.translations, TEXT_LIMITS, errors)
     if (errors.length) return reply.code(422).send({ errors })
     const me = userOf(req).id
-    let saved: string | undefined
-    if (id) {
-      const r = await pool.query<{ id: string }>(
-        `UPDATE processes SET title = $1, sub_title = $2, content = $3, readme_type = $4, target_date = $5, updated_by = $6, updated_at = now()
-          WHERE id = $7 AND ${MY_LOG('$6')} AND NOT deleted RETURNING id`, [title, sub, content, type, date, me, id])
-      saved = r.rows[0]?.id
-      if (!saved) return reply.code(404).send({ message: '작업일지가 없어요' })
-    } else {
-      const r = await pool.query<{ id: string }>(
-        `INSERT INTO processes (portfolio_id, title, sub_title, content, readme_type, target_date, created_by, updated_by)
-         SELECT p.id, $2, $3, $4, $5, $6, $7, $7 FROM portfolios p WHERE p.id = $1 AND p.created_by = $7 AND NOT p.deleted RETURNING id`,
-        [portfolioId, title, sub, content, type, date, me])
-      saved = r.rows[0]?.id
-      if (!saved) return reply.code(404).send({ message: '포트폴리오가 없어요' })
-    }
+    const saved = await transaction(async (db) => {
+      const r = id
+        ? await db.query<{ id: string }>(
+          `UPDATE processes SET title = $1, sub_title = $2, content = $3, readme_type = $4, target_date = $5, updated_by = $6, updated_at = now()
+            WHERE id = $7 AND ${MY_LOG('$6')} AND NOT deleted RETURNING id`, [title, sub, content, type, date, me, id])
+        : await db.query<{ id: string }>(
+          `INSERT INTO processes (portfolio_id, title, sub_title, content, readme_type, target_date, created_by, updated_by)
+           SELECT p.id, $2, $3, $4, $5, $6, $7, $7 FROM portfolios p WHERE p.id = $1 AND p.created_by = $7 AND NOT p.deleted RETURNING id`,
+          [portfolioId, title, sub, content, type, date, me])
+      if (r.rows[0]) await saveTranslations(db, 'log', r.rows[0].id, translations)
+      return r.rows[0]?.id
+    })
+    if (!saved) return reply.code(404).send({ message: id ? '작업일지가 없어요' : '포트폴리오가 없어요' })
     invalidate()
     return { ok: true, id: Number(saved) }
   })
@@ -496,7 +505,9 @@ app.register(async (admin) => {
   })
 
   // 메인 왼쪽 위 제목·부제와 처음 열 때의 보기 방식 (내 계정의 site_title, site_sub_title, home_view)
-  admin.put<{ Body: { site_title?: string; site_sub_title?: string; home_view?: string } }>('/api/admin/site', async (req, reply) => {
+  const SITE_LIMITS = { site_title: { label: '제목', max: 40 }, site_sub_title: { label: '부제', max: 120 } }
+  admin.get('/api/admin/site', async (req) => ({ translations: (await loadTranslations('site', [userOf(req).id])).get(userOf(req).id)! }))
+  admin.put<{ Body: { site_title?: string; site_sub_title?: string; home_view?: string; translations?: unknown } }>('/api/admin/site', async (req, reply) => {
     const title = String(req.body?.site_title ?? '').trim()
     const sub = String(req.body?.site_sub_title ?? '').trim()
     const view = String(req.body?.home_view ?? '')
@@ -505,9 +516,13 @@ app.register(async (admin) => {
     if (title.length > 40) errors.push('제목은 40자까지 넣을 수 있어요')
     if (sub.length > 120) errors.push('부제는 120자까지 넣을 수 있어요')
     if (view !== 'list' && view !== 'grid') errors.push('기본 보기는 리스트 또는 그리드여야 해요')
+    const translations = parseTranslations('site', req.body?.translations, SITE_LIMITS, errors)
     if (errors.length) return reply.code(422).send({ errors })
     const me = userOf(req).id
-    await pool.query('UPDATE users SET site_title = $1, site_sub_title = $2, home_view = $3, updated_by = $4, updated_at = now() WHERE id = $4', [title, sub, view, me])
+    await transaction(async (db) => {
+      await db.query('UPDATE users SET site_title = $1, site_sub_title = $2, home_view = $3, updated_by = $4, updated_at = now() WHERE id = $4', [title, sub, view, me])
+      await saveTranslations(db, 'site', me, translations)
+    })
     invalidate()
     return { ok: true, site_title: title, site_sub_title: sub, home_view: view }
   })
@@ -524,6 +539,19 @@ app.register(async (admin) => {
 
   // ---------- 분류·기술 선택지 (options, 내 것만) ----------
   admin.get('/api/admin/options', async (req) => listOptions(userOf(req).id))
+
+  // 분류·기술 이름의 번역. 저장은 한 언어씩: {lang, names: {선택지 id: 이름}} (빈 이름이면 그 번역을 지운다)
+  admin.get('/api/admin/options/names', async (req) => optionNames(userOf(req).id))
+  admin.put<{ Body: { lang?: unknown; names?: unknown } }>('/api/admin/options/names', async (req, reply) => {
+    const lang = req.body?.lang as TrLang, raw = req.body?.names
+    if (!TR_LANGS.includes(lang) || !raw || typeof raw !== 'object') return reply.code(400).send({ message: '번역을 읽을 수 없어요' })
+    const list = Object.entries(raw).map(([id, name]) => ({ id: Number(id), name: String(name ?? '').trim() }))
+    if (list.some((n) => !Number.isSafeInteger(n.id) || n.id <= 0)) return reply.code(400).send({ message: '번역을 읽을 수 없어요' })
+    if (list.some((n) => n.name.length > MAX_OPTION_NAME)) return reply.code(422).send({ errors: [`이름은 ${MAX_OPTION_NAME}자까지 넣을 수 있어요`] })
+    await saveOptionNames(userOf(req).id, lang, list)
+    invalidate()
+    return { ok: true }
+  })
 
   // 추가. 같은 이름이 있으면 새로 만들지 않고 그것을 돌려준다
   admin.post<{ Body: { kind?: unknown; name?: unknown } }>('/api/admin/options', async (req, reply) => {
@@ -547,7 +575,8 @@ app.register(async (admin) => {
   admin.get('/api/admin/groups', async (req) => ({ groups: await listGroups(userOf(req).id) }))
 
   // 추가(id 없음) 또는 수정(id 있음). project_ids 는 묶을 포트폴리오 전부를 보낸다
-  admin.post<{ Body: { id?: unknown; title?: unknown; sub_title?: unknown; project_ids?: unknown } }>('/api/admin/groups', async (req, reply) => {
+  const GROUP_LIMITS = { title: { label: '그룹 제목', max: MAX_GROUP_TITLE }, sub_title: { label: '그룹 부제', max: MAX_GROUP_SUB } }
+  admin.post<{ Body: { id?: unknown; title?: unknown; sub_title?: unknown; project_ids?: unknown; translations?: unknown } }>('/api/admin/groups', async (req, reply) => {
     const b = req.body ?? {}
     const id = Number(b.id ?? 0)
     const title = String(b.title ?? '').trim(), sub = String(b.sub_title ?? '').trim()
@@ -559,8 +588,9 @@ app.register(async (admin) => {
     if (title.length > MAX_GROUP_TITLE) errors.push(`그룹 제목은 ${MAX_GROUP_TITLE}자까지 넣을 수 있어요`)
     if (sub.length > MAX_GROUP_SUB) errors.push(`그룹 부제는 ${MAX_GROUP_SUB}자까지 넣을 수 있어요`)
     if (!ids.every(isId) || new Set(ids).size !== ids.length) errors.push('묶을 포트폴리오를 다시 골라 주세요')
+    const translations = parseTranslations('group', b.translations, GROUP_LIMITS, errors)
     if (errors.length) return reply.code(422).send({ errors })
-    const saved = await saveGroup(userOf(req).id, { id, title, sub_title: sub, project_ids: ids as number[] })
+    const saved = await saveGroup(userOf(req).id, { id, title, sub_title: sub, project_ids: ids as number[], translations })
     if (saved === null) return reply.code(404).send({ message: '그룹이 없어요' })
     if (saved === 'conflict') return reply.code(409).send({ message: '이미 다른 그룹에 있거나 삭제된 포트폴리오가 있어요. 새로 고친 뒤 다시 해 주세요' })
     invalidate()

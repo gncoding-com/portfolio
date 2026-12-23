@@ -2,6 +2,7 @@
 import type { Project } from '~~/shared/types'
 
 const props = defineProps<{ project: Project; active: boolean }>()
+const t = useT()
 const el = ref<HTMLElement>()
 // iframe은 README가 접히거나 영역이 화면에 들어올 때 불러온다
 const load = ref(props.active)
@@ -18,27 +19,27 @@ const iframeLoaded = ref(false)
 
 <template>
   <section ref="el" class="pf-viewport" :class="`is-${project.embed}`" aria-labelledby="viewport-title">
-    <h2 id="viewport-title" class="sr-only" tabindex="-1">{{ project.title }} 실행 화면</h2>
+    <h2 id="viewport-title" class="sr-only" tabindex="-1">{{ project.title }} {{ t('live') }}</h2>
     <template v-if="project.embed === 'iframe' && project.links.demo">
       <iframe
-        v-if="load" :src="project.links.demo" :title="`${project.title} 실행 화면`"
+        v-if="load" :src="project.links.demo" :title="`${project.title} ${t('live')}`"
         class="pf-viewport__frame" :class="{ 'is-loaded': iframeLoaded }"
         allow="fullscreen; autoplay; gamepad; clipboard-write" referrerpolicy="no-referrer-when-downgrade"
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-pointer-lock allow-downloads"
         @load="iframeLoaded = true"
       />
-      <p class="pf-viewport__hint">화면이 비어 있으면 이 사이트가 다른 사이트 안에서 열리는 것을 막아 둔 거예요. 새 탭에서 열어 주세요.</p>
+      <p class="pf-viewport__hint">{{ t('frameHint') }}</p>
     </template>
 
     <video v-else-if="project.embed === 'video' && project.video" class="pf-viewport__video" :src="project.video" :poster="project.screenshot ?? undefined" controls playsinline preload="metadata" />
 
     <div v-else-if="project.embed !== 'none'" class="pf-viewport__shot">
-      <img :src="project.screenshot ?? project.thumbnail" :alt="`${project.title} 화면`">
+      <img :src="project.screenshot ?? project.thumbnail" :alt="`${project.title} ${t('screen')}`">
     </div>
 
     <div v-else class="pf-viewport__none">
-      <p>이 프로젝트는 띄워 볼 화면이 없어요.</p>
-      <a v-if="project.links.github" :href="project.links.github" target="_blank" rel="noopener noreferrer" class="pf-btn"><Icon name="github" />GitHub에서 코드 보기</a>
+      <p>{{ t('noScreen') }}</p>
+      <a v-if="project.links.github" :href="project.links.github" target="_blank" rel="noopener noreferrer" class="pf-btn"><Icon name="github" />{{ t('githubCode') }}</a>
     </div>
   </section>
 </template>

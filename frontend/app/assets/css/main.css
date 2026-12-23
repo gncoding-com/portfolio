@@ -72,6 +72,10 @@ body {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+/* 일본어와 중국어는 띄어쓰기가 없어 글자 사이에서 줄을 바꾸고, 한자는 그 언어의 글꼴로 보여 준다 */
+:lang(ja) body, :lang(zh) body { word-break: normal; }
+:lang(ja) body { font-family: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', 'Noto Sans CJK JP', 'Pretendard Variable', system-ui, sans-serif; }
+:lang(zh) body { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', 'Pretendard Variable', system-ui, sans-serif; }
 ::selection { background: var(--blue-100); color: var(--ink); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 a { color: inherit; text-underline-offset: 0.2em; }
@@ -128,6 +132,16 @@ body:has(.pf--gallery) { background: var(--surface); }
   .pf-intro__links.is-pair.is-list a + a { top: 32px; right: 0; transition: color 0.2s var(--quint), top 0.4s cubic-bezier(0.65, 0, 0.35, 1), right 0.45s cubic-bezier(0.65, 0, 0.35, 1) 0.25s; }
 }
 @media (prefers-reduced-motion: reduce) { .pf-intro__links.is-pair a + a, .pf-intro__links.is-pair.is-list a + a { transition: none; } }
+
+/* 언어 고르기 (components/LangPicker.vue): 메인은 제목 줄의 오른쪽 위, 상세는 '전체 보기' 오른쪽 */
+.pf-lang { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; height: 40px; padding: 0 10px; border-radius: var(--r-md); color: var(--ink-2); font-size: 0.875rem; font-weight: 500; white-space: nowrap; transition: background-color 0.2s var(--quint), color 0.2s var(--quint); }
+.pf-lang:hover { background: var(--fill); color: var(--ink); }
+.pf-lang:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pf-lang .icon { width: 16px; height: 16px; }
+.pf-lang select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font: inherit; cursor: pointer; }
+.pf-lang option { color: var(--ink); background: var(--surface); }
+.pf-nav__top .pf-lang { padding: 0 8px; font-size: 0.8125rem; }
+.pf-intro .pf-lang { align-self: flex-start; margin-right: -10px; }
 
 .pf-empty { color: var(--ink-3); }
 .pf-cards { list-style: none; margin: 0; padding: 0; position: relative; }
@@ -251,7 +265,8 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf--detail .pf-nav { position: relative; z-index: 1; overflow-y: auto; padding: 20px 12px 32px; overscroll-behavior: contain; }
 .pf.is-animating .pf-nav { overflow: visible; }
 .pf.is-animating .pf-card { z-index: 2; }
-.pf-nav__all { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin-bottom: 12px; border-radius: var(--r-md); color: var(--ink-2); font-weight: 600; font-size: 0.9375rem; text-decoration: none; }
+.pf-nav__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.pf-nav__all { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: var(--r-md); color: var(--ink-2); font-weight: 600; font-size: 0.9375rem; white-space: nowrap; text-decoration: none; }
 .pf-nav__all:hover { background: var(--fill); color: var(--ink); }
 .pf--detail .pf-cards { display: flex; flex-direction: column; gap: 0; }
 /* 사이드바 항목: 바탕 없이 글자로만 구분한다. 고르지 않은 항목은 조금 작고, 올리면 크기만 돌아온다 (색은 그대로) */
@@ -537,7 +552,8 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
   .pf--detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .pf-listbg { inset: 0 0 auto 0; width: auto; height: 56px; border-right: 0; border-bottom: 1px solid var(--line); transform-origin: top center; }
   .pf--detail .pf-nav { display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden; padding: 8px 12px; height: 56px; scrollbar-width: none; }
-  .pf-nav__all { margin: 0; flex: none; }
+  .pf-nav__top { margin: 0; flex: none; }
+  .pf-nav__top .pf-lang { width: 40px; justify-content: center; padding: 0; font-size: 0; gap: 0; }
   .pf-nav__all { font-size: 0; gap: 0; width: 40px; justify-content: center; padding: 0; }
   .pf--detail .pf-cards { flex-direction: row; }
   .pf--detail .pf-card { flex: none; }

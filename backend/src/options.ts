@@ -2,7 +2,7 @@
 // 선택지는 사용자마다 따로 가진다: 읽기, 추가, 삭제, 고르기 모두 created_by 로 거른다.
 import type pg from 'pg'
 import { pool } from './db.ts'
-import type { Option, OptionKind, Options } from './types.ts'
+import type { Lang, Option, OptionKind, Options, TrLang } from './types.ts'
 
 export const OPTION_KINDS: OptionKind[] = ['category', 'dev', 'design', 'infra']
 export const DEFAULT_CATEGORIES = ['소프트웨어', '디자인', '하드웨어']
@@ -23,14 +23,37 @@ export async function listOptions(owner: number): Promise<Options> {
 }
 
 /** 포트폴리오별로 고른 선택지 (고른 순서). 목록에서 지운 선택지도 이미 고른 포트폴리오에는 그대로 나온다 */
-export async function pickedOptions(portfolioIds: (string | number)[]): Promise<Map<number, Options>> {
+export async function pickedOptions(portfolioIds: (string | number)[], lang: Lang = 'ko'): Promise<Map<number, Options>> {
   const out = new Map(portfolioIds.map((id) => [Number(id), empty()]))
   if (!portfolioIds.length) return out
   const { rows } = await pool.query<OptionRow & { portfolio_id: string }>(
-    `SELECT x.portfolio_id, o.id, o.kind, o.name FROM portfolio_options x JOIN options o ON o.id = x.option_id
-      WHERE x.portfolio_id = ANY($1::bigint[]) ORDER BY x.portfolio_id, x.sort_order, o.id`, [portfolioIds])
+    // 이름은 고른 언어, 영어, 한국어(원문) 순서로 처음 있는 것
+    `SELECT x.portfolio_id, o.id, o.kind,
+            CASE WHEN $2 = 'ko' THEN o.name ELSE COALESCE(
+              (SELECT t.name FROM option_translations t WHERE t.option_id = o.id AND t.lang = $2),
+              (SELECT t.name FROM option_translations t WHERE t.option_id = o.id AND t.lang = 'en'), o.name) END AS name
+       FROM portfolio_options x JOIN options o ON o.id = x.option_id
+      WHERE x.portfolio_id = ANY($1::bigint[]) ORDER BY x.portfolio_id, x.sort_order, o.id`, [portfolioIds, lang])
   for (const r of rows) out.get(Number(r.portfolio_id))![r.kind].push({ id: Number(r.id), name: r.name })
   return out
+}
+
+/** 내 선택지 이름의 번역: {언어: {선택지 id: 이름}} */
+export async function optionNames(owner: number): Promise<Partial<Record<TrLang, Record<string, string>>>> {
+  const { rows } = await pool.query<{ option_id: string; lang: TrLang; name: string }>(
+    'SELECT t.option_id, t.lang, t.name FROM option_translations t JOIN options o ON o.id = t.option_id WHERE o.created_by = $1 AND NOT o.deleted', [owner])
+  const out: Partial<Record<TrLang, Record<string, string>>> = {}
+  for (const r of rows) (out[r.lang] ??= {})[r.option_id] = r.name
+  return out
+}
+
+/** 한 언어의 선택지 이름을 저장한다. 빈 이름은 번역을 지운다. 내 선택지가 아닌 것은 건너뛴다 */
+export async function saveOptionNames(owner: number, lang: TrLang, names: { id: number; name: string }[]) {
+  await pool.query(
+    `WITH v AS (SELECT v.id, v.name FROM unnest($3::bigint[], $4::text[]) AS v(id, name) JOIN options o ON o.id = v.id AND o.created_by = $1),
+          gone AS (DELETE FROM option_translations t USING v WHERE t.option_id = v.id AND t.lang = $2 AND v.name = '')
+     INSERT INTO option_translations (option_id, lang, name) SELECT id, $2, name FROM v WHERE name <> ''
+     ON CONFLICT (option_id, lang) DO UPDATE SET name = excluded.name`, [owner, lang, names.map((n) => n.id), names.map((n) => n.name)])
 }
 
 /** 선택지를 추가한다. 같은 이름이 있으면 그것을, 지운 적이 있으면 되살려서 돌려준다 */

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { HomeView, Option, OptionKind, Options, Project, ReadmeType } from '~~/shared/types'
+import type { HomeView, Lang, Option, OptionKind, Options, Project, ReadmeType, Translations } from '~~/shared/types'
 import type { PreviewPost } from '~/components/PreviewModal.vue'
 
 useSeoMeta({ title: '포트폴리오 관리', robots: 'noindex, nofollow' })
@@ -63,7 +63,14 @@ function loadAll() {
   refreshSite().catch(handleAuth)
   loadOptions()
   loadTrash()
+  loadSiteTr()
 }
+// ---------- 언어별 입력 ----------
+// 폼의 글 칸은 고른 언어의 글을 보여 준다. ko 는 원문이고 나머지는 번역(tr)이다. 썸네일, 주소, 기술 같은 칸은 언어와 상관없이 하나다.
+const POST_FIELDS = ['title', 'sub_title', 'readme'] as const
+const LOG_FIELDS = ['title', 'sub_title', 'content'] as const
+const SITE_FIELDS = ['site_title', 'site_sub_title'] as const
+const EMPTY_TR = '비워 두면 영어, 그것도 없으면 한국어 본문으로 보여요.'
 
 // ---------- 분류·기술 선택지 (내 것만) ----------
 const options = reactive<Options>({ category: [], dev: [], design: [], infra: [] })
@@ -216,14 +223,17 @@ onBeforeUnmount(() => {
 // ---------- 작업 일지 ----------
 // 포트폴리오 줄의 '작업 일지' 버튼을 누르면 그 줄 아래로 일지 카드가 펼쳐진다.
 // 맨 위의 + 카드나 기존 카드의 '수정'을 누르면 그 카드가 그 자리에서 입력 폼이 된다.
-interface LogItem { id: number; title: string; sub_title: string; content: string; readme_type: ReadmeType; target_date: string; active: boolean }
+interface LogItem { id: number; title: string; sub_title: string; content: string; readme_type: ReadmeType; target_date: string; active: boolean; translations: Translations }
 const NEW_LOG = -1
 const logsFor = ref(0) // 일지를 펼친 포트폴리오 id (0이면 닫힘)
 const logItems = ref<LogItem[]>([])
 const logState = reactive({ loading: false, editing: 0, busy: false, errors: [] as string[] }) // editing: 0 없음, -1 새 일지, 그 밖에는 수정 중인 일지 id
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
-const blankLog = () => ({ title: '', sub_title: '', target_date: today(), readme_type: 'md' as ReadmeType, content: '' })
+const blankLog = () => ({ title: '', sub_title: '', target_date: today(), readme_type: 'md' as ReadmeType, content: '', tr: editableBodyTr(LOG_FIELDS, 'content', 'md') })
 const logForm = reactive(blankLog())
+const logLang = ref<Lang>('ko')
+const logText = computed(() => (logLang.value === 'ko' ? logForm : logForm.tr[logLang.value]))
+watch(logLang, (l) => { if (l !== 'ko' && !logForm.tr[l].content) logForm.tr[l].readme_type = logForm.readme_type })
 const logCards = computed(() => [{ id: NEW_LOG } as Partial<LogItem> & { id: number }, ...logItems.value])
 async function loadLogs() {
   if (!logsFor.value) return
@@ -241,14 +251,17 @@ async function toggleLogs(id: number) {
   await loadLogs()
 }
 function openLogForm(item?: LogItem) {
-  Object.assign(logForm, item ? { title: item.title, sub_title: item.sub_title, target_date: item.target_date, readme_type: item.readme_type, content: item.content } : blankLog())
+  Object.assign(logForm, item ? { title: item.title, sub_title: item.sub_title, target_date: item.target_date, readme_type: item.readme_type, content: item.content, tr: editableBodyTr(LOG_FIELDS, 'content', item.readme_type, item.translations) } : blankLog())
+  logLang.value = 'ko'
   logState.errors = []
   logState.editing = item ? item.id : NEW_LOG
 }
 async function saveLog() {
+  if (!logForm.title.trim()) { logLang.value = 'ko'; logState.errors = ['한국어 제목을 넣어 주세요']; return }
   logState.busy = true; logState.errors = []
+  const { tr, ...log } = logForm
   try {
-    await adminFetch('/api/admin/logs', { method: 'POST', body: { id: logState.editing > 0 ? logState.editing : undefined, portfolio_id: logsFor.value, ...logForm } })
+    await adminFetch('/api/admin/logs', { method: 'POST', body: { id: logState.editing > 0 ? logState.editing : undefined, portfolio_id: logsFor.value, ...log, translations: tr } })
     logState.editing = 0
     await loadLogs()
     refreshSite()
@@ -309,8 +322,13 @@ const blank = () => ({
   id: 0, title: '', sub_title: '', readme_type: 'md' as ReadmeType, readme: README_TEMPLATE,
   site_url: '', repository_url: '', thumbnail: null as File | null,
   picked: { category: [], dev: [], design: [], infra: [] } as Options,
+  tr: editableBodyTr(POST_FIELDS, 'readme', 'md'),
 })
 const form = reactive(blank())
+const formLang = ref<Lang>('ko')
+const formText = computed(() => (formLang.value === 'ko' ? form : form.tr[formLang.value]))
+// 아직 번역 본문이 없으면 형식(Markdown/HTML)은 원문을 따라간다
+watch(formLang, (l) => { if (l !== 'ko' && !form.tr[l].readme) form.tr[l].readme_type = form.readme_type })
 const formState = reactive({ errors: [] as string[], busy: false, saved: 0, fetching: false })
 const thumbPreview = ref<string | null>(null)
 const thumbSaved = ref<string | null>(null) // 수정할 때, 이미 저장되어 있는 썸네일 주소
@@ -319,6 +337,7 @@ const formEl = ref<HTMLElement>()
 
 function resetForm() {
   Object.assign(form, blank())
+  formLang.value = 'ko'
   formState.errors = []; formState.saved = 0
   thumbSaved.value = null
   showThumb(null)
@@ -327,10 +346,10 @@ function resetForm() {
 async function edit(id: number) {
   resetForm()
   try {
-    const r = await adminFetch<{ id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options; thumbnail: string }>(`/api/admin/projects/${id}`)
+    const r = await adminFetch<{ id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options; translations: Translations; thumbnail: string }>(`/api/admin/projects/${id}`)
     Object.assign(form, {
       id: r.id, title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type, site_url: r.site_url, repository_url: r.repository_url,
-      picked: r.options,
+      picked: r.options, tr: editableBodyTr(POST_FIELDS, 'readme', r.readme_type, r.translations),
     })
     thumbSaved.value = r.thumbnail
     showThumb(null)
@@ -367,21 +386,24 @@ function clearThumb() {
 async function onReadmeFile(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
   if (!f) return
-  form.readme = await f.text()
-  form.readme_type = /\.html?$/i.test(f.name) ? 'html' : 'md'
+  formText.value.readme = await f.text()
+  formText.value.readme_type = /\.html?$/i.test(f.name) ? 'html' : 'md'
 }
 
 async function fetchReadme() {
   formState.fetching = true; formState.errors = []
   try {
     const r = await adminFetch<{ readme: string }>('/api/admin/readme', { query: { repo: form.repository_url } })
-    if (form.readme !== README_TEMPLATE && form.readme.trim() && !window.confirm('지금 입력한 README를 저장소의 README로 바꿀까요?')) return
-    form.readme = r.readme
-    form.readme_type = 'md'
+    const text = formText.value
+    if (text.readme !== README_TEMPLATE && text.readme.trim() && !window.confirm('지금 입력한 README를 저장소의 README로 바꿀까요?')) return
+    text.readme = r.readme
+    text.readme_type = 'md'
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) } finally { formState.fetching = false }
 }
 
 async function save() {
+  // 원문(한국어)은 꼭 있어야 한다. 다른 언어를 보고 있으면 빠진 칸이 보이게 한국어로 돌아간다
+  if (!form.title.trim() || !form.readme.trim()) { formLang.value = 'ko'; formState.errors = ['한국어 제목과 README를 넣어 주세요']; return }
   formState.busy = true; formState.errors = []; formState.saved = 0
   const fd = new FormData()
   if (form.id) fd.set('id', String(form.id))
@@ -392,6 +414,7 @@ async function save() {
   fd.set('site_url', form.site_url)
   fd.set('repository_url', form.repository_url)
   fd.set('options', JSON.stringify(Object.fromEntries(Object.entries(form.picked).map(([kind, list]) => [kind, list.map((o) => o.id)]))))
+  fd.set('translations', JSON.stringify(form.tr))
   if (form.thumbnail) fd.set('thumbnail', form.thumbnail)
   try {
     const r = await adminFetch<{ id: number }>('/api/admin/projects', { method: 'POST', body: fd })
@@ -403,11 +426,11 @@ async function save() {
 
 // ---------- 게시물 미리보기 (모달) ----------
 // 줄의 버튼은 저장된 내용을, 입력 폼의 버튼은 아직 저장하지 않은 내용을 보여준다. 본문은 서버가 공개 화면과 똑같이 변환한다.
-const preview = reactive({ open: false, kind: 'project' as PreviewPost['kind'], draft: false, error: '', post: null as PreviewPost | null })
+const preview = reactive({ open: false, kind: 'project' as PreviewPost['kind'], draft: false, error: '', lang: 'ko' as Lang, post: null as PreviewPost | null })
 let previewSeq = 0
-async function openPreview(kind: PreviewPost['kind'], draft: boolean, load: () => Promise<PreviewPost>) {
+async function openPreview(kind: PreviewPost['kind'], draft: boolean, load: () => Promise<PreviewPost>, lang: Lang = 'ko') {
   const seq = ++previewSeq
-  Object.assign(preview, { open: true, kind, draft, error: '', post: null })
+  Object.assign(preview, { open: true, kind, draft, lang, error: '', post: null })
   try {
     const post = await load()
     if (seq === previewSeq) preview.post = post
@@ -437,13 +460,18 @@ async function logPost(d: LogDraft): Promise<PreviewPost> {
   return { kind: 'log', log: { id: 0, title: d.title || '제목 없음', summary: d.sub_title, date: d.target_date, ...await render(d.content, d.readme_type) } }
 }
 const previewProject = (id: number) => openPreview('project', false, async () => projectPost(await adminFetch<ProjectDraft>(`/api/admin/projects/${id}`)))
-const previewForm = () => openPreview('project', true, () => projectPost({ ...form, options: form.picked }))
+const previewForm = () => openPreview('project', true, () => projectPost({ ...pickText(form, form.tr, formLang.value, POST_FIELDS, 'readme'), options: form.picked }), formLang.value)
 const previewLog = (l: LogItem) => openPreview('log', false, () => logPost(l))
-const previewLogForm = () => openPreview('log', true, () => logPost({ ...logForm }))
+const previewLogForm = () => openPreview('log', true, () => logPost(pickText(logForm, logForm.tr, logLang.value, LOG_FIELDS, 'content')), logLang.value)
 
 // ---------- 메인 화면 설정 (내 계정의 제목·부제, 기본 보기) + 연락처 ----------
 const HOME_VIEWS = [{ value: 'list', label: '리스트', icon: 'list' }, { value: 'grid', label: '그리드', icon: 'grid' }] as const
-const titles = reactive({ site_title: '', site_sub_title: '', home_view: 'list' as HomeView })
+const titles = reactive({ site_title: '', site_sub_title: '', home_view: 'list' as HomeView, tr: editableTr(SITE_FIELDS) })
+const siteLang = ref<Lang>('ko')
+const siteText = computed(() => (siteLang.value === 'ko' ? titles : titles.tr[siteLang.value]))
+async function loadSiteTr() {
+  try { titles.tr = editableTr(SITE_FIELDS, (await adminFetch<{ translations: Translations }>('/api/admin/site')).translations) } catch (e) { if (!handleAuth(e)) profileState.errors = errorList(e) }
+}
 const contact = reactive({ github: '', contact_email: '' })
 watch(me, (m) => {
   if (!m) return
@@ -452,9 +480,10 @@ watch(me, (m) => {
 }, { immediate: true })
 const profileState = reactive({ errors: [] as string[], saved: false, busy: false })
 async function saveProfile() {
+  if (!titles.site_title.trim()) { siteLang.value = 'ko'; profileState.errors = ['한국어 제목을 넣어 주세요']; return }
   profileState.busy = true; profileState.errors = []; profileState.saved = false
   try {
-    const r = await adminFetch<{ site_title: string; site_sub_title: string; home_view: HomeView }>('/api/admin/site', { method: 'PUT', body: { ...titles } })
+    const r = await adminFetch<{ site_title: string; site_sub_title: string; home_view: HomeView }>('/api/admin/site', { method: 'PUT', body: { site_title: titles.site_title, site_sub_title: titles.site_sub_title, home_view: titles.home_view, translations: titles.tr } })
     const c = await adminFetch<{ github: string; contact_email: string }>('/api/admin/profile', { method: 'PUT', body: { ...contact } })
     if (me.value) Object.assign(me.value, { site_title: r.site_title, site_sub_title: r.site_sub_title, home_view: r.home_view, github: c.github, contact_email: c.contact_email })
     profileState.saved = true
@@ -544,10 +573,11 @@ async function saveProfile() {
                       <Transition name="ad-unfold" mode="out-in">
                         <form v-if="logState.editing === l.id" class="ad-log__form" @submit.prevent="saveLog">
                           <div class="ad-log__formin ad-grid">
-                            <label class="ad-field"><span>제목 <em>필수</em></span><input v-model="logForm.title" maxlength="120" required></label>
+                            <div class="ad-full ad-langbar"><LangTabs v-model="logLang" :states="fillStates(LOG_FIELDS, logForm, logForm.tr)" /></div>
+                            <label class="ad-field"><span>제목 <em v-if="logLang === 'ko'">필수</em></span><input v-model="logText.title" maxlength="120" :required="logLang === 'ko'" :placeholder="logLang === 'ko' ? undefined : logForm.title"></label>
                             <label class="ad-field"><span>날짜 <em>필수</em></span><input v-model="logForm.target_date" type="date" required></label>
-                            <label class="ad-field ad-full"><span>부제</span><input v-model="logForm.sub_title" maxlength="200" placeholder="한 줄 요약"></label>
-                            <ContentEditor v-model="logForm.content" v-model:type="logForm.readme_type" label="내용" :rows="10" @preview="previewLogForm" />
+                            <label class="ad-field ad-full"><span>부제</span><input v-model="logText.sub_title" maxlength="200" :placeholder="logLang !== 'ko' && logForm.sub_title || '한 줄 요약'"></label>
+                            <ContentEditor v-model="logText.content" v-model:type="logText.readme_type" label="내용" :rows="10" :placeholder="logLang === 'ko' ? undefined : EMPTY_TR" @preview="previewLogForm" />
                             <ul v-if="logState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in logState.errors" :key="e">{{ e }}</li></ul>
                             <div class="ad-full ad-actions">
                               <button type="button" class="pf-btn" @click="logState.editing = 0">취소</button>
@@ -589,6 +619,7 @@ async function saveProfile() {
           저장했어요. <NuxtLink :to="`${home}/${formState.saved}`">사이트에서 보기</NuxtLink>
         </p>
         <form class="ad-card ad-grid" @submit.prevent="save">
+          <div class="ad-full ad-langbar"><LangTabs v-model="formLang" :states="fillStates(POST_FIELDS, form, form.tr)" /><small class="ad-muted">제목, 부제, README를 언어마다 넣어요. 비운 칸은 영어, 그것도 없으면 한국어로 보여요.</small></div>
           <div class="ad-field ad-thumb">
             <span>썸네일 <em v-if="!thumbSaved">필수</em></span>
             <div class="ad-thumb__wrap">
@@ -603,8 +634,8 @@ async function saveProfile() {
           </div>
 
           <div class="ad-stack">
-            <label class="ad-field"><span>제목 <em>필수</em></span><input v-model="form.title" maxlength="120" required></label>
-            <label class="ad-field"><span>부제</span><input v-model="form.sub_title" maxlength="200" placeholder="한 줄 요약"></label>
+            <label class="ad-field"><span>제목 <em v-if="formLang === 'ko'">필수</em></span><input v-model="formText.title" maxlength="120" :required="formLang === 'ko'" :placeholder="formLang === 'ko' ? undefined : form.title"></label>
+            <label class="ad-field"><span>부제</span><input v-model="formText.sub_title" maxlength="200" :placeholder="formLang !== 'ko' && form.sub_title || '한 줄 요약'"></label>
             <MultiSelect v-model="form.picked.category" :options="options.category" label="분류" required :add="adder('category')" :remove="remover('category')" />
           </div>
 
@@ -627,12 +658,12 @@ async function saveProfile() {
             <MultiSelect v-for="k in SKILLS" :key="k.kind" v-model="form.picked[k.kind]" :options="options[k.kind]" :label="k.label" :add="adder(k.kind)" :remove="remover(k.kind)" />
           </fieldset>
 
-          <ContentEditor v-model="form.readme" v-model:type="form.readme_type" label="README" :rows="22" required @preview="previewForm">
+          <ContentEditor v-model="formText.readme" v-model:type="formText.readme_type" label="README" :rows="22" :required="formLang === 'ko'" :placeholder="formLang === 'ko' ? undefined : EMPTY_TR" @preview="previewForm">
             <template #tools>
               <label class="pf-btn ad-file"><Icon name="doc" />파일 불러오기<input type="file" accept=".md,.html,.htm,text/markdown,text/html,text/plain" @change="onReadmeFile"></label>
             </template>
             <small class="ad-muted">
-              <template v-if="form.readme_type === 'md'">Markdown으로 자유롭게 적어요. <code>```mermaid</code> 코드 블록은 그림으로 그려요. 이미지는 주소(https://...)로 넣어 주세요.</template>
+              <template v-if="formText.readme_type === 'md'">Markdown으로 자유롭게 적어요. <code>```mermaid</code> 코드 블록은 그림으로 그려요. 이미지는 주소(https://...)로 넣어 주세요.</template>
               <template v-else>HTML을 그대로 보여주되 스크립트, iframe, 이벤트 속성 같은 위험한 부분은 걸러내요. style 태그와 style 속성은 본문 안에서만 적용돼요.</template>
             </small>
           </ContentEditor>
@@ -646,11 +677,14 @@ async function saveProfile() {
 
       <GroupManager :projects="projects" :handle-auth="handleAuth" @changed="refreshSite" />
 
+      <OptionNames :options="options" :handle-auth="handleAuth" @changed="refreshSite" />
+
       <section class="ad-section" aria-labelledby="profile-title">
         <h2 id="profile-title">메인 화면 설정</h2>
         <form class="ad-card ad-grid" @submit.prevent="saveProfile">
-          <label class="ad-field"><span>제목</span><input v-model="titles.site_title" maxlength="40" placeholder="포트폴리오" required></label>
-          <label class="ad-field"><span>부제</span><input v-model="titles.site_sub_title" maxlength="120" :placeholder="`${me.name}의 작업물`"></label>
+          <div class="ad-full ad-langbar"><LangTabs v-model="siteLang" :states="fillStates(SITE_FIELDS, titles, titles.tr)" /></div>
+          <label class="ad-field"><span>제목</span><input v-model="siteText.site_title" maxlength="40" :placeholder="siteLang !== 'ko' && titles.site_title || '포트폴리오'" :required="siteLang === 'ko'"></label>
+          <label class="ad-field"><span>부제</span><input v-model="siteText.site_sub_title" maxlength="120" :placeholder="siteLang !== 'ko' && titles.site_sub_title || `${me.name}의 작업물`"></label>
           <p class="ad-muted ad-small ad-full">내 사이트(/{{ me.name }}) 왼쪽 위에 점 글자로 보여요.</p>
           <div class="ad-field ad-full">
             <span>기본 보기</span>
@@ -716,7 +750,7 @@ async function saveProfile() {
       </section>
     </main>
 
-    <PreviewModal v-if="preview.open" :kind="preview.kind" :post="preview.post" :draft="preview.draft" :error="preview.error" @close="closePreview" />
+    <PreviewModal v-if="preview.open" :kind="preview.kind" :post="preview.post" :draft="preview.draft" :error="preview.error" :lang="preview.lang" @close="closePreview" />
   </div>
 </template>
 

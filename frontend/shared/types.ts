@@ -1,5 +1,10 @@
 export type Embed = 'iframe' | 'video' | 'screenshot' | 'none'
 export type ReadmeType = 'md' | 'html'
+/** 화면 언어. 원문은 한국어(ko)이고 나머지는 번역이다 */
+export type Lang = 'ko' | 'en' | 'de' | 'ja' | 'zh'
+export type TrLang = Exclude<Lang, 'ko'>
+/** 언어별 번역 글 (*_translations 표). 칸 이름은 원래 표의 컬럼과 같고, 빈 칸은 아직 번역하지 않은 것 */
+export type Translations = Partial<Record<TrLang, Record<string, string>>>
 /** 메인 화면의 보기 방식 */
 export type HomeView = 'list' | 'grid'
 export interface Skills { dev: string[]; design: string[]; infra: string[] }
@@ -41,7 +46,7 @@ export interface Project {
 /** 프로젝트 그룹 (portfolio_groups 표). summary 는 sub_title */
 export interface ProjectGroup { id: number; title: string; summary: string }
 /** 관리 화면의 그룹 한 건 */
-export interface AdminGroup { id: number; title: string; sub_title: string; project_ids: number[] }
+export interface AdminGroup { id: number; title: string; sub_title: string; project_ids: number[]; translations: Translations }
 
 /** 관리 화면의 서버 상태. 용량은 바이트, uptime 은 초 */
 export interface SystemStatus {

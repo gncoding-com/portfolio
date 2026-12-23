@@ -2,17 +2,18 @@
 import type { Project } from '~~/shared/types'
 
 const props = defineProps<{ project: Project }>()
+const t = useT()
 
 const links = computed(() => [
-  props.project.links.demo && { key: 'demo', href: props.project.links.demo, label: '사이트', icon: 'external' as const },
+  props.project.links.demo && { key: 'demo', href: props.project.links.demo, label: t('site'), icon: 'external' as const },
   props.project.links.github && { key: 'github', href: props.project.links.github, label: 'GitHub', icon: 'github' as const },
 ].filter((l): l is { key: string; href: string; label: string; icon: 'external' | 'github' } => !!l))
-const stack = computed(() => Object.entries(props.project.stack).filter(([, v]) => v?.length))
+const stack = computed(() => (Object.entries(props.project.stack) as [keyof Project['stack'], string[]][]).filter(([, v]) => v?.length))
 
 const body = ref<HTMLElement>()
 const drawMermaid = () => { if (props.project.hasMermaid) return drawMermaidIn(body.value) }
 onMounted(drawMermaid)
-watch(() => props.project.slug, () => nextTick(drawMermaid))
+watch(() => props.project.html, () => nextTick(drawMermaid))
 </script>
 
 <template>
@@ -24,17 +25,17 @@ watch(() => props.project.slug, () => nextTick(drawMermaid))
     </header>
 
     <div v-if="stack.length || links.length" class="pf-rd-row">
-      <section v-if="stack.length" class="pf-rd-stack" aria-label="기술">
-        <h2>기술</h2>
+      <section v-if="stack.length" class="pf-rd-stack" :aria-label="t('stack')">
+        <h2>{{ t('stack') }}</h2>
         <dl>
           <div v-for="[k, items] in stack" :key="k">
-            <dt>{{ STACK_LABELS[k] ?? k }}</dt>
+            <dt>{{ t(k) }}</dt>
             <dd><span v-for="s in items" :key="s" class="pf-chip">{{ s }}</span></dd>
           </div>
         </dl>
       </section>
-      <section v-if="links.length" class="pf-rd-links" aria-label="링크">
-        <h2>링크</h2>
+      <section v-if="links.length" class="pf-rd-links" :aria-label="t('links')">
+        <h2>{{ t('links') }}</h2>
         <ul>
           <li v-for="l in links" :key="l.key">
             <a :href="l.href" target="_blank" rel="noopener noreferrer" class="pf-btn"><Icon :name="l.icon" />{{ l.label }}</a>
