@@ -11,7 +11,7 @@ import { SESSION_HOURS, clearFailures, createSession, destroySession, readSessio
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
 import { systemStatus } from './system.ts'
 import { MAX_NOTE_CONTENT, MAX_NOTE_TITLE, NOTE_COLORS, addNote, canAttach, deleteNote, editNote, listNotes, moveNote, parseLayout } from './notes.ts'
-import { TR_LANGS, loadTranslations, localize, parseTranslations, saveTranslations, toLang } from './translations.ts'
+import { MAX_BODY, TR_LANGS, loadTranslations, localize, parseTranslations, saveTranslations, toLang } from './translations.ts'
 import type { HomeView, Lang, NoteColor, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReadmeType, TrLang } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -19,9 +19,8 @@ const PORT = Number(process.env.PORT ?? 4000)
 const COOKIE = 'pf_session'
 const COOKIE_SECURE = process.env.COOKIE_SECURE === 'true'
 const MAX_IMAGE = 10 * 1024 * 1024
-const MAX_README = 200 * 1024
 // 폼 한 번에 다섯 언어의 본문이 함께 온다 (JSON 으로 싸면서 조금 늘어난다)
-const MAX_FORM = 2 * 1024 * 1024
+const MAX_FORM = 32 * 1024 * 1024
 // 회원가입은 여기 적힌 이메일만 할 수 있다 (쉼표로 구분). 비어 있으면 아무도 가입할 수 없다
 const SIGNUP_EMAILS = new Set((process.env.SIGNUP_ALLOWED_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))
 
@@ -246,7 +245,7 @@ app.get('/api/auth/me', async (req, reply) => {
 app.register(async (admin) => {
   admin.addHook('preHandler', requireAdmin)
   // 작업일지는 속한 포트폴리오의 주인 것이다
-  const TEXT_LIMITS = { title: { label: '제목', max: 120 }, sub_title: { label: '부제', max: 200 }, readme: { label: 'README', max: MAX_README }, content: { label: '내용', max: MAX_README } }
+  const TEXT_LIMITS = { title: { label: '제목', max: 120 }, sub_title: { label: '부제', max: 200 }, readme: { label: 'README', max: MAX_BODY }, content: { label: '내용', max: MAX_BODY } }
   const MY_LOG = (me: string) => `portfolio_id IN (SELECT id FROM portfolios WHERE created_by = ${me})`
 
   admin.get('/api/admin/projects', async (req) => {
@@ -281,6 +280,7 @@ app.register(async (admin) => {
     const fields: Record<string, string> = {}
     let thumb: Buffer | null = null
     for await (const part of req.parts()) {
+      if (part.type === 'field' && part.valueTruncated) return reply.code(400).send({ message: '보낸 내용이 너무 커요. 그림을 줄여 주세요' })
       if (part.type === 'field') { fields[part.fieldname] = String(part.value ?? ''); continue }
       const data = await part.toBuffer()
       if (!data.length) continue
@@ -306,7 +306,7 @@ app.register(async (admin) => {
     if (title.length > 120) errors.push('제목은 120자까지 넣을 수 있어요')
     if (subTitle.length > 200) errors.push('부제는 200자까지 넣을 수 있어요')
     if (!readme.trim()) errors.push('README를 넣어 주세요')
-    if (Buffer.byteLength(readme) > MAX_README) errors.push('README가 너무 커요 (200KB까지)')
+    if (Buffer.byteLength(readme) > MAX_BODY) errors.push('README가 너무 커요 (5MB까지)')
     if (!README_TYPES.includes(readmeType)) errors.push('README 형식은 md 또는 html 이어야 해요')
     if (site && !isUrl(site)) errors.push('사이트 주소는 http(s) 주소여야 해요')
     if (repository && !isUrl(repository)) errors.push('저장소 주소는 http(s) 주소여야 해요')
@@ -446,10 +446,10 @@ app.register(async (admin) => {
   })
 
   // 입력 중인 내용을 저장 전에 미리 보기 (공개 화면과 같은 변환·걸러내기를 거친다)
-  admin.post<{ Body: { content?: string; readme_type?: string } }>('/api/admin/preview', async (req, reply) => {
+  admin.post<{ Body: { content?: string; readme_type?: string } }>('/api/admin/preview', { bodyLimit: MAX_FORM }, async (req, reply) => {
     const content = String(req.body?.content ?? ''), type = String(req.body?.readme_type ?? 'md')
     if (!(README_TYPES as readonly string[]).includes(type)) return reply.code(422).send({ errors: ['형식은 md 또는 html 이어야 해요'] })
-    if (Buffer.byteLength(content) > MAX_README) return reply.code(422).send({ errors: ['내용이 너무 길어요 (200KB까지)'] })
+    if (Buffer.byteLength(content) > MAX_BODY) return reply.code(422).send({ errors: ['내용이 너무 길어요 (5MB까지)'] })
     return renderReadme(content, type as ReadmeType)
   })
 
@@ -474,7 +474,7 @@ app.register(async (admin) => {
     if (sub.length > 200) errors.push('부제는 200자까지 넣을 수 있어요')
     if (!isDate(date)) errors.push('날짜를 넣어 주세요')
     if (!(README_TYPES as readonly string[]).includes(type)) errors.push('내용 형식은 md 또는 html 이어야 해요')
-    if (Buffer.byteLength(content) > MAX_README) errors.push('내용이 너무 길어요 (200KB까지)')
+    if (Buffer.byteLength(content) > MAX_BODY) errors.push('내용이 너무 길어요 (5MB까지)')
     if (!Number.isSafeInteger(id) || id < 0 || !Number.isSafeInteger(portfolioId) || portfolioId < 0) errors.push('요청이 올바르지 않아요')
     const translations = parseTranslations('log', b.translations, TEXT_LIMITS, errors)
     if (errors.length) return reply.code(422).send({ errors })

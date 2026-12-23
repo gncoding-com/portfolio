@@ -4,13 +4,12 @@
 // 본문은 문단 조각으로 나눠 한글이 있는 조각만 내보낸다. HTML 의 스타일과 태그는 여기서 그대로 이어 붙이므로 번역하면서 깨지지 않는다.
 import { createHash } from 'node:crypto'
 import { pool, transaction } from './db.ts'
-import { TR_LANGS } from './translations.ts'
+import { MAX_BODY, TR_LANGS } from './translations.ts'
 import type { ReadmeType, TrLang } from './types.ts'
 
 // 종류별 원문 표와 번역 표. 칸 이름: 넣을 수 있는 길이(글자). 본문 칸은 바이트로 센다
 interface Kind { from: string; to: string; key: string; owner: string; fields: Record<string, number>; body?: string }
 const MY_PORTFOLIOS = 'portfolio_id IN (SELECT id FROM portfolios WHERE created_by = $1 AND NOT deleted)'
-const MAX_BODY = 200 * 1024
 const KINDS: Record<string, Kind> = {
   site: { from: 'users', to: 'user_translations', key: 'user_id', owner: 'id = $1', fields: { site_title: 40, site_sub_title: 120 } },
   option: { from: 'options', to: 'option_translations', key: 'option_id', owner: 'created_by = $1', fields: { name: 40 } },

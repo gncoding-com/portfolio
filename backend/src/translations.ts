@@ -7,6 +7,8 @@ export const TR_LANGS: TrLang[] = ['en', 'de', 'ja', 'zh']
 const LANG_NAMES: Record<TrLang, string> = { en: '영어', de: '독일어', ja: '일본어', zh: '중국어' }
 /** 모르는 언어는 한국어로 본다 */
 export const toLang = (v: unknown): Lang => (TR_LANGS.includes(v as TrLang) ? (v as TrLang) : 'ko')
+/** 본문(README, 일지)의 한도. 언어마다 따로 센다. 글에 직접 넣은 그림(base64)까지 들어가야 한다 */
+export const MAX_BODY = 5 * 1024 * 1024
 type Db = Pick<pg.Pool, 'query'>
 
 // 종류별 표. fields 가 번역하는 칸이고, body 는 본문 칸 (본문이 있으면 형식 readme_type 도 언어마다 가진다)
@@ -46,7 +48,7 @@ export function parseTranslations(kind: Kind, raw: unknown, limits: Record<strin
     for (const f of fields) {
       const v = String(src[f] ?? ''), { label, max } = limits[f]!
       text[f] = f === body ? (v.trim() ? v : '') : v.trim()
-      if (f === body ? Buffer.byteLength(v) > max : text[f]!.length > max) errors.push(`${LANG_NAMES[lang]} ${label}이(가) 너무 길어요 (${f === body ? `${max / 1024}KB` : `${max}자`}까지)`)
+      if (f === body ? Buffer.byteLength(v) > max : text[f]!.length > max) errors.push(`${LANG_NAMES[lang]} ${label}이(가) 너무 길어요 (${f === body ? `${max / 1024 / 1024}MB` : `${max}자`}까지)`)
     }
     if (!Object.values(text).some(Boolean)) continue
     if (body) {
