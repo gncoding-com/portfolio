@@ -417,8 +417,8 @@ function onRowWheel(e: WheelEvent) {
   <!-- 연관 프로젝트 줄: 그리드의 카드를 작게 줄여 나열한다 -->
   <Transition name="pf-logs">
     <nav v-if="relatedOpen && related.length" class="pf-related" :aria-label="`연관 프로젝트: ${project.group?.title}`">
+      <p class="pf-related__head"><strong>{{ project.group?.title }}</strong><span v-if="project.group?.summary">{{ project.group.summary }}</span></p>
       <ul ref="relatedRow" @wheel="onRowWheel">
-        <li class="pf-related__head"><strong>{{ project.group?.title }}</strong><span v-if="project.group?.summary">{{ project.group.summary }}</span></li>
         <li v-for="p in related" :key="p.id">
           <NuxtLink :to="linkTo(p.slug)" class="pf-related__card" :aria-current="p.id === project.id ? 'page' : undefined" draggable="false">
             <span class="pf-related__thumb"><img :src="p.thumbnail" alt="" width="1600" height="1000" decoding="async" draggable="false"></span>
