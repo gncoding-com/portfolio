@@ -162,7 +162,7 @@ export default { key: 'C', name: '메인 화면', tests: [
     ok((await p.locator('.pf-empty').innerText()).length > 3, '안내가 없음')
     await must(c.put(`/api/admin/projects/${x.id}/active`, { active: true }))
   } },
-  { id: 'C20', prod: true, title: '인스타그램 링크', expect: '방문자 수 아래, 이메일 위에 인스타그램이 나오고 새 창으로 열린다. 리스트/그리드 토글은 이메일과 같은 줄이고, 어느 것도 겹치지 않는다', async run(t) {
+  { id: 'C20', prod: true, title: '인스타그램 링크', expect: '방문자 수 아래, 이메일 위에 @아이디 가 나오고 누르면 그 주소가 새 창으로 열린다. 리스트/그리드 토글은 이메일과 같은 줄이고, 어느 것도 겹치지 않는다', async run(t) {
     if (!t.site.profile.instagram) skip('인스타그램 주소가 없어서 건너뜀')
     const seen = async (p, what) => {
       const [v, i, m, g] = [await text(p, '.pf-visits'), await text(p, '.pf-intro__insta'), await text(p, '.pf-mail button'), await box(p.locator('.pf-home .pf-view'))]
@@ -172,6 +172,7 @@ export default { key: 'C', name: '메인 화면', tests: [
     }
     const p = await listView(t), a = p.locator('.pf-intro__insta')
     eq([await a.getAttribute('href'), await a.getAttribute('target')], [t.site.profile.instagram, '_blank'], '링크')
+    eq((await a.innerText()).trim(), t.site.profile.instagramId ? `@${t.site.profile.instagramId}` : 'Instagram', '글자')
     await seen(p, '리스트'); await seen(await gridView(t), '그리드'); await seen(await t.go(await t.page({ w: 375, h: 800, touch: true })), '휴대폰')
   } },
   { id: 'C21', prod: true, title: '메일을 눌러 복사하기', expect: '메일을 누르면 주소가 복사되고, 누른 자리에서 폭죽이 터지며 "복사되었습니다." 말풍선이 잠깐 떴다 사라진다. 다섯 언어 모두 그 언어로 나온다', async run(t) {

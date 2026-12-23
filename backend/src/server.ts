@@ -74,8 +74,8 @@ function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: Proj
 
 /** 닉네임으로 그 사람의 사이트 내용을 고른 언어로 읽는다. 없는 닉네임이면 null (대소문자는 구분하지 않는다) */
 async function loadSite(name: string, lang: Lang): Promise<Site | null> {
-  const { rows: [u] } = await pool.query<{ id: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; instagram: string; contact_email: string }>(
-    'SELECT id, name, site_title, site_sub_title, home_view, github, instagram, contact_email FROM users WHERE lower(name) = lower($1) AND NOT deleted', [name])
+  const { rows: [u] } = await pool.query<{ id: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; instagram: string; instagram_id: string; contact_email: string }>(
+    'SELECT id, name, site_title, site_sub_title, home_view, github, instagram, instagram_id, contact_email FROM users WHERE lower(name) = lower($1) AND NOT deleted', [name])
   if (!u) return null
   const key = `${u.id}:${lang}`
   const hit = cache.get(key)
@@ -95,7 +95,7 @@ async function loadSite(name: string, lang: Lang): Promise<Site | null> {
   const site: Site = {
     user: u.name,
     site: { title: head.site_title || DEFAULT_SITE_TITLE, subTitle: head.site_sub_title, homeView: u.home_view },
-    profile: { github: isUrl(u.github) ? u.github : '', instagram: isUrl(u.instagram) ? u.instagram : '', email: u.contact_email },
+    profile: { github: isUrl(u.github) ? u.github : '', instagram: isUrl(u.instagram) ? u.instagram : '', instagramId: u.instagram_id, email: u.contact_email },
     projects: rows.map((r) => toProject(localize('portfolio', r, trP?.get(Number(r.id)), lang), picked.get(Number(r.id))!, logsOf.get(r.id), groups.get(Number(r.id)))),
   }
   cache.set(key, site)
@@ -146,8 +146,8 @@ app.get<{ Params: { id: string; name: string } }>('/media/:id/:name', async (req
 
 // ---------- 회원가입, 로그인 (세션은 Redis, 동시 로그인 불가) ----------
 
-interface User { id: number; email: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; instagram: string; contact_email: string }
-const USER_COLUMNS = 'id, email, name, site_title, site_sub_title, home_view, github, instagram, contact_email'
+interface User { id: number; email: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; instagram: string; instagram_id: string; contact_email: string }
+const USER_COLUMNS = 'id, email, name, site_title, site_sub_title, home_view, github, instagram, instagram_id, contact_email'
 const publicUser = ({ id: _id, ...u }: Omit<User, 'id'> & { id: unknown }) => u
 const NO_REDIS = { message: '로그인 저장소(Redis)에 연결하지 못했어요. 잠시 후 다시 해 주세요' }
 
@@ -550,16 +550,18 @@ app.register(async (admin) => {
     return { ok: true, site_title: title, site_sub_title: sub, home_view: view }
   })
 
-  // 메인 오른쪽 위 연락처 (내 계정의 github, instagram, contact_email). instagram 을 보내지 않으면 그대로 둔다
-  admin.put<{ Body: { github?: string; instagram?: string; contact_email?: string } }>('/api/admin/profile', async (req, reply) => {
+  // 메인 오른쪽 위 연락처 (내 계정의 github, instagram, instagram_id, contact_email). 인스타그램 칸을 보내지 않으면 그대로 두고, 아이디만 있으면 주소를 만든다
+  admin.put<{ Body: { github?: string; instagram?: string; instagram_id?: string; contact_email?: string } }>('/api/admin/profile', async (req, reply) => {
     const github = String(req.body?.github ?? '').trim(), email = String(req.body?.contact_email ?? '').trim()
-    const instagram = String(req.body?.instagram ?? userOf(req).instagram).trim()
+    const instagramId = String(req.body?.instagram_id ?? userOf(req).instagram_id).trim().replace(/^@/, '')
+    if (instagramId && !/^[A-Za-z0-9._]{1,30}$/.test(instagramId)) return reply.code(422).send({ errors: ['인스타그램 아이디는 영문, 숫자, 마침표, 밑줄로 30자까지예요'] })
+    const instagram = String(req.body?.instagram ?? userOf(req).instagram).trim() || (instagramId && `https://www.instagram.com/${instagramId}/`)
     if (github && !isUrl(github)) return reply.code(422).send({ errors: ['GitHub 주소는 http(s) 주소여야 해요'] })
     if (instagram && !isUrl(instagram)) return reply.code(422).send({ errors: ['인스타그램 주소는 http(s) 주소여야 해요'] })
     if (email && !isEmail(email)) return reply.code(422).send({ errors: ['연락처 이메일 형식이 올바르지 않아요'] })
-    await pool.query('UPDATE users SET github = $1, contact_email = $2, instagram = $4, updated_by = $3, updated_at = now() WHERE id = $3', [github, email, userOf(req).id, instagram])
+    await pool.query('UPDATE users SET github = $1, contact_email = $2, instagram = $4, instagram_id = $5, updated_by = $3, updated_at = now() WHERE id = $3', [github, email, userOf(req).id, instagram, instagramId])
     invalidate()
-    return { ok: true, github, instagram, contact_email: email }
+    return { ok: true, github, instagram, instagram_id: instagramId, contact_email: email }
   })
 
   // ---------- 분류·기술 선택지 (options, 내 것만) ----------

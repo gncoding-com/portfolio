@@ -50,7 +50,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 
 | 표 | 컬럼 |
 | --- | --- |
-| `users` | `email`, `password`(bcrypt), `name`(닉네임), `site_title`, `site_sub_title`, `home_view`(기본 보기: list/grid), `github`, `instagram`, `contact_email` |
+| `users` | `email`, `password`(bcrypt), `name`(닉네임), `site_title`, `site_sub_title`, `home_view`(기본 보기: list/grid), `github`, `instagram`, `instagram_id`, `contact_email` |
 | `portfolios` | `title`, `sub_title`, `readme`, `readme_type`(md / html), `site_url`, `thumbnail`(base64), `repository_url`, `sort_order`, `active` |
 | `processes` | `portfolio_id`, `title`, `sub_title`, `content`, `readme_type`, `target_date`, `active` |
 | `options` | `kind`(category / dev / design / infra), `name`. 주인은 `created_by` |

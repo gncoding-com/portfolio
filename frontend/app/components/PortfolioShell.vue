@@ -440,7 +440,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <div v-if="view === 'gallery'" class="pf-toplinks">
       <p v-if="!fixed" class="pf-visits" :class="{ 'is-ready': visits }">{{ t('visitors') }} <template v-if="visits">{{ t('today') }} <b>{{ visits.today.toLocaleString(lang) }}</b> · {{ t('total') }} <b>{{ visits.total.toLocaleString(lang) }}</b></template></p>
       <nav class="pf-intro__links" :class="{ 'is-pair': profile?.github && profile?.email, 'is-list': homeMode === 'list' || homeFlipping }" :aria-label="t('contact')">
-        <a v-if="profile?.instagram" class="pf-intro__insta" :href="profile.instagram" target="_blank" rel="noopener noreferrer"><Icon name="instagram" />Instagram</a>
+        <a v-if="profile?.instagram" class="pf-intro__insta" :aria-label="profile.instagramId ? `Instagram @${profile.instagramId}` : undefined" :href="profile.instagram" target="_blank" rel="noopener noreferrer"><Icon name="instagram" />{{ profile.instagramId ? `@${profile.instagramId}` : 'Instagram' }}</a>
         <CopyMail v-if="profile?.email" :email="profile.email" />
         <a v-if="profile?.github" class="pf-intro__github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
       </nav>

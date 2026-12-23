@@ -85,5 +85,7 @@ export interface Profile {
   github: string
   /** 정적 스냅샷에는 없을 수 있다 */
   instagram?: string
+  /** @ 없이 */
+  instagramId?: string
   email: string
 }
