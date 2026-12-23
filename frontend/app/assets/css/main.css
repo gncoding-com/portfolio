@@ -123,10 +123,13 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-langbar__flag { display: flex; align-items: center; gap: 10px; min-width: 52px; height: 48px; padding: 0 6px; border: 0; background: none; color: inherit; font: inherit; font-size: 0.9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .pf-langbar__flag img { flex: none; border-radius: 4px; transform-origin: 50% -20%; animation: pf-langbar-swing 1.8s ease-in-out var(--in) both, pf-langbar-sway 1.5s ease-in-out calc(var(--in) + 1.8s) infinite alternate; }
 .pf-langbar__flag[aria-pressed='true'] img { box-shadow: 0 0 0 2px var(--blue-500), 0 0 0 4px #fff; }
+/* 올리면 크게 흔들린다. 살랑거리는 움직임(rotate)은 그대로 두고 transform 으로 더해서, 내려도 처음부터 다시 재생되지 않는다 */
+.pf-langbar__flag:is(:hover, :focus-visible) img { animation: pf-langbar-swing 1.8s ease-in-out var(--in) both, pf-langbar-sway 1.5s ease-in-out calc(var(--in) + 1.8s) infinite alternate, pf-langbar-shake 0.6s ease-in-out infinite; }
 .pf-langbar__flag:active img { scale: 0.94; }
 .pf-langbar__flag.is-gone { visibility: hidden; }
 @keyframes pf-langbar-in { from { transform: translateX(-100vw); } }
 @keyframes pf-langbar-swing { 0% { rotate: 24deg; } 25% { rotate: -18deg; } 45% { rotate: 13deg; } 65% { rotate: -9deg; } 85% { rotate: 6deg; } 100% { rotate: -4deg; } }
+@keyframes pf-langbar-shake { 0%, 100% { transform: none; } 25% { transform: scale(1.12) rotate(14deg); } 50% { transform: scale(1.12); } 75% { transform: scale(1.12) rotate(-14deg); } }
 @keyframes pf-langbar-sway { from { rotate: -4deg; } to { rotate: 4deg; } }
 .pf-langbar-call-enter-active, .pf-langbar-call-leave-active, .pf-langbar-flags-leave-active { transition: transform 0.6s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.6s; }
 .pf-langbar-call-enter-from, .pf-langbar-call-leave-to { transform: translateX(100%); }
