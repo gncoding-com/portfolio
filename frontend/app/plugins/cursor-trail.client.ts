@@ -23,7 +23,10 @@ const FIELD = 'textarea, select, input:not([type="file"]):not([type="checkbox"])
 
 interface Dot { x: number, y: number, vx: number, vy: number, size: number, age: number, alpha: number }
 
-const rgba = (a: number) => `rgba(${COLOR.join(', ')}, ${Math.max(0, Math.min(1, a))})`
+// 파란 띠 위에서는 파란 포인터가 묻히므로 흰색으로 그린다
+const ON_BLUE = '.pf-langbar'
+let onBlue = false
+const rgba = (a: number) => `rgba(${(onBlue ? [255, 255, 255] : COLOR).join(', ')}, ${Math.max(0, Math.min(1, a))})`
 // 처음엔 또렷하다가 뒤로 갈수록 빨리 사라지는 곡선 (ease-in-out 계열)
 const fade = (k: number) => { const t = Math.max(0, Math.min(1, k)); return t * t * (3 - 2 * t) }
 
@@ -54,7 +57,8 @@ export default defineNuxtPlugin(() => {
   let hot = false, field = false, scale = 1 // 누를 수 있는 요소 위인지, 글자 입력 칸 위인지, 지금 머리 배율
   const setHot = (el: Element | null) => {
     const f = !!el?.closest(FIELD), v = !f && !!el?.closest(HOT)
-    if (v !== hot || f !== field) { hot = v; field = f; wake() }
+    const blue = !!el?.closest(ON_BLUE)
+    if (v !== hot || f !== field || blue !== onBlue) { hot = v; field = f; onBlue = blue; wake() }
   }
 
   const wake = () => { if (!raf && enabled) { lastT = performance.now(); raf = requestAnimationFrame(frame) } }

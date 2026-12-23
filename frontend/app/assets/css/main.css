@@ -33,6 +33,7 @@
   --accent-tint: var(--blue-50);
   --quint: cubic-bezier(0.22, 1, 0.36, 1);
   --list-w: 240px;
+  --bar-h: 0px; /* 맨 위 언어 띠의 높이. 띠가 있는 화면에서만 60px */
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
@@ -44,6 +45,7 @@
   color-scheme: light;
 }
 @media (max-width: 1279px) { :root { --list-w: 200px; } }
+:root:has(.pf-langbar) { --bar-h: 60px; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -102,8 +104,40 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-btn--float { background: var(--surface); color: var(--gray-800); box-shadow: var(--shadow-1); }
 .pf-btn--float:hover { background: var(--surface); color: var(--blue-700); }
 
+/* ---------- 맨 위 언어 띠 (components/LangBar.vue) ---------- */
+.pf-langbar { position: relative; height: var(--bar-h); overflow: hidden; background: var(--blue-500); color: #fff; }
+.pf-langbar :focus-visible { outline-color: #fff; }
+.pf-langbar__call, .pf-langbar__flags { position: absolute; inset: 0; }
+.pf-langbar__call { display: flex; align-items: center; width: 100%; overflow: hidden; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; }
+.pf-langbar__call:focus-visible { outline-offset: -6px; }
+.pf-langbar__track { display: flex; flex: none; animation: pf-langbar-flow 90s linear infinite; }
+.pf-langbar__track > span { flex: none; padding-right: 72px; }
+.pf-langbar__call:hover .pf-langbar__track { animation-play-state: paused; }
+@keyframes pf-langbar-flow { from { transform: translateX(-50%); } to { transform: none; } }
+.pf-langbar__flags { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 2vw, 28px); margin: 0; padding: 0; list-style: none; }
+/* 문구가 거의 빠진 뒤(0.42초), 오른쪽 국기부터 차례로 들어온다. 크게 흔들리다 잦아들고, 그 뒤로는 살랑거린다 */
+.pf-langbar__flags li { --in: calc(0.42s + var(--i) * 0.09s); animation: pf-langbar-in 0.8s var(--quint) var(--in) backwards; }
+.pf-langbar__flag { display: flex; align-items: center; gap: 10px; min-width: 52px; height: 48px; padding: 0 6px; border: 0; background: none; color: inherit; font: inherit; font-size: 0.9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.pf-langbar__flag img { flex: none; border-radius: 4px; transform-origin: 50% -20%; animation: pf-langbar-swing 1.8s ease-in-out var(--in) both, pf-langbar-sway 1.5s ease-in-out calc(var(--in) + 1.8s) infinite alternate; }
+.pf-langbar__flag[aria-pressed='true'] img { box-shadow: 0 0 0 2px var(--blue-500), 0 0 0 4px #fff; }
+.pf-langbar__flag:active img { scale: 0.94; }
+@keyframes pf-langbar-in { from { transform: translateX(-100vw); } }
+@keyframes pf-langbar-swing { 0% { rotate: 24deg; } 25% { rotate: -18deg; } 45% { rotate: 13deg; } 65% { rotate: -9deg; } 85% { rotate: 6deg; } 100% { rotate: -4deg; } }
+@keyframes pf-langbar-sway { from { rotate: -4deg; } to { rotate: 4deg; } }
+.pf-langbar-call-enter-active, .pf-langbar-call-leave-active, .pf-langbar-flags-leave-active { transition: transform 0.6s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.6s; }
+.pf-langbar-call-enter-from, .pf-langbar-call-leave-to { transform: translateX(100%); }
+.pf-langbar-flags-leave-to { transform: translateX(-100%); }
+@media (max-width: 767px) { .pf-langbar__call { font-size: 1.125rem; } .pf-langbar__flag { justify-content: center; } .pf-langbar__flag span { display: none; } }
+/* 동작 줄이기: 문구 하나만 가운데에 두고, 미끄러지는 대신 서서히 바뀐다 */
+@media (prefers-reduced-motion: reduce) {
+  .pf-langbar__call { justify-content: center; }
+  .pf-langbar__track > span { padding: 0; }
+  .pf-langbar__track > [aria-hidden] { display: none; }
+  .pf-langbar-call-enter-from, .pf-langbar-call-leave-to, .pf-langbar-flags-leave-to { transform: none; opacity: 0; }
+}
+
 /* ---------- 메인 갤러리 ---------- */
-.pf { min-height: 100dvh; }
+.pf { min-height: calc(100dvh - var(--bar-h)); }
 /* 메인(프로젝트 목록) 화면의 바탕은 흰색. 상세와 관리 화면은 회색 바탕 위의 흰 면 그대로 */
 body:has(.pf--gallery) { background: var(--surface); }
 .pf--gallery { padding: clamp(28px, 5vw, 72px) clamp(20px, 4vw, 56px) 0; max-width: 1680px; margin: 0 auto; }
@@ -260,8 +294,8 @@ body:has(.pf--gallery) { background: var(--surface); }
 }
 
 /* ---------- 상세 화면 ---------- */
-.pf--detail { display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr); height: 100dvh; overflow: hidden; }
-.pf-listbg { position: fixed; inset: 0 auto 0 0; width: var(--list-w); background: var(--surface); border-right: 1px solid var(--line); transform-origin: left center; z-index: 0; }
+.pf--detail { display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr); height: calc(100dvh - var(--bar-h)); overflow: hidden; }
+.pf-listbg { position: fixed; inset: var(--bar-h) auto 0 0; width: var(--list-w); background: var(--surface); border-right: 1px solid var(--line); transform-origin: left center; z-index: 0; }
 
 .pf--detail .pf-nav { position: relative; z-index: 1; overflow-y: auto; padding: 20px 12px 32px; overscroll-behavior: contain; }
 .pf.is-animating .pf-nav { overflow: visible; }
@@ -279,7 +313,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf--detail .pf-card.is-current .pf-card__link { padding-top: 8px; padding-bottom: 2px; }
 .pf--detail .pf-card.is-current .pf-card__title, .pf--detail .pf-card.is-current .pf-card__link:hover .pf-card__title { font-weight: 600; font-size: 1.0625rem; }
 
-.pf-detail { position: relative; min-width: 0; height: 100dvh; padding: 16px; }
+.pf-detail { position: relative; min-width: 0; height: calc(100dvh - var(--bar-h)); padding: 16px; }
 .pf-detail__inner { display: flex; flex-direction: column; height: 100%; }
 .pf-xfade-enter-active, .pf-xfade-leave-active { transition: opacity 0.125s var(--quint); }
 .pf-xfade-enter-from, .pf-xfade-leave-to { opacity: 0; }
@@ -551,7 +585,7 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 /* ---------- 모바일: 목록이 상단 가로 탭으로 ---------- */
 @media (max-width: 767px) {
   .pf--detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .pf-listbg { inset: 0 0 auto 0; width: auto; height: 56px; border-right: 0; border-bottom: 1px solid var(--line); transform-origin: top center; }
+  .pf-listbg { inset: var(--bar-h) 0 auto 0; width: auto; height: 56px; border-right: 0; border-bottom: 1px solid var(--line); transform-origin: top center; }
   .pf--detail .pf-nav { display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden; padding: 8px 12px; height: 56px; scrollbar-width: none; }
   .pf-nav__top { margin: 0; flex: none; }
   .pf-nav__top .pf-lang { width: 40px; justify-content: center; padding: 0; font-size: 0; gap: 0; }

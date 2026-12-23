@@ -3,12 +3,13 @@
 const route = useRoute()
 const user = computed(() => String(route.params.user ?? ''))
 // 관리 화면과 첫 주소는 한국어로만 있다
-const { lang } = useLang()
+const { lang, fixed } = useLang()
 useHead({ htmlAttrs: { lang: () => (user.value ? lang.value : 'ko') } })
 </script>
 
 <template>
   <NuxtRouteAnnouncer />
+  <LangBar v-if="user && !fixed" />
   <PortfolioShell v-if="user" :key="user" :user="user" />
   <NuxtPage />
 </template>
