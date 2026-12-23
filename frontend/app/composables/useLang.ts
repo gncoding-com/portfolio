@@ -35,6 +35,22 @@ export function useLang() {
   return { lang, setLang, withLang, fixed }
 }
 
+/**
+ * 맨 위 언어 띠와 국기 자리. 언어를 한 번도 고르지 않은 사람에게는 띠를, 고른 사람에게는 국기만 보여 준다.
+ * seat: 국기 자리가 비었음(empty), 날아오는 국기를 기다림(waiting), 국기가 있음(taken)
+ */
+export function useLangBar() {
+  const picked = useCookie<string | null>('pf_lang', { readonly: true })
+  const shown = useState('lang-bar', () => !asLang(picked.value))
+  const seat = useState<'empty' | 'waiting' | 'taken'>('lang-seat', () => (asLang(picked.value) ? 'taken' : 'empty'))
+  const reopen = () => {
+    shown.value = true
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+  }
+  const close = () => { shown.value = false }
+  return { shown, seat, reopen, close }
+}
+
 /** 고정 문구 */
 export function useT() {
   const { lang } = useLang()

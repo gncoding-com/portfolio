@@ -33,7 +33,6 @@
   --accent-tint: var(--blue-50);
   --quint: cubic-bezier(0.22, 1, 0.36, 1);
   --list-w: 240px;
-  --bar-h: 0px; /* 맨 위 언어 띠의 높이. 띠가 있는 화면에서만 60px */
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
@@ -45,7 +44,10 @@
   color-scheme: light;
 }
 @media (max-width: 1279px) { :root { --list-w: 200px; } }
-:root:has(.pf-langbar) { --bar-h: 60px; }
+/* 맨 위 언어 띠의 높이. 띠가 있을 때만 60px. 등록된 길이라서 값이 부드럽게 바뀌고, 이 값을 쓰는 화면도 함께 움직인다 */
+@property --bar-h { syntax: '<length>'; inherits: true; initial-value: 0px; }
+:root { --bar-h: 0px; transition: --bar-h 0.5s var(--quint); }
+:root:has(.pf-langbar:not(.pf-langbar-leave-active)) { --bar-h: 60px; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -107,7 +109,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 /* ---------- 맨 위 언어 띠 (components/LangBar.vue) ---------- */
 .pf-langbar { position: relative; height: var(--bar-h); overflow: hidden; background: var(--blue-500); color: #fff; }
 .pf-langbar :focus-visible { outline-color: #fff; }
-.pf-langbar__call, .pf-langbar__flags { position: absolute; inset: 0; }
+.pf-langbar__call, .pf-langbar__flags { position: absolute; inset: auto 0 0; height: 60px; }
 .pf-langbar__call { display: flex; align-items: center; width: 100%; overflow: hidden; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; }
 .pf-langbar__call:focus-visible { outline-offset: -6px; }
 .pf-langbar__track { display: flex; flex: none; animation: pf-langbar-flow 90s linear infinite; }
@@ -121,6 +123,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-langbar__flag img { flex: none; border-radius: 4px; transform-origin: 50% -20%; animation: pf-langbar-swing 1.8s ease-in-out var(--in) both, pf-langbar-sway 1.5s ease-in-out calc(var(--in) + 1.8s) infinite alternate; }
 .pf-langbar__flag[aria-pressed='true'] img { box-shadow: 0 0 0 2px var(--blue-500), 0 0 0 4px #fff; }
 .pf-langbar__flag:active img { scale: 0.94; }
+.pf-langbar__flag.is-gone { visibility: hidden; }
 @keyframes pf-langbar-in { from { transform: translateX(-100vw); } }
 @keyframes pf-langbar-swing { 0% { rotate: 24deg; } 25% { rotate: -18deg; } 45% { rotate: 13deg; } 65% { rotate: -9deg; } 85% { rotate: 6deg; } 100% { rotate: -4deg; } }
 @keyframes pf-langbar-sway { from { rotate: -4deg; } to { rotate: 4deg; } }
@@ -140,7 +143,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf { min-height: calc(100dvh - var(--bar-h)); }
 /* 메인(프로젝트 목록) 화면의 바탕은 흰색. 상세와 관리 화면은 회색 바탕 위의 흰 면 그대로 */
 body:has(.pf--gallery) { background: var(--surface); }
-.pf--gallery { padding: clamp(28px, 5vw, 72px) clamp(20px, 4vw, 56px) 0; max-width: 1680px; margin: 0 auto; }
+.pf--gallery { padding: max(20px, clamp(28px, 5vw, 72px) - var(--bar-h) * 0.6) clamp(20px, 4vw, 56px) 0; max-width: 1680px; margin: 0 auto; }
 
 .pf-intro { display: flex; align-items: flex-end; gap: 24px 32px; flex-wrap: wrap; }
 .pf-intro__text { margin-right: auto; }
@@ -167,15 +170,16 @@ body:has(.pf--gallery) { background: var(--surface); }
 }
 @media (prefers-reduced-motion: reduce) { .pf-intro__links.is-pair a + a, .pf-intro__links.is-pair.is-list a + a { transition: none; } }
 
-/* 언어 고르기 (components/LangPicker.vue): 메인은 제목 줄의 오른쪽 위, 상세는 '전체 보기' 오른쪽 */
-.pf-lang { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none; height: 40px; padding: 0 10px; border-radius: var(--r-md); color: var(--ink-2); font-size: 0.875rem; font-weight: 500; white-space: nowrap; transition: background-color 0.2s var(--quint), color 0.2s var(--quint); }
-.pf-lang:hover { background: var(--fill); color: var(--ink); }
-.pf-lang:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pf-lang .icon { width: 16px; height: 16px; }
-.pf-lang select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font: inherit; cursor: pointer; }
-.pf-lang option { color: var(--ink); background: var(--surface); }
-.pf-nav__top .pf-lang { padding: 0 8px; font-size: 0.8125rem; }
-.pf-intro .pf-lang { align-self: flex-start; margin-right: -10px; }
+/* 지금 언어의 국기 (components/LangFlag.vue): 메인은 제목 줄의 오른쪽 위, 상세는 '전체 보기' 오른쪽 */
+.pf-langflag { display: grid; place-items: center; flex: none; width: 48px; height: 40px; padding: 0; border: 0; border-radius: var(--r-md); background: none; cursor: pointer; transition: background-color 0.2s var(--quint); }
+.pf-langflag:hover, .pf-langflag[aria-expanded='true'] { background: var(--fill); }
+.pf-langflag img { width: 32px; height: 24px; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); transition: transform 0.2s var(--quint); }
+.pf-langflag:hover img { transform: scale(1.08) rotate(-4deg); }
+.pf-langflag.is-waiting { visibility: hidden; }
+.pf-intro .pf-langflag { align-self: flex-start; margin-right: -8px; }
+/* 띠에서 자리로 날아가는 국기와 폭죽 (utils/pixelBurst.ts) */
+.pf-langfly { position: fixed; left: 0; top: 0; z-index: 9100; width: 40px; height: 30px; border-radius: 4px; box-shadow: var(--shadow-2); pointer-events: none; }
+.pf-burst { position: fixed; inset: 0; z-index: 9090; width: 100%; height: 100%; pointer-events: none; }
 
 .pf-empty { color: var(--ink-3); }
 .pf-cards { list-style: none; margin: 0; padding: 0; position: relative; }
@@ -588,7 +592,6 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
   .pf-listbg { inset: var(--bar-h) 0 auto 0; width: auto; height: 56px; border-right: 0; border-bottom: 1px solid var(--line); transform-origin: top center; }
   .pf--detail .pf-nav { display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden; padding: 8px 12px; height: 56px; scrollbar-width: none; }
   .pf-nav__top { margin: 0; flex: none; }
-  .pf-nav__top .pf-lang { width: 40px; justify-content: center; padding: 0; font-size: 0; gap: 0; }
   .pf-nav__all { font-size: 0; gap: 0; width: 40px; justify-content: center; padding: 0; }
   .pf--detail .pf-cards { flex-direction: row; }
   .pf--detail .pf-card { flex: none; }

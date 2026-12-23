@@ -425,7 +425,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <h1 class="pf-intro__name"><DotText :text="siteTitles?.title || t('portfolio')" /></h1>
         <p v-if="siteTitles?.subTitle" class="pf-intro__lead"><DotText :text="siteTitles.subTitle" /></p>
       </div>
-      <LangPicker />
+      <LangFlag />
     </header>
     <!-- 연락처: 그리드에서는 GitHub 과 메일이 한 줄, 리스트로 바뀌면 GitHub 이 메일 아래로 미끄러져 내려간다. 그리드로 돌아갈 때는 다른 요소의 전환이 끝난 뒤(homeFlipping 해제)에 올라간다. 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다) -->
     <div v-if="view === 'gallery'" class="pf-toplinks">
@@ -475,7 +475,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <nav v-if="view === 'detail'" class="pf-nav" :aria-label="t('projects')">
       <div class="pf-nav__top">
         <NuxtLink :to="homeTo" class="pf-nav__all"><Icon name="grid" />{{ t('all') }}</NuxtLink>
-        <LangPicker short />
+        <LangFlag />
       </div>
       <ul class="pf-cards">
         <li v-for="p in projects" :key="p.slug" class="pf-card" :class="{ 'is-current': p.slug === shownSlug }" :data-slug="p.slug">
