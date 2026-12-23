@@ -474,7 +474,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <nav v-if="view === 'detail'" class="pf-nav" :aria-label="t('projects')">
       <div class="pf-nav__top">
         <NuxtLink :to="homeTo" class="pf-nav__all"><Icon name="grid" />{{ t('all') }}</NuxtLink>
-        <LangPicker />
+        <LangPicker short />
       </div>
       <ul class="pf-cards">
         <li v-for="p in projects" :key="p.slug" class="pf-card" :class="{ 'is-current': p.slug === shownSlug }" :data-slug="p.slug">

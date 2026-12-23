@@ -8,7 +8,8 @@ const t = useT()
 
 // 글이 정하지 않은 것의 기본 모양. :where 라서 글의 스타일이 언제나 이긴다
 const BASE = ':where(body){margin:0;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;line-height:1.6;color:#191f28}:where(img){max-width:100%}'
-const srcdoc = computed(() => `<!DOCTYPE html><html lang="${lang.value}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${BASE}</style></head><body>${props.html}</body></html>`)
+// 줄바꿈을 \n 으로 맞춘다: 브라우저가 서버의 HTML 을 읽을 때 \r\n 을 \n 으로 바꾸므로, 그대로 두면 서버와 화면의 값이 달라진다
+const srcdoc = computed(() => `<!DOCTYPE html><html lang="${lang.value}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${BASE}</style></head><body>${props.html}</body></html>`.replaceAll('\r\n', '\n'))
 const box = ref<HTMLElement>()
 const frame = ref<HTMLIFrameElement>()
 
