@@ -1,5 +1,5 @@
 # Netlify: 백엔드 없이 frontend/snapshot/ 에 구워 둔 내용으로 정적 사이트를 만든다.
-# 내용을 바꾸려면 백엔드를 띄운 상태에서 frontend 에서 `npm run snapshot` 을 실행하고 커밋한다.
+# 내용을 바꾸려면 백엔드를 띄운 상태에서 frontend 에서 `npm run snapshot -- <닉네임>` 을 실행하고 커밋한다.
 [build]
   base = "frontend"
   command = "npm run generate:static"

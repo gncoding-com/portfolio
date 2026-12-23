@@ -23,8 +23,9 @@ cp .env.example .env   # POSTGRES_PASSWORD 를 바꿔 주세요
 docker compose up -d --build
 ```
 
-http://localhost:3000 에서 사이트를, http://localhost:3000/admin 에서 관리 화면을 열어요.
-처음 실행하면 DB 테이블이 만들어지고 샘플 프로젝트 3개가 들어가요 (`SEED_SAMPLES=false` 면 넣지 않음).
+http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3000/<닉네임> 에서 열어요.
+사이트는 사람마다 따로예요. 그 사람이 만든 포트폴리오만 보이고, 첫 주소(`/`)는 열리지 않아요(404).
+처음 실행하면 DB 테이블이 만들어져요. 회원가입하면 그 사람에게 예시 포트폴리오가 1개 생기고, 관리 화면에서 고치거나 지우면 돼요.
 
 ## 회원가입과 로그인
 
@@ -32,24 +33,29 @@ http://localhost:3000 에서 사이트를, http://localhost:3000/admin 에서 �
 - 이메일 인증은 없어요. 허용한 이메일을 아는 사람이 먼저 가입할 수 있으니, 공개하기 전에 가입을 끝내 두세요.
 - 포트폴리오마다 작업일지(진행 과정)를 달 수 있어요. 관리 화면의 '작업 일지' 버튼으로 추가하고, 상세 화면의 '작업일지' 배지로 봐요 (processes 표).
 - 관리 화면의 목록을 끌어서(또는 위아래 화살표로) 포트폴리오 표시 순서를 바꿀 수 있어요. 새로 추가한 것은 맨 앞에 놓여요.
-- 이메일과 닉네임은 다른 계정과 겹칠 수 없어요. 가입할 때 비밀번호 확인을 한 번 더 입력해요.
+- 관리 화면에는 내가 만든 포트폴리오, 작업일지, 휴지통, 선택지만 나와요 (`created_by`).
+- 분류와 기술(개발, 디자인, 인프라)은 여러 개를 골라요. 선택지는 사람마다 따로 가지고, 칸 옆의 + 버튼으로 추가해요. 목록에서 지워도 이미 고른 포트폴리오에는 남아요.
+- 이메일과 닉네임은 다른 계정과 겹칠 수 없어요. 닉네임은 주소로 쓰므로 빈칸과 `/ ? # %` 는 넣을 수 없어요. 가입할 때 비밀번호 확인을 한 번 더 입력해요.
 - 비밀번호는 bcrypt 해시로만 저장해요.
 - 로그인 세션은 Redis 에 있고, 한 계정은 한 곳에서만 로그인돼요. 새로 로그인하면 이전에 로그인한 곳은 로그아웃돼요.
 
 ## DB 구조
 
-두 표 모두 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
+`portfolio_options` 를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
 
 | 표 | 컬럼 |
 | --- | --- |
-| `users` | `email`, `password`(bcrypt), `name`(닉네임), `site_title`, `site_sub_title` |
-| `portfolios` | `title`, `sub_title`, `readme`, `readme_type`(md / html), `site_url`, `thumbnail`(base64), `skills`(jsonb: dev / design / infra), `repository_url`, `category` |
+| `users` | `email`, `password`(bcrypt), `name`(닉네임), `site_title`, `site_sub_title`, `github`, `contact_email` |
+| `portfolios` | `title`, `sub_title`, `readme`, `readme_type`(md / html), `site_url`, `thumbnail`(base64), `repository_url`, `sort_order`, `active` |
+| `processes` | `portfolio_id`, `title`, `sub_title`, `content`, `readme_type`, `target_date`, `active` |
+| `options` | `kind`(category / dev / design / infra), `name`. 주인은 `created_by` |
+| `portfolio_options` | `portfolio_id`, `option_id`, `sort_order`(고른 순서) |
 
-- 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이고, 가장 먼저 가입한 계정의 값이 보여요. `/admin` 의 "메인 상단 문구"에서 바꿔요.
-- `category` 값 목록은 코드에서 관리해요 (`backend/src/content.ts` 의 `CATEGORIES`).
+- 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 상단 문구"에서 바꿔요.
+- 예전 컬럼 `portfolios.category`, `skills` 와 `profile` 표는 남아 있지만 더는 쓰지 않아요 (009 에서 옮김).
 - 삭제는 `deleted`, `deleted_at`, `deleted_by` 만 채우고 행은 남겨요.
 - `readme_type` 이 html 이면 스크립트, iframe, 이벤트 속성을 걸러서 보여줘요.
-- 상세 주소는 `/projects/<id>` 예요.
+- 상세 주소는 `/<닉네임>/<id>` 예요.
 - 예전 표는 `legacy_users`, `legacy_projects`, `legacy_project_assets` 로 남아 있고, 예전 프로젝트는 처음 시작할 때 `portfolios` 로 옮겨요.
 
 ## 개발
@@ -69,9 +75,19 @@ cd frontend && npm i && npm run dev   # NUXT_BACKEND_URL 기본값 http://localh
 | `DB_PORT` | 내 컴퓨터에서 DB에 붙을 포트, 기본 5432 |
 | `COOKIE_SECURE` | HTTPS로 서비스하면 `true` |
 | `GITHUB_TOKEN` | 비공개 저장소 README를 폼에서 가져올 때만 (읽기 권한) |
-| `SEED_SAMPLES` | 처음 실행할 때 샘플 프로젝트를 넣을지 |
 | `SIGNUP_ALLOWED_EMAILS` | 회원가입을 허용할 이메일 (쉼표로 구분). 비우면 아무도 가입할 수 없음 |
 | `REDIS_PORT` | 내 컴퓨터에서 Redis에 붙을 포트, 기본 6379 |
+
+## 서버에 올리기 (Docker + HTTPS)
+
+도메인의 A 레코드(`@`, `www`)를 서버 IP 로 돌리고 80, 443 포트를 연 뒤, 서버의 `.env` 에 아래를 더해요. 인증서는 Caddy 가 자동으로 받아요.
+
+```sh
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+DOMAIN=example.com
+```
+
+그다음은 `docker compose up -d --build`. 업데이트는 `git pull && docker compose up -d --build`.
 
 ## 백엔드 없이 정적 사이트로 올리기 (Netlify)
 
@@ -79,13 +95,14 @@ cd frontend && npm i && npm run dev   # NUXT_BACKEND_URL 기본값 http://localh
 
 ```sh
 cd frontend
-npm run snapshot          # 백엔드가 떠 있을 때. 지금 내용을 snapshot/ 에 굽는다 (BACKEND_URL 기본값 http://localhost:4000)
+npm run snapshot -- <닉네임>   # 백엔드가 떠 있을 때. 그 사람의 지금 내용을 snapshot/ 에 굽는다 (BACKEND_URL 기본값 http://localhost:4000)
 npm run generate:static   # .output/public 에 정적 파일 생성
 ```
 
+- 정적 사이트는 한 사람 것이라, 첫 주소(`/`)로 들어오면 `/<닉네임>` 으로 넘겨요.
 - Netlify에 저장소를 연결하면 루트의 `netlify.toml` 대로 빌드해요 (base `frontend`, 결과 `.output/public`).
 - 직접 올릴 때는 `frontend/.output/public` 폴더를 Netlify Drop에 끌어다 놓으면 돼요.
-- 프로젝트나 상단 문구를 바꾼 뒤에는 `npm run snapshot` 을 다시 실행하고 커밋해야 반영돼요.
+- 프로젝트나 상단 문구를 바꾼 뒤에는 `npm run snapshot -- <닉네임>` 을 다시 실행하고 커밋해야 반영돼요.
 
 ## 휴대폰에서 개발 서버 보기 (Tailscale)
 

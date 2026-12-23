@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { Profile, ReadmeType, Skills } from '~~/shared/types'
+import type { Option, OptionKind, Options, Project, ReadmeType } from '~~/shared/types'
+import type { PreviewPost } from '~/components/PreviewModal.vue'
 
 useSeoMeta({ title: '포트폴리오 관리', robots: 'noindex, nofollow' })
 
-interface Me { email: string; name: string; site_title: string; site_sub_title: string }
+interface Me { email: string; name: string; site_title: string; site_sub_title: string; github: string; contact_email: string }
 const me = ref<Me | null>(null)
 const ready = ref(false)
 const notice = ref('') // 다른 곳에서 로그인해 끊겼을 때 등의 안내
@@ -47,20 +48,41 @@ async function doLogout() {
 }
 
 // ---------- 목록 ----------
-const { data: site, refresh: refreshPublic } = await usePortfolio()
-// 목록은 관리용 API에서 받는다 (공개 화면에서 숨긴 비활성 항목도 자리 그대로 보여야 한다)
-interface AdminItem { id: number; slug: string; title: string; summary: string; categoryLabel: string; thumbnail: string; active: boolean }
+// 내가 만든 것만 나온다. 공개 화면에서 숨긴 비활성 항목도 자리 그대로 보인다.
+interface AdminItem { id: number; slug: string; title: string; summary: string; categories: string[]; thumbnail: string; active: boolean }
 const adminList = ref<AdminItem[]>([])
 const projects = computed(() => adminList.value)
 async function refreshSite() {
-  const [r] = await Promise.all([adminFetch<{ projects: AdminItem[] }>('/api/admin/projects'), refreshPublic()])
-  adminList.value = r.projects
+  adminList.value = (await adminFetch<{ projects: AdminItem[] }>('/api/admin/projects')).projects
+  // 공개 화면으로 돌아갔을 때 바뀐 내용이 보이게 받아 둔 것을 버린다
+  if (me.value) clearNuxtData(`projects:${me.value.name}`)
 }
-const categories = computed(() => site.value?.categories ?? [])
-const profile = reactive<Profile>({ name: '', intro: '', github: '', email: '' })
+const home = computed(() => (me.value ? sitePath(me.value.name) : ''))
 function loadAll() {
-  refreshSite().then(() => Object.assign(profile, site.value?.profile ?? {})).catch(handleAuth)
+  resetForm()
+  refreshSite().catch(handleAuth)
+  loadOptions()
   loadTrash()
+}
+
+// ---------- 분류·기술 선택지 (내 것만) ----------
+const options = reactive<Options>({ category: [], dev: [], design: [], infra: [] })
+const SKILLS = [{ kind: 'dev', label: '개발' }, { kind: 'design', label: '디자인' }, { kind: 'infra', label: '인프라' }] as const
+async function loadOptions() {
+  try { Object.assign(options, await adminFetch<Options>('/api/admin/options')) } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) }
+}
+const adder = (kind: OptionKind) => async (name: string) => {
+  try {
+    const o = await adminFetch<Option>('/api/admin/options', { method: 'POST', body: { kind, name } })
+    if (!options[kind].some((v) => v.id === o.id)) options[kind].push(o)
+    return o
+  } catch (e) { handleAuth(e); throw e }
+}
+const remover = (kind: OptionKind) => async (o: Option) => {
+  try {
+    await adminFetch(`/api/admin/options/${o.id}`, { method: 'DELETE' })
+    options[kind] = options[kind].filter((v) => v.id !== o.id)
+  } catch (e) { handleAuth(e); throw e }
 }
 
 // ---------- 순서 바꾸기 (끌어서 놓기) ----------
@@ -203,7 +225,6 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const blankLog = () => ({ title: '', sub_title: '', target_date: today(), readme_type: 'md' as ReadmeType, content: '' })
 const logForm = reactive(blankLog())
 const logCards = computed(() => [{ id: NEW_LOG } as Partial<LogItem> & { id: number }, ...logItems.value])
-const logDate = (d: string) => d.replaceAll('-', '. ') + '.'
 async function loadLogs() {
   if (!logsFor.value) return
   logState.loading = true
@@ -254,7 +275,7 @@ async function removeLog(item: LogItem) {
 
 // ---------- 휴지통 ----------
 // 삭제는 삭제 표시만 한다. 여기서 복구하거나, DB에서 실제로 지운다.
-interface TrashProject { id: number; title: string; categoryLabel: string; deleted_at: string; logs: number }
+interface TrashProject { id: number; title: string; categories: string[]; deleted_at: string; logs: number }
 interface TrashLog { id: number; title: string; target_date: string; deleted_at: string; portfolio_title: string }
 const trash = reactive({ projects: [] as TrashProject[], logs: [] as TrashLog[], errors: [] as string[], busy: '' })
 const trashCount = computed(() => trash.projects.length + trash.logs.length)
@@ -285,33 +306,34 @@ async function purgeTrash(kind: 'projects' | 'logs', item: TrashProject | TrashL
 
 // ---------- 포트폴리오 폼 ----------
 const blank = () => ({
-  id: 0, title: '', sub_title: '', category: 'software', readme_type: 'md' as ReadmeType, readme: README_TEMPLATE,
-  site_url: '', repository_url: '', dev: '', design: '', infra: '', thumbnail: null as File | null,
+  id: 0, title: '', sub_title: '', readme_type: 'md' as ReadmeType, readme: README_TEMPLATE,
+  site_url: '', repository_url: '', thumbnail: null as File | null,
+  picked: { category: [], dev: [], design: [], infra: [] } as Options,
 })
 const form = reactive(blank())
 const formState = reactive({ errors: [] as string[], busy: false, saved: 0, fetching: false })
 const thumbPreview = ref<string | null>(null)
+const thumbSaved = ref<string | null>(null) // 수정할 때, 이미 저장되어 있는 썸네일 주소
 const thumbInput = ref<HTMLInputElement>()
 const formEl = ref<HTMLElement>()
-const toList = (v: string) => v.split(/[,\n]/).map((s) => s.trim()).filter(Boolean)
 
 function resetForm() {
   Object.assign(form, blank())
   formState.errors = []; formState.saved = 0
-  if (thumbPreview.value?.startsWith('blob:')) URL.revokeObjectURL(thumbPreview.value)
-  thumbPreview.value = null
-  if (thumbInput.value) thumbInput.value.value = ''
+  thumbSaved.value = null
+  showThumb(null)
 }
 
 async function edit(id: number) {
   resetForm()
   try {
-    const r = await adminFetch<{ id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; category: string; skills: Skills; thumbnail: string }>(`/api/admin/projects/${id}`)
+    const r = await adminFetch<{ id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options; thumbnail: string }>(`/api/admin/projects/${id}`)
     Object.assign(form, {
       id: r.id, title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type, site_url: r.site_url, repository_url: r.repository_url,
-      category: r.category, dev: r.skills.dev.join(', '), design: r.skills.design.join(', '), infra: r.skills.infra.join(', '),
+      picked: r.options,
     })
-    thumbPreview.value = r.thumbnail
+    thumbSaved.value = r.thumbnail
+    showThumb(null)
     formEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) }
 }
@@ -327,11 +349,20 @@ async function remove(id: number, title: string) {
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) }
 }
 
-function onThumb(e: Event) {
-  const f = (e.target as HTMLInputElement).files?.[0] ?? null
+/** 새로 고른 파일을 미리 보여 준다. 파일이 없으면 저장되어 있던 썸네일로 (없으면 빈 칸으로) */
+function showThumb(f: File | null) {
   form.thumbnail = f
   if (thumbPreview.value?.startsWith('blob:')) URL.revokeObjectURL(thumbPreview.value)
-  thumbPreview.value = f ? URL.createObjectURL(f) : null
+  thumbPreview.value = f ? URL.createObjectURL(f) : thumbSaved.value
+  // 입력 칸도 비워야 지운 파일을 바로 다시 고를 수 있다
+  if (!f && thumbInput.value) thumbInput.value.value = ''
+}
+const onThumb = (e: Event) => showThumb((e.target as HTMLInputElement).files?.[0] ?? null)
+// × 버튼: 새로 올린 것이면 그것만 지우고, 저장된 썸네일이면 비운다 (새로 올려야 저장할 수 있다. 저장 전에는 서버의 것이 그대로다)
+function clearThumb() {
+  if (!form.thumbnail) thumbSaved.value = null
+  showThumb(null)
+  thumbInput.value?.focus()
 }
 async function onReadmeFile(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
@@ -356,12 +387,11 @@ async function save() {
   if (form.id) fd.set('id', String(form.id))
   fd.set('title', form.title)
   fd.set('sub_title', form.sub_title)
-  fd.set('category', form.category)
   fd.set('readme_type', form.readme_type)
   fd.set('readme', form.readme)
   fd.set('site_url', form.site_url)
   fd.set('repository_url', form.repository_url)
-  fd.set('skills', JSON.stringify({ dev: toList(form.dev), design: toList(form.design), infra: toList(form.infra) }))
+  fd.set('options', JSON.stringify(Object.fromEntries(Object.entries(form.picked).map(([kind, list]) => [kind, list.map((o) => o.id)]))))
   if (form.thumbnail) fd.set('thumbnail', form.thumbnail)
   try {
     const r = await adminFetch<{ id: number }>('/api/admin/projects', { method: 'POST', body: fd })
@@ -371,16 +401,61 @@ async function save() {
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) } finally { formState.busy = false }
 }
 
+// ---------- 게시물 미리보기 (모달) ----------
+// 줄의 버튼은 저장된 내용을, 입력 폼의 버튼은 아직 저장하지 않은 내용을 보여준다. 본문은 서버가 공개 화면과 똑같이 변환한다.
+const preview = reactive({ open: false, kind: 'project' as PreviewPost['kind'], draft: false, error: '', post: null as PreviewPost | null })
+let previewSeq = 0
+async function openPreview(kind: PreviewPost['kind'], draft: boolean, load: () => Promise<PreviewPost>) {
+  const seq = ++previewSeq
+  Object.assign(preview, { open: true, kind, draft, error: '', post: null })
+  try {
+    const post = await load()
+    if (seq === previewSeq) preview.post = post
+  } catch (e) {
+    if (seq !== previewSeq) return
+    if (handleAuth(e)) closePreview()
+    else preview.error = errorList(e)[0] ?? '미리보기를 불러오지 못했어요'
+  }
+}
+function closePreview() { previewSeq++; preview.open = false }
+const render = (content: string, readme_type: ReadmeType) => adminFetch<{ html: string; hasMermaid: boolean }>('/api/admin/preview', { method: 'POST', body: { content, readme_type } })
+
+type ProjectDraft = { id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options }
+async function projectPost(d: ProjectDraft): Promise<PreviewPost> {
+  const names = (kind: OptionKind) => d.options[kind].map((o) => o.name)
+  const project: Project = {
+    id: d.id, slug: String(d.id), title: d.title || '제목 없음', summary: d.sub_title, categories: names('category'), updated: '',
+    stack: { dev: names('dev'), design: names('design'), infra: names('infra') },
+    links: { demo: d.site_url || undefined, github: d.repository_url || undefined },
+    embed: 'none', thumbnail: '', screenshot: null, video: null, logs: [],
+    ...await render(d.readme, d.readme_type),
+  }
+  return { kind: 'project', project }
+}
+type LogDraft = Pick<LogItem, 'title' | 'sub_title' | 'content' | 'readme_type' | 'target_date'>
+async function logPost(d: LogDraft): Promise<PreviewPost> {
+  return { kind: 'log', log: { id: 0, title: d.title || '제목 없음', summary: d.sub_title, date: d.target_date, ...await render(d.content, d.readme_type) } }
+}
+const previewProject = (id: number) => openPreview('project', false, async () => projectPost(await adminFetch<ProjectDraft>(`/api/admin/projects/${id}`)))
+const previewForm = () => openPreview('project', true, () => projectPost({ ...form, options: form.picked }))
+const previewLog = (l: LogItem) => openPreview('log', false, () => logPost(l))
+const previewLogForm = () => openPreview('log', true, () => logPost({ ...logForm }))
+
 // ---------- 메인 상단 문구 (내 계정의 제목·부제) + 연락처 ----------
 const titles = reactive({ site_title: '', site_sub_title: '' })
-watch(me, (m) => { if (m) Object.assign(titles, { site_title: m.site_title, site_sub_title: m.site_sub_title }) }, { immediate: true })
+const contact = reactive({ github: '', contact_email: '' })
+watch(me, (m) => {
+  if (!m) return
+  Object.assign(titles, { site_title: m.site_title, site_sub_title: m.site_sub_title })
+  Object.assign(contact, { github: m.github, contact_email: m.contact_email })
+}, { immediate: true })
 const profileState = reactive({ errors: [] as string[], saved: false, busy: false })
 async function saveProfile() {
   profileState.busy = true; profileState.errors = []; profileState.saved = false
   try {
     const r = await adminFetch<{ site_title: string; site_sub_title: string }>('/api/admin/site', { method: 'PUT', body: { ...titles } })
-    if (me.value) Object.assign(me.value, r)
-    await adminFetch('/api/admin/profile', { method: 'PUT', body: { ...profile } })
+    const c = await adminFetch<{ github: string; contact_email: string }>('/api/admin/profile', { method: 'PUT', body: { ...contact } })
+    if (me.value) Object.assign(me.value, { site_title: r.site_title, site_sub_title: r.site_sub_title, github: c.github, contact_email: c.contact_email })
     profileState.saved = true
     await refreshSite()
   } catch (e) { if (!handleAuth(e)) profileState.errors = errorList(e) } finally { profileState.busy = false }
@@ -390,9 +465,10 @@ async function saveProfile() {
 <template>
   <div class="ad">
     <header class="ad-top">
-      <NuxtLink to="/" class="ad-top__home">← 사이트로</NuxtLink>
+      <NuxtLink v-if="me" :to="home" class="ad-top__home">← 내 사이트 <span class="ad-muted">/{{ me.name }}</span></NuxtLink>
+      <span v-else />
       <div v-if="me" class="ad-top__me">
-        <span>{{ me.name }} <span class="ad-muted">{{ me.email }}</span></span>
+        <span class="ad-muted">{{ me.email }}</span>
         <button type="button" class="pf-btn" @click="doLogout"><Icon name="logout" />로그아웃</button>
       </div>
     </header>
@@ -405,7 +481,7 @@ async function saveProfile() {
       <TextToggle class="ad-toggle ad-toggle--auth" :model-value="auth.mode" :options="AUTH_MODES" label="로그인 또는 회원가입" @update:model-value="auth.mode = $event; auth.errors = []" />
       <form class="ad-card ad-stack" @submit.prevent="doAuth">
         <label class="ad-field"><span>이메일</span><input v-model="auth.email" type="email" autocomplete="username" required></label>
-        <label v-if="auth.mode === 'signup'" class="ad-field"><span>이름 (닉네임)</span><input v-model="auth.name" autocomplete="nickname" maxlength="40" required><small class="ad-muted">다른 계정과 겹치지 않아야 해요.</small></label>
+        <label v-if="auth.mode === 'signup'" class="ad-field"><span>이름 (닉네임)</span><input v-model="auth.name" autocomplete="nickname" maxlength="40" required><small class="ad-muted">내 사이트 주소(/닉네임)로 써요. 다른 계정과 겹치지 않아야 해요.</small></label>
         <label class="ad-field">
           <span>비밀번호</span>
           <input v-model="auth.password" type="password" :autocomplete="auth.mode === 'signup' ? 'new-password' : 'current-password'" :minlength="auth.mode === 'signup' ? 8 : undefined" maxlength="72" required>
@@ -441,11 +517,12 @@ async function saveProfile() {
             <div class="ad-row">
               <img :src="p.thumbnail" alt="" width="96" height="60" draggable="false">
               <div class="ad-list__text">
-                <NuxtLink v-if="p.active" :to="`/projects/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
+                <NuxtLink v-if="p.active" :to="`${home}/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
                 <span v-else class="ad-list__title">{{ p.title }}<span class="ad-off">비활성</span></span>
-                <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.summary"> · {{ p.summary }}</template></span>
+                <span class="ad-muted">{{ p.categories.join(', ') }}<template v-if="p.summary"> · {{ p.summary }}</template></span>
               </div>
               <div class="ad-list__actions">
+                <button type="button" class="pf-btn" :aria-label="`${p.title} 미리보기`" @click="previewProject(p.id)"><Icon name="doc" />미리보기</button>
                 <button type="button" class="pf-btn" @click="edit(p.id)"><Icon name="edit" />수정</button>
                 <button type="button" class="pf-btn" :disabled="activeBusy === `projects-${p.id}`" :aria-label="`${p.title} ${p.active ? '비활성화' : '활성화'}`" @click="setActive('projects', p.id, !p.active)"><Icon :name="p.active ? 'eye-off' : 'eye'" />{{ p.active ? '비활성화' : '활성화' }}</button>
                 <button type="button" class="pf-btn ad-danger" :aria-label="`${p.title} 삭제`" @click="remove(p.id, p.title)"><Icon name="trash" />삭제</button>
@@ -464,7 +541,7 @@ async function saveProfile() {
                             <label class="ad-field"><span>제목 <em>필수</em></span><input v-model="logForm.title" maxlength="120" required></label>
                             <label class="ad-field"><span>날짜 <em>필수</em></span><input v-model="logForm.target_date" type="date" required></label>
                             <label class="ad-field ad-full"><span>부제</span><input v-model="logForm.sub_title" maxlength="200" placeholder="한 줄 요약"></label>
-                            <ContentEditor v-model="logForm.content" v-model:type="logForm.readme_type" label="내용" :rows="10" />
+                            <ContentEditor v-model="logForm.content" v-model:type="logForm.readme_type" label="내용" :rows="10" @preview="previewLogForm" />
                             <ul v-if="logState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in logState.errors" :key="e">{{ e }}</li></ul>
                             <div class="ad-full ad-actions">
                               <button type="button" class="pf-btn" @click="logState.editing = 0">취소</button>
@@ -480,6 +557,7 @@ async function saveProfile() {
                             <span v-if="l.sub_title" class="ad-muted">{{ l.sub_title }}</span>
                           </div>
                           <div class="ad-list__actions">
+                            <button type="button" class="pf-btn" :aria-label="`${l.title} 미리보기`" @click="previewLog(l as LogItem)"><Icon name="doc" />미리보기</button>
                             <button type="button" class="pf-btn" @click="openLogForm(l as LogItem)"><Icon name="edit" />수정</button>
                             <button type="button" class="pf-btn" :disabled="activeBusy === `logs-${l.id}`" :aria-label="`${l.title} ${(l as LogItem).active ? '비활성화' : '활성화'}`" @click="setActive('logs', l.id, !(l as LogItem).active)"><Icon :name="(l as LogItem).active ? 'eye-off' : 'eye'" />{{ (l as LogItem).active ? '비활성화' : '활성화' }}</button>
                             <button type="button" class="pf-btn ad-danger" :aria-label="`${l.title} 삭제`" @click="removeLog(l as LogItem)"><Icon name="trash" />삭제</button>
@@ -502,28 +580,26 @@ async function saveProfile() {
           <button v-if="form.id" type="button" class="pf-btn" @click="resetForm">수정 취소</button>
         </div>
         <p v-if="formState.saved" class="ad-ok" role="status">
-          저장했어요. <NuxtLink :to="`/projects/${formState.saved}`">사이트에서 보기</NuxtLink>
+          저장했어요. <NuxtLink :to="`${home}/${formState.saved}`">사이트에서 보기</NuxtLink>
         </p>
         <form class="ad-card ad-grid" @submit.prevent="save">
           <div class="ad-field ad-thumb">
-            <span>썸네일 <em v-if="!form.id">필수</em></span>
-            <label class="ad-thumb__drop">
-              <img v-if="thumbPreview" :src="thumbPreview" alt="썸네일 미리보기">
-              <span v-else class="ad-muted">16:10 이미지 (1600×1000 권장)<br>webp, png, jpg · 10MB까지</span>
-              <input ref="thumbInput" type="file" accept="image/webp,image/png,image/jpeg" :required="!form.id" @change="onThumb">
-            </label>
+            <span>썸네일 <em v-if="!thumbSaved">필수</em></span>
+            <div class="ad-thumb__wrap">
+              <label class="ad-thumb__drop">
+                <img v-if="thumbPreview" :src="thumbPreview" alt="썸네일 미리보기">
+                <span v-else class="ad-muted">16:10 이미지 (1600×1000 권장)<br>webp, png, jpg · 10MB까지</span>
+                <input ref="thumbInput" type="file" accept="image/webp,image/png,image/jpeg" :required="!thumbSaved" @change="onThumb">
+              </label>
+              <button v-if="thumbPreview" type="button" class="ad-thumb__clear" aria-label="올린 썸네일 지우기" title="지우기" @click="clearThumb"><Icon name="close" /></button>
+            </div>
             <small class="ad-muted">올리면 1600×1000 webp로 바꿔 저장해요.</small>
           </div>
 
           <div class="ad-stack">
             <label class="ad-field"><span>제목 <em>필수</em></span><input v-model="form.title" maxlength="120" required></label>
             <label class="ad-field"><span>부제</span><input v-model="form.sub_title" maxlength="200" placeholder="한 줄 요약"></label>
-            <label class="ad-field">
-              <span>분류</span>
-              <select v-model="form.category">
-                <option v-for="c in categories" :key="c.key" :value="c.key">{{ c.label }}</option>
-              </select>
-            </label>
+            <MultiSelect v-model="form.picked.category" :options="options.category" label="분류" required :add="adder('category')" :remove="remover('category')" />
           </div>
 
           <label class="ad-field">
@@ -540,14 +616,12 @@ async function saveProfile() {
             <small class="ad-muted">있으면 상세의 "화면"에 그 사이트를 띄우고, 없으면 썸네일을 보여줘요.</small>
           </label>
 
-          <fieldset class="ad-field ad-full ad-skills">
-            <legend>기술 <span class="ad-muted">쉼표로 구분</span></legend>
-            <label><span>개발</span><input v-model="form.dev" placeholder="Java, Node.js, MySQL"></label>
-            <label><span>디자인</span><input v-model="form.design" placeholder="Figma"></label>
-            <label><span>인프라</span><input v-model="form.infra" placeholder="Docker, AWS"></label>
+          <fieldset class="ad-full ad-skills">
+            <legend>기술</legend>
+            <MultiSelect v-for="k in SKILLS" :key="k.kind" v-model="form.picked[k.kind]" :options="options[k.kind]" :label="k.label" :add="adder(k.kind)" :remove="remover(k.kind)" />
           </fieldset>
 
-          <ContentEditor v-model="form.readme" v-model:type="form.readme_type" label="README" :rows="22" required>
+          <ContentEditor v-model="form.readme" v-model:type="form.readme_type" label="README" :rows="22" required @preview="previewForm">
             <template #tools>
               <label class="pf-btn ad-file"><Icon name="doc" />파일 불러오기<input type="file" accept=".md,.html,.htm,text/markdown,text/html,text/plain" @change="onReadmeFile"></label>
             </template>
@@ -569,9 +643,9 @@ async function saveProfile() {
         <form class="ad-card ad-grid" @submit.prevent="saveProfile">
           <label class="ad-field"><span>제목</span><input v-model="titles.site_title" maxlength="40" placeholder="포트폴리오" required></label>
           <label class="ad-field"><span>부제</span><input v-model="titles.site_sub_title" maxlength="120" :placeholder="`${me.name}의 작업물`"></label>
-          <p class="ad-muted ad-small ad-full">메인 왼쪽 위에 점 글자로 보여요. 가장 먼저 가입한 계정의 값이 사이트에 나와요.</p>
-          <label class="ad-field ad-full"><span>연락처 이메일</span><input v-model="profile.email" type="email"></label>
-          <label class="ad-field ad-full"><span>GitHub 주소</span><input v-model="profile.github" type="url" placeholder="https://github.com/..."></label>
+          <p class="ad-muted ad-small ad-full">내 사이트(/{{ me.name }}) 왼쪽 위에 점 글자로 보여요.</p>
+          <label class="ad-field ad-full"><span>연락처 이메일</span><input v-model="contact.contact_email" type="email"></label>
+          <label class="ad-field ad-full"><span>GitHub 주소</span><input v-model="contact.github" type="url" placeholder="https://github.com/..."></label>
           <ul v-if="profileState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in profileState.errors" :key="e">{{ e }}</li></ul>
           <div class="ad-full ad-actions">
             <span v-if="profileState.saved" class="ad-ok" role="status">저장했어요</span>
@@ -594,7 +668,7 @@ async function saveProfile() {
                   <img :src="`/api/admin/trash/projects/${p.id}/thumbnail`" alt="" width="96" height="60" loading="lazy">
                   <div class="ad-list__text">
                     <strong class="ad-list__title">{{ p.title }}</strong>
-                    <span class="ad-muted">{{ p.categoryLabel }}<template v-if="p.logs"> · 작업 일지 {{ p.logs }}개</template> · {{ trashDay(p.deleted_at) }} 삭제</span>
+                    <span class="ad-muted">{{ p.categories.join(', ') }}<template v-if="p.logs"> · 작업 일지 {{ p.logs }}개</template> · {{ trashDay(p.deleted_at) }} 삭제</span>
                   </div>
                   <div class="ad-list__actions">
                     <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${p.title} 복구`" @click="restoreTrash('projects', p.id)"><Icon name="undo" />복구</button>
@@ -628,6 +702,8 @@ async function saveProfile() {
         </template>
       </section>
     </main>
+
+    <PreviewModal v-if="preview.open" :kind="preview.kind" :post="preview.post" :draft="preview.draft" :error="preview.error" @close="closePreview" />
   </div>
 </template>
 
@@ -675,6 +751,10 @@ async function saveProfile() {
 .ad-thumb__drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ad-thumb__drop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .ad-thumb__drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.ad-thumb__wrap { position: relative; }
+.ad-thumb__clear { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-md); background: var(--surface); color: var(--gray-700); box-shadow: var(--shadow-1); cursor: pointer; transition: color 0.2s var(--quint), background-color 0.2s var(--quint); }
+.ad-thumb__clear:hover { color: var(--red-500); background: var(--red-50); }
+.ad-thumb__clear .icon { width: 16px; height: 16px; }
 .ad-errors { margin: 0; padding: 12px 16px 12px 32px; border-radius: var(--r-md); background: var(--red-50); color: var(--red-500); font-size: 0.875rem; font-weight: 500; }
 .ad-ok { color: var(--blue-700); font-weight: 600; font-size: 0.875rem; }
 .ad-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
@@ -767,7 +847,6 @@ a.ad-list__title:hover { color: var(--blue-700); }
 .ad-mismatch { color: var(--red-500); font-weight: 500; }
 /* 토글: 사용자 화면의 글자 토글(TextToggle)을 그대로 쓴다 */
 .ad-toggle button { height: 32px; }
-.ad-readme-tools .ad-toggle + .ad-toggle { padding-left: 14px; border-left: 1px solid var(--line); }
 .ad-toggle--auth { margin-top: 24px; gap: 18px; }
 .ad-toggle--auth button { font-size: 0.9375rem; }
 .ad-toggle--auth button[aria-pressed='true'] { font-size: 1.125rem; }
@@ -794,15 +873,9 @@ a.ad-list__title:hover { color: var(--blue-700); }
 .hl-value { color: var(--blue-500); }
 .hl-punct { color: var(--gray-500); }
 .hl-comment { color: var(--gray-500); font-style: italic; }
-.ad-preview { border: 1px solid var(--gray-300); border-radius: var(--r-md); background: var(--surface); padding: 16px 20px; overflow: auto; max-height: 70vh; }
-.ad-preview > p { margin: 0; font-size: 0.875rem; }
-.ad-preview .pf-rd-body { max-width: 76ch; transition: opacity 0.2s var(--quint); }
-.ad-preview .pf-rd-body.is-loading { opacity: 0.5; }
-.ad-preview .pf-rd-body > :first-child { margin-top: 0; }
-.ad-skills { border: 0; padding: 0; margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; }
+.ad-skills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .ad-skills legend { grid-column: 1 / -1; padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 0.875rem; color: var(--ink-2); }
-.ad-skills legend .ad-muted { font-size: 0.8125rem; margin-left: 6px; }
-.ad-skills label { display: grid; gap: 4px; }
-.ad-skills label span { font-size: 0.8125rem; color: var(--ink-3); }
+.ad-skills .ad-ms { gap: 4px; }
+.ad-skills .ad-ms__label { font-weight: 400; color: var(--ink-3); }
 @media (max-width: 767px) { .ad-skills { grid-template-columns: minmax(0, 1fr); } }
 </style>

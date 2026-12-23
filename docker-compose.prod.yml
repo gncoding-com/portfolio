@@ -1,0 +1,31 @@
+# 서버 배포용. docker-compose.yml 위에 덧씌운다: Caddy 가 80/443 을 받아 HTTPS 인증서를 자동으로 발급하고 프론트로 넘긴다.
+# 서버의 .env 에 COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml 과 DOMAIN 을 넣으면 docker compose up -d --build 만으로 뜬다.
+services:
+  backend:
+    environment:
+      COOKIE_SECURE: "true"
+
+  frontend:
+    # 밖에서는 Caddy 를 거쳐서만 들어온다 (서버 안에서 확인할 때만 3000)
+    ports: !override
+      - "127.0.0.1:3000:3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN을 .env에 넣어 주세요 (예 example.com)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - frontend
+
+volumes:
+  caddy-data:
+  caddy-config:

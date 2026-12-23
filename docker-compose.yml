@@ -42,7 +42,6 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-portfolio}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-portfolio}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
-      SEED_SAMPLES: ${SEED_SAMPLES:-true}
       REDIS_URL: redis://redis:6379
       SIGNUP_ALLOWED_EMAILS: ${SIGNUP_ALLOWED_EMAILS:-}
     depends_on:

@@ -4,10 +4,11 @@ import multipart from '@fastify/multipart'
 import sharp from 'sharp'
 import { fileURLToPath } from 'node:url'
 import { pool, migrate } from './db.ts'
-import { seed } from './seed.ts'
-import { CATEGORIES, README_TYPES, categoryLabel, cleanSkills, isCategory, isEmail, isUrl, renderReadme } from './content.ts'
+import { addSample, seed } from './seed.ts'
+import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts'
+import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, parsePicks, pickedOptions, savePicks } from './options.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
-import type { Project, ProjectLog, Profile, ReadmeType, Skills } from './types.ts'
+import type { Option, Options, Project, ProjectLog, Profile, ReadmeType } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4000)
@@ -26,13 +27,16 @@ await app.register(multipart, { limits: { fileSize: MAX_IMAGE, files: 2, fields:
 
 interface Row {
   id: string; title: string; sub_title: string; readme: string; readme_type: ReadmeType
-  site_url: string; skills: Skills; repository_url: string; category: string; updated_at: Date
+  site_url: string; repository_url: string; updated_at: Date
 }
-const COLUMNS = 'id, title, sub_title, readme, readme_type, site_url, skills, repository_url, category, updated_at'
+const COLUMNS = 'id, title, sub_title, readme, readme_type, site_url, repository_url, updated_at'
+const names = (v: Option[]) => v.map((o) => o.name)
 
 const DEFAULT_SITE_TITLE = '포트폴리오'
-let cache: { site: { title: string; subTitle: string }; profile: Profile; categories: typeof CATEGORIES; projects: Project[] } | null = null
-const invalidate = () => { cache = null }
+interface Site { user: string; site: { title: string; subTitle: string }; profile: Profile; projects: Project[] }
+// 사용자별 공개 데이터 (열쇠: 사용자 id)
+const cache = new Map<string, Site>()
+const invalidate = () => cache.clear()
 
 interface LogRow { id: string; portfolio_id: string; title: string; sub_title: string; content: string; readme_type: ReadmeType; target_date: string }
 // target_date 는 날짜만 필요하므로 글자(YYYY-MM-DD)로 꺼낸다 (Date 로 받으면 시간대 때문에 하루가 밀릴 수 있다)
@@ -44,7 +48,7 @@ function toLog(r: LogRow): ProjectLog {
   return { id: Number(r.id), title: r.title, summary: r.sub_title, date: r.target_date, html, hasMermaid }
 }
 
-function toProject(r: Row, logs: ProjectLog[] = []): Project {
+function toProject(r: Row, picked: Options, logs: ProjectLog[] = []): Project {
   const id = Number(r.id)
   const thumbnail = `/media/${id}/thumbnail?v=${r.updated_at.getTime()}`
   const { html, hasMermaid } = renderReadme(r.readme, r.readme_type)
@@ -53,9 +57,9 @@ function toProject(r: Row, logs: ProjectLog[] = []): Project {
   if (isUrl(r.repository_url)) links.github = r.repository_url
   return {
     id, slug: String(id), title: r.title, summary: r.sub_title,
-    category: r.category, categoryLabel: categoryLabel(r.category),
+    categories: names(picked.category),
     updated: r.updated_at.toISOString().slice(0, 7),
-    stack: cleanSkills(r.skills), links,
+    stack: { dev: names(picked.dev), design: names(picked.design), infra: names(picked.infra) }, links,
     // 사이트 주소가 있으면 그 사이트를 띄우고, 없으면 썸네일을 화면으로 보여준다
     embed: links.demo ? 'iframe' : 'screenshot',
     thumbnail, screenshot: thumbnail, video: null,
@@ -63,24 +67,29 @@ function toProject(r: Row, logs: ProjectLog[] = []): Project {
   }
 }
 
-async function loadAll() {
-  if (cache) return cache
-  const [{ rows: profileRows }, { rows }, { rows: owners }, { rows: logRows }] = await Promise.all([
-    pool.query<Profile>('SELECT name, intro, github, email FROM profile WHERE id = 1'),
-    // 최신 등록순
-    pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE NOT deleted AND active ORDER BY sort_order, id DESC`),
-    // 메인 왼쪽 위 제목·부제는 가장 먼저 가입한 사용자의 값을 쓴다
-    pool.query<{ site_title: string; site_sub_title: string }>('SELECT site_title, site_sub_title FROM users WHERE NOT deleted ORDER BY id LIMIT 1'),
+/** 닉네임으로 그 사람의 사이트 내용을 읽는다. 없는 닉네임이면 null (대소문자는 구분하지 않는다) */
+async function loadSite(name: string): Promise<Site | null> {
+  const { rows: [u] } = await pool.query<{ id: string; name: string; site_title: string; site_sub_title: string; github: string; contact_email: string }>(
+    'SELECT id, name, site_title, site_sub_title, github, contact_email FROM users WHERE lower(name) = lower($1) AND NOT deleted', [name])
+  if (!u) return null
+  const hit = cache.get(u.id)
+  if (hit) return hit
+  const [{ rows }, { rows: logRows }] = await Promise.all([
+    pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE created_by = $1 AND NOT deleted AND active ORDER BY sort_order, id DESC`, [u.id]),
     // 작업일지는 날짜순 (같은 날이면 등록순)
-    pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE NOT deleted AND active ORDER BY processes.target_date, id`),
+    pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE NOT deleted AND active AND portfolio_id IN (SELECT id FROM portfolios WHERE created_by = $1) ORDER BY processes.target_date, id`, [u.id]),
   ])
+  const picked = await pickedOptions(rows.map((r) => r.id))
   const logsOf = new Map<string, ProjectLog[]>()
   for (const l of logRows) logsOf.set(l.portfolio_id, [...(logsOf.get(l.portfolio_id) ?? []), toLog(l)])
-  const p = profileRows[0] ?? { name: '', intro: '', github: '', email: '' }
-  // 아직 가입한 사용자가 없으면 기본 제목과, 예전 상단 문구(profile.name)를 부제로 보여준다
-  const site = owners[0] ? { title: owners[0].site_title || DEFAULT_SITE_TITLE, subTitle: owners[0].site_sub_title } : { title: DEFAULT_SITE_TITLE, subTitle: p.name }
-  cache = { site, profile: { ...p, github: isUrl(p.github) ? p.github : '' }, categories: CATEGORIES, projects: rows.map((r) => toProject(r, logsOf.get(r.id))) }
-  return cache
+  const site: Site = {
+    user: u.name,
+    site: { title: u.site_title || DEFAULT_SITE_TITLE, subTitle: u.site_sub_title },
+    profile: { github: isUrl(u.github) ? u.github : '', email: u.contact_email },
+    projects: rows.map((r) => toProject(r, picked.get(Number(r.id))!, logsOf.get(r.id))),
+  }
+  cache.set(u.id, site)
+  return site
 }
 
 app.get('/api/health', async () => {
@@ -88,7 +97,9 @@ app.get('/api/health', async () => {
   return { ok: true, redis: redis.isReady }
 })
 
-app.get('/api/projects', async () => loadAll())
+// 사이트는 사람마다 따로 연다 (/<닉네임>). 모두를 한꺼번에 보여 주는 주소는 없다
+app.get<{ Params: { name: string } }>('/api/users/:name/projects', async (req, reply) =>
+  (await loadSite(req.params.name)) ?? reply.code(404).send({ message: '없는 주소예요' }))
 
 // 썸네일은 DB에 base64 로 들어 있고, 화면에는 이미지 주소로 내려준다
 app.get<{ Params: { id: string; name: string } }>('/media/:id/:name', async (req, reply) => {
@@ -105,17 +116,16 @@ app.get<{ Params: { id: string; name: string } }>('/media/:id/:name', async (req
 
 // ---------- 회원가입, 로그인 (세션은 Redis, 동시 로그인 불가) ----------
 
-interface User { id: number; email: string; name: string; siteTitle: string; siteSubTitle: string }
-const publicUser = (u: User) => ({ email: u.email, name: u.name, site_title: u.siteTitle, site_sub_title: u.siteSubTitle })
+interface User { id: number; email: string; name: string; site_title: string; site_sub_title: string; github: string; contact_email: string }
+const USER_COLUMNS = 'id, email, name, site_title, site_sub_title, github, contact_email'
+const publicUser = ({ id: _id, ...u }: Omit<User, 'id'> & { id: unknown }) => u
 const NO_REDIS = { message: '로그인 저장소(Redis)에 연결하지 못했어요. 잠시 후 다시 해 주세요' }
 
 async function currentUser(req: FastifyRequest): Promise<User | 'kicked' | null> {
   const s = await readSession(req.cookies[COOKIE])
   if (s === null || s === 'kicked') return s
-  const { rows } = await pool.query<{ id: string; email: string; name: string; site_title: string; site_sub_title: string }>(
-    'SELECT id, email, name, site_title, site_sub_title FROM users WHERE id = $1 AND NOT deleted', [s])
-  const r = rows[0]
-  return r ? { id: Number(r.id), email: r.email, name: r.name, siteTitle: r.site_title, siteSubTitle: r.site_sub_title } : null
+  const { rows } = await pool.query<User>(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1 AND NOT deleted`, [s])
+  return rows[0] ? { ...rows[0], id: Number(rows[0].id) } : null
 }
 
 async function requireAdmin(req: FastifyRequest, reply: FastifyReply) {
@@ -145,7 +155,7 @@ app.post<{ Body: { email?: string; password?: string; password_confirm?: string;
   if (!isEmail(email)) errors.push('이메일 형식이 올바르지 않아요')
   if (password.length < 8 || password.length > 72) errors.push('비밀번호는 8자 이상 72자 이하로 넣어 주세요')
   if (password !== String(req.body?.password_confirm ?? '')) errors.push('비밀번호와 비밀번호 확인이 서로 달라요')
-  if (!name || name.length > 40) errors.push('이름(닉네임)은 1자 이상 40자 이하로 넣어 주세요')
+  if (!isName(name)) errors.push('이름(닉네임)은 사이트 주소로 써요. 빈칸과 / ? # % 없이 40자까지 넣어 주세요 (admin, api, media, projects 는 쓸 수 없어요)')
   if (errors.length) return reply.code(422).send({ errors })
   if (!SIGNUP_EMAILS.has(email)) {
     await recordFailure(req.ip)
@@ -157,21 +167,31 @@ app.post<{ Body: { email?: string; password?: string; password_confirm?: string;
   if (dup.rows[0]?.email) return reply.code(409).send({ message: '이미 가입한 이메일이에요. 로그인해 주세요' })
   if (dup.rows[0]?.name) return reply.code(409).send({ message: '이미 쓰고 있는 닉네임이에요. 다른 닉네임을 넣어 주세요' })
   // 비밀번호는 bcrypt 해시로만 저장한다
-  let rows: { id: string }[]
+  // 첫 가입자는 주인 없는 예전 프로젝트와 그 선택지를 물려받고, 물려받은 것이 없으면 목업 1개를 만들어 준다
+  const db = await pool.connect()
+  let id: number
+  let user: User
   try {
-    ({ rows } = await pool.query<{ id: string }>(
-      `INSERT INTO users (email, password, name, site_sub_title) VALUES ($1, crypt($2, gen_salt('bf', 12)), $3, $4) RETURNING id`,
-      [email, password, name, `${name}의 작업물`]))
+    await db.query('BEGIN')
+    const { rows } = await db.query<User>(
+      `INSERT INTO users (email, password, name, site_sub_title) VALUES ($1, crypt($2, gen_salt('bf', 12)), $3, $4) RETURNING ${USER_COLUMNS}`,
+      [email, password, name, `${name}의 작업물`])
+    user = rows[0]!
+    id = Number(user.id)
+    await db.query('UPDATE users SET created_by = $1, updated_by = $1 WHERE id = $1', [id])
+    const inherited = await db.query('UPDATE portfolios SET created_by = $1 WHERE created_by IS NULL', [id])
+    await db.query('UPDATE options SET created_by = $1 WHERE created_by IS NULL', [id])
+    for (const c of DEFAULT_CATEGORIES) await addOption(db, id, 'category', c)
+    if (!inherited.rowCount) await addSample(db, id, `${ROOT}/seed`)
+    await db.query('COMMIT')
   } catch (e) {
+    await db.query('ROLLBACK').catch(() => {})
     if ((e as { code?: string }).code === '23505') return reply.code(409).send({ message: '이미 가입한 이메일이거나 쓰고 있는 닉네임이에요' })
     throw e
-  }
-  if (!rows[0]) return reply.code(500).send({ message: '가입하지 못했어요. 다시 해 주세요' })
-  const id = Number(rows[0].id)
-  await pool.query('UPDATE users SET created_by = $1, updated_by = $1 WHERE id = $1', [id])
+  } finally { db.release() }
   await startSession(reply, id)
-  invalidate() // 첫 가입자면 메인 제목·부제가 바뀐다
-  return { ok: true, user: { email, name, site_title: DEFAULT_SITE_TITLE, site_sub_title: `${name}의 작업물` } }
+  invalidate()
+  return { ok: true, user: publicUser(user) }
 })
 
 app.post<{ Body: { email?: string; password?: string } }>('/api/auth/login', async (req, reply) => {
@@ -181,8 +201,8 @@ app.post<{ Body: { email?: string; password?: string } }>('/api/auth/login', asy
   const email = String(req.body?.email ?? '').trim().toLowerCase()
   const password = String(req.body?.password ?? '')
   const { rows } = email && password
-    ? await pool.query<{ id: string; email: string; name: string; site_title: string; site_sub_title: string }>(
-      'SELECT id, email, name, site_title, site_sub_title FROM users WHERE lower(email) = $1 AND NOT deleted AND password = crypt($2, password)', [email, password])
+    ? await pool.query<User>(
+      `SELECT ${USER_COLUMNS} FROM users WHERE lower(email) = $1 AND NOT deleted AND password = crypt($2, password)`, [email, password])
     : { rows: [] }
   const user = rows[0]
   if (!user) {
@@ -191,7 +211,7 @@ app.post<{ Body: { email?: string; password?: string } }>('/api/auth/login', asy
   }
   await clearFailures(req.ip)
   await startSession(reply, Number(user.id)) // 같은 계정으로 로그인해 있던 다른 곳은 여기서 끊긴다
-  return { ok: true, user: { email: user.email, name: user.name, site_title: user.site_title, site_sub_title: user.site_sub_title } }
+  return { ok: true, user: publicUser(user) }
 })
 
 app.post('/api/auth/logout', async (req, reply) => {
@@ -208,17 +228,21 @@ app.get('/api/auth/me', async (req, reply) => {
 })
 
 // ---------- 관리: 포트폴리오 추가·수정·삭제 ----------
+// 모든 관리 API는 내가 만든 것(created_by)만 읽고 바꾼다. 남의 것은 없는 것처럼 404 로 답한다.
 
 app.register(async (admin) => {
   admin.addHook('preHandler', requireAdmin)
+  // 작업일지는 속한 포트폴리오의 주인 것이다
+  const MY_LOG = (me: string) => `portfolio_id IN (SELECT id FROM portfolios WHERE created_by = ${me})`
 
-  admin.get('/api/admin/projects', async () => {
+  admin.get('/api/admin/projects', async (req) => {
     // 관리 화면 목록: 비활성화한 것도 자리 그대로 보여 준다
-    const { rows } = await pool.query<{ id: string; title: string; sub_title: string; category: string; updated_at: Date; active: boolean }>(
-      'SELECT id, title, sub_title, category, updated_at, active FROM portfolios WHERE NOT deleted ORDER BY sort_order, id DESC')
+    const { rows } = await pool.query<{ id: string; title: string; sub_title: string; updated_at: Date; active: boolean }>(
+      'SELECT id, title, sub_title, updated_at, active FROM portfolios WHERE created_by = $1 AND NOT deleted ORDER BY sort_order, id DESC', [userOf(req).id])
+    const picked = await pickedOptions(rows.map((r) => r.id))
     return {
       projects: rows.map((r) => ({
-        id: Number(r.id), slug: String(r.id), title: r.title, summary: r.sub_title, category: r.category, categoryLabel: categoryLabel(r.category),
+        id: Number(r.id), slug: String(r.id), title: r.title, summary: r.sub_title, categories: names(picked.get(Number(r.id))!.category),
         thumbnail: `/media/${r.id}/thumbnail?v=${r.updated_at.getTime()}`, active: r.active,
       })),
     }
@@ -226,17 +250,18 @@ app.register(async (admin) => {
 
   admin.get<{ Params: { id: string } }>('/api/admin/projects/:id', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
-    const { rows } = await pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE id = $1 AND NOT deleted`, [req.params.id])
+    const { rows } = await pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE id = $1 AND created_by = $2 AND NOT deleted`, [req.params.id, userOf(req).id])
     const r = rows[0]
     if (!r) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     return {
       id: Number(r.id), title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type,
-      site_url: r.site_url, repository_url: r.repository_url, category: r.category, skills: cleanSkills(r.skills),
+      site_url: r.site_url, repository_url: r.repository_url, options: (await pickedOptions([r.id])).get(Number(r.id))!,
       thumbnail: `/media/${r.id}/thumbnail?v=${r.updated_at.getTime()}`,
     }
   })
 
-  // 폼: 제목, 부제, README(md/html), 사이트 주소, 저장소 주소, 썸네일, 기술(dev/design/infra), 분류. id 가 있으면 수정
+  // 폼: 제목, 부제, README(md/html), 사이트 주소, 저장소 주소, 썸네일,
+  // options(분류와 기술에서 고른 선택지 id: {category, dev, design, infra}). id 가 있으면 수정
   admin.post('/api/admin/projects', async (req, reply) => {
     const fields: Record<string, string> = {}
     let thumb: Buffer | null = null
@@ -256,9 +281,9 @@ app.register(async (admin) => {
     const readmeType = (fields.readme_type ?? 'md').trim() as ReadmeType
     const site = (fields.site_url ?? '').trim()
     const repository = (fields.repository_url ?? '').trim()
-    const category = (fields.category ?? '').trim()
-    let skills: Skills
-    try { skills = cleanSkills(JSON.parse(fields.skills || '{}')) } catch { return reply.code(422).send({ errors: ['기술 목록을 읽을 수 없어요'] }) }
+    const picks = parsePicks(fields.options)
+    if (!picks) return reply.code(422).send({ errors: ['분류와 기술을 읽을 수 없어요 (한 칸에 40개까지)'] })
+    const me = userOf(req).id
 
     const errors: string[] = []
     if (id && !/^\d{1,15}$/.test(id)) errors.push('수정할 포트폴리오를 찾을 수 없어요')
@@ -270,8 +295,9 @@ app.register(async (admin) => {
     if (!README_TYPES.includes(readmeType)) errors.push('README 형식은 md 또는 html 이어야 해요')
     if (site && !isUrl(site)) errors.push('사이트 주소는 http(s) 주소여야 해요')
     if (repository && !isUrl(repository)) errors.push('저장소 주소는 http(s) 주소여야 해요')
-    if (!isCategory(category)) errors.push(`분류는 ${CATEGORIES.map((c) => c.label).join(' / ')} 중 하나여야 해요`)
+    if (!picks.some((p) => p.kind === 'category')) errors.push('분류를 하나 이상 골라 주세요')
     if (!id && !thumb) errors.push('썸네일을 넣어 주세요')
+    if (!errors.length && !(await canPick(me, picks, id))) errors.push('고를 수 없는 분류나 기술이 있어요. 새로 고친 뒤 다시 해 주세요')
     if (errors.length) return reply.code(422).send({ errors })
 
     let thumbB64: string | null = null
@@ -280,23 +306,28 @@ app.register(async (admin) => {
       catch { return reply.code(422).send({ errors: ['썸네일 이미지를 읽을 수 없어요 (webp, png, jpg)'] }) }
     }
 
-    const me = userOf(req).id
-    const values = [title, subTitle, readme, readmeType, site, JSON.stringify(skills), repository, category, me]
+    const values = [title, subTitle, readme, readmeType, site, repository, me, thumbB64]
+    const db = await pool.connect()
     let saved: string | undefined
-    if (id) {
-      const r = await pool.query<{ id: string }>(
-        `UPDATE portfolios SET title = $1, sub_title = $2, readme = $3, readme_type = $4, site_url = $5, skills = $6, repository_url = $7, category = $8,
-                updated_by = $9, updated_at = now(), thumbnail = COALESCE($10, thumbnail)
-         WHERE id = $11 AND NOT deleted RETURNING id`, [...values, thumbB64, id])
+    try {
+      await db.query('BEGIN')
+      const r = id
+        ? await db.query<{ id: string }>(
+          `UPDATE portfolios SET title = $1, sub_title = $2, readme = $3, readme_type = $4, site_url = $5, repository_url = $6,
+                  updated_by = $7, updated_at = now(), thumbnail = COALESCE($8, thumbnail)
+           WHERE id = $9 AND created_by = $7 AND NOT deleted RETURNING id`, [...values, id])
+        : await db.query<{ id: string }>(
+          // 새 포트폴리오는 맨 앞에 놓는다
+          `INSERT INTO portfolios (title, sub_title, readme, readme_type, site_url, repository_url, created_by, updated_by, thumbnail, sort_order)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, (SELECT COALESCE(MIN(sort_order), 1) - 1 FROM portfolios WHERE created_by = $7 AND NOT deleted)) RETURNING id`, values)
       saved = r.rows[0]?.id
-      if (!saved) return reply.code(404).send({ message: '포트폴리오가 없어요' })
-    } else {
-      const r = await pool.query<{ id: string }>(
-        // 새 포트폴리오는 맨 앞에 놓는다
-        `INSERT INTO portfolios (title, sub_title, readme, readme_type, site_url, skills, repository_url, category, created_by, updated_by, thumbnail, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, (SELECT COALESCE(MIN(sort_order), 1) - 1 FROM portfolios WHERE NOT deleted)) RETURNING id`, [...values, thumbB64])
-      saved = r.rows[0]!.id
-    }
+      if (saved) await savePicks(db, saved, picks.map((p) => p.id))
+      await db.query('COMMIT')
+    } catch (e) {
+      await db.query('ROLLBACK').catch(() => {})
+      throw e
+    } finally { db.release() }
+    if (!saved) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     invalidate()
     return { ok: true, id: Number(saved) }
   })
@@ -308,7 +339,7 @@ app.register(async (admin) => {
     if (!ids.length || ids.some((n) => !Number.isSafeInteger(n) || n <= 0) || new Set(ids).size !== ids.length) {
       return reply.code(400).send({ message: '순서 정보가 올바르지 않아요' })
     }
-    const live = await pool.query<{ id: string }>('SELECT id FROM portfolios WHERE NOT deleted')
+    const live = await pool.query<{ id: string }>('SELECT id FROM portfolios WHERE created_by = $1 AND NOT deleted', [userOf(req).id])
     const have = new Set(live.rows.map((r) => Number(r.id)))
     if (have.size !== ids.length || ids.some((n) => !have.has(n))) {
       return reply.code(409).send({ message: '목록이 바뀌었어요. 새로 고친 뒤 다시 해 주세요' })
@@ -316,7 +347,7 @@ app.register(async (admin) => {
     await pool.query(
       `UPDATE portfolios p SET sort_order = o.n, updated_by = $2, updated_at = now()
          FROM unnest($1::bigint[]) WITH ORDINALITY AS o(id, n)
-        WHERE p.id = o.id AND NOT p.deleted AND p.sort_order IS DISTINCT FROM o.n::int`, [ids, userOf(req).id])
+        WHERE p.id = o.id AND p.created_by = $2 AND NOT p.deleted AND p.sort_order IS DISTINCT FROM o.n::int`, [ids, userOf(req).id])
     invalidate()
     return { ok: true }
   })
@@ -324,7 +355,7 @@ app.register(async (admin) => {
   // 삭제는 표시만 한다 (deleted, deleted_at, deleted_by). DB에서 지우지 않아 되돌릴 수 있다.
   admin.delete<{ Params: { id: string } }>('/api/admin/projects/:id', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
-    const r = await pool.query('UPDATE portfolios SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND NOT deleted', [req.params.id, userOf(req).id])
+    const r = await pool.query('UPDATE portfolios SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND created_by = $2 AND NOT deleted', [req.params.id, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     invalidate()
     return { ok: true }
@@ -335,7 +366,8 @@ app.register(async (admin) => {
     const table = req.params.kind === 'projects' ? 'portfolios' : req.params.kind === 'logs' ? 'processes' : null
     if (!table || !/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '항목이 없어요' })
     if (typeof req.body?.active !== 'boolean') return reply.code(400).send({ message: 'active 값이 필요해요' })
-    const r = await pool.query(`UPDATE ${table} SET active = $2, updated_by = $3 WHERE id = $1 AND NOT deleted`, [req.params.id, req.body.active, userOf(req).id])
+    const mine = table === 'portfolios' ? 'created_by = $3' : MY_LOG('$3')
+    const r = await pool.query(`UPDATE ${table} SET active = $2, updated_by = $3 WHERE id = $1 AND ${mine} AND NOT deleted`, [req.params.id, req.body.active, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '항목이 없어요' })
     invalidate()
     return { ok: true }
@@ -344,17 +376,19 @@ app.register(async (admin) => {
   // ---------- 휴지통 ----------
   // 삭제 표시된 것만 다룬다. 여기서 지우면 DB에서 실제로 사라져 되돌릴 수 없다.
   // 작업일지는 속한 포트폴리오가 살아 있는 것만 따로 보여 준다 (포트폴리오째 지운 일지는 포트폴리오와 함께 움직인다).
-  admin.get('/api/admin/trash', async () => {
+  admin.get('/api/admin/trash', async (req) => {
+    const me = userOf(req).id
     const [p, l] = await Promise.all([
-      pool.query<{ id: string; title: string; category: string; deleted_at: Date; logs: string }>(
-        `SELECT p.id, p.title, p.category, p.deleted_at, (SELECT count(*) FROM processes x WHERE x.portfolio_id = p.id) AS logs
-         FROM portfolios p WHERE p.deleted ORDER BY p.deleted_at DESC, p.id DESC`),
+      pool.query<{ id: string; title: string; deleted_at: Date; logs: string }>(
+        `SELECT p.id, p.title, p.deleted_at, (SELECT count(*) FROM processes x WHERE x.portfolio_id = p.id) AS logs
+         FROM portfolios p WHERE p.created_by = $1 AND p.deleted ORDER BY p.deleted_at DESC, p.id DESC`, [me]),
       pool.query<{ id: string; title: string; target_date: string; deleted_at: Date; portfolio_title: string }>(
         `SELECT x.id, x.title, to_char(x.target_date, 'YYYY-MM-DD') AS target_date, x.deleted_at, p.title AS portfolio_title
-         FROM processes x JOIN portfolios p ON p.id = x.portfolio_id WHERE x.deleted AND NOT p.deleted ORDER BY x.deleted_at DESC, x.id DESC`),
+         FROM processes x JOIN portfolios p ON p.id = x.portfolio_id WHERE p.created_by = $1 AND x.deleted AND NOT p.deleted ORDER BY x.deleted_at DESC, x.id DESC`, [me]),
     ])
+    const picked = await pickedOptions(p.rows.map((r) => r.id))
     return {
-      projects: p.rows.map((r) => ({ id: Number(r.id), title: r.title, categoryLabel: categoryLabel(r.category), deleted_at: r.deleted_at, logs: Number(r.logs) })),
+      projects: p.rows.map((r) => ({ id: Number(r.id), title: r.title, categories: names(picked.get(Number(r.id))!.category), deleted_at: r.deleted_at, logs: Number(r.logs) })),
       logs: l.rows.map((r) => ({ id: Number(r.id), title: r.title, target_date: r.target_date, deleted_at: r.deleted_at, portfolio_title: r.portfolio_title })),
     }
   })
@@ -362,7 +396,7 @@ app.register(async (admin) => {
   // 휴지통에 있는 포트폴리오의 썸네일. 공개 /media 는 삭제된 것을 내주지 않으므로 로그인한 관리자에게만 따로 준다.
   admin.get<{ Params: { id: string } }>('/api/admin/trash/projects/:id/thumbnail', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send()
-    const { rows } = await pool.query<{ thumbnail: string }>('SELECT thumbnail FROM portfolios WHERE id = $1 AND deleted', [req.params.id])
+    const { rows } = await pool.query<{ thumbnail: string }>('SELECT thumbnail FROM portfolios WHERE id = $1 AND created_by = $2 AND deleted', [req.params.id, userOf(req).id])
     if (!rows[0]?.thumbnail) return reply.code(404).send()
     return reply.header('content-type', 'image/webp').header('cache-control', 'private, max-age=300').header('x-content-type-options', 'nosniff').send(Buffer.from(rows[0].thumbnail, 'base64'))
   })
@@ -374,10 +408,10 @@ app.register(async (admin) => {
     const kind = trashKind(req.params.kind)
     if (!kind || !/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '휴지통에 없어요' })
     const r = kind === 'projects'
-      ? await pool.query('UPDATE portfolios SET deleted = false, deleted_at = NULL, deleted_by = NULL, updated_by = $2 WHERE id = $1 AND deleted', [req.params.id, userOf(req).id])
+      ? await pool.query('UPDATE portfolios SET deleted = false, deleted_at = NULL, deleted_by = NULL, updated_by = $2 WHERE id = $1 AND created_by = $2 AND deleted', [req.params.id, userOf(req).id])
       : await pool.query(
         `UPDATE processes x SET deleted = false, deleted_at = NULL, deleted_by = NULL, updated_by = $2
-         FROM portfolios p WHERE x.id = $1 AND x.deleted AND p.id = x.portfolio_id AND NOT p.deleted`, [req.params.id, userOf(req).id])
+         FROM portfolios p WHERE x.id = $1 AND x.deleted AND p.id = x.portfolio_id AND p.created_by = $2 AND NOT p.deleted`, [req.params.id, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '휴지통에 없어요' })
     invalidate()
     return { ok: true }
@@ -389,9 +423,9 @@ app.register(async (admin) => {
     if (!kind || !/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '휴지통에 없어요' })
     const r = kind === 'projects'
       ? await pool.query(
-        `WITH gone AS (DELETE FROM processes x USING portfolios p WHERE x.portfolio_id = $1 AND p.id = x.portfolio_id AND p.deleted)
-         DELETE FROM portfolios WHERE id = $1 AND deleted`, [req.params.id])
-      : await pool.query('DELETE FROM processes WHERE id = $1 AND deleted', [req.params.id])
+        `WITH gone AS (DELETE FROM processes x USING portfolios p WHERE x.portfolio_id = $1 AND p.id = x.portfolio_id AND p.created_by = $2 AND p.deleted)
+         DELETE FROM portfolios WHERE id = $1 AND created_by = $2 AND deleted`, [req.params.id, userOf(req).id])
+      : await pool.query(`DELETE FROM processes WHERE id = $1 AND ${MY_LOG('$2')} AND deleted`, [req.params.id, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '휴지통에 없어요' })
     return { ok: true }
   })
@@ -408,7 +442,7 @@ app.register(async (admin) => {
   admin.get<{ Params: { id: string } }>('/api/admin/projects/:id/logs', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     // 관리 화면에서는 최근 날짜가 위로 온다
-    const { rows } = await pool.query<LogRow & { active: boolean }>(`SELECT ${LOG_COLUMNS}, active FROM processes WHERE portfolio_id = $1 AND NOT deleted ORDER BY processes.target_date DESC, id DESC`, [req.params.id])
+    const { rows } = await pool.query<LogRow & { active: boolean }>(`SELECT ${LOG_COLUMNS}, active FROM processes WHERE portfolio_id = $1 AND ${MY_LOG('$2')} AND NOT deleted ORDER BY processes.target_date DESC, id DESC`, [req.params.id, userOf(req).id])
     return { logs: rows.map((r) => ({ id: Number(r.id), title: r.title, sub_title: r.sub_title, content: r.content, readme_type: r.readme_type, target_date: r.target_date, active: r.active })) }
   })
 
@@ -432,13 +466,13 @@ app.register(async (admin) => {
     if (id) {
       const r = await pool.query<{ id: string }>(
         `UPDATE processes SET title = $1, sub_title = $2, content = $3, readme_type = $4, target_date = $5, updated_by = $6, updated_at = now()
-          WHERE id = $7 AND NOT deleted RETURNING id`, [title, sub, content, type, date, me, id])
+          WHERE id = $7 AND ${MY_LOG('$6')} AND NOT deleted RETURNING id`, [title, sub, content, type, date, me, id])
       saved = r.rows[0]?.id
       if (!saved) return reply.code(404).send({ message: '작업일지가 없어요' })
     } else {
       const r = await pool.query<{ id: string }>(
         `INSERT INTO processes (portfolio_id, title, sub_title, content, readme_type, target_date, created_by, updated_by)
-         SELECT p.id, $2, $3, $4, $5, $6, $7, $7 FROM portfolios p WHERE p.id = $1 AND NOT p.deleted RETURNING id`,
+         SELECT p.id, $2, $3, $4, $5, $6, $7, $7 FROM portfolios p WHERE p.id = $1 AND p.created_by = $7 AND NOT p.deleted RETURNING id`,
         [portfolioId, title, sub, content, type, date, me])
       saved = r.rows[0]?.id
       if (!saved) return reply.code(404).send({ message: '포트폴리오가 없어요' })
@@ -449,7 +483,7 @@ app.register(async (admin) => {
 
   admin.delete<{ Params: { id: string } }>('/api/admin/logs/:id', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '작업일지가 없어요' })
-    const r = await pool.query('UPDATE processes SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND NOT deleted', [req.params.id, userOf(req).id])
+    const r = await pool.query(`UPDATE processes SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND ${MY_LOG('$2')} AND NOT deleted`, [req.params.id, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '작업일지가 없어요' })
     invalidate()
     return { ok: true }
@@ -470,13 +504,34 @@ app.register(async (admin) => {
     return { ok: true, site_title: title, site_sub_title: sub }
   })
 
-  admin.put<{ Body: Partial<Profile> }>('/api/admin/profile', async (req, reply) => {
-    const b = req.body ?? {}
-    const p = { name: String(b.name ?? '').slice(0, 80), intro: String(b.intro ?? '').slice(0, 300), github: String(b.github ?? '').trim(), email: String(b.email ?? '').trim() }
-    if (p.github && !isUrl(p.github)) return reply.code(422).send({ errors: ['GitHub 주소는 http(s) 주소여야 해요'] })
-    await pool.query(`INSERT INTO profile (id, name, intro, github, email) VALUES (1, $1, $2, $3, $4)
-      ON CONFLICT (id) DO UPDATE SET name = $1, intro = $2, github = $3, email = $4`, [p.name, p.intro, p.github, p.email])
+  // 메인 오른쪽 위 연락처 (내 계정의 github, contact_email)
+  admin.put<{ Body: { github?: string; contact_email?: string } }>('/api/admin/profile', async (req, reply) => {
+    const github = String(req.body?.github ?? '').trim(), email = String(req.body?.contact_email ?? '').trim()
+    if (github && !isUrl(github)) return reply.code(422).send({ errors: ['GitHub 주소는 http(s) 주소여야 해요'] })
+    if (email && !isEmail(email)) return reply.code(422).send({ errors: ['연락처 이메일 형식이 올바르지 않아요'] })
+    await pool.query('UPDATE users SET github = $1, contact_email = $2, updated_by = $3, updated_at = now() WHERE id = $3', [github, email, userOf(req).id])
     invalidate()
+    return { ok: true, github, contact_email: email }
+  })
+
+  // ---------- 분류·기술 선택지 (options, 내 것만) ----------
+  admin.get('/api/admin/options', async (req) => listOptions(userOf(req).id))
+
+  // 추가. 같은 이름이 있으면 새로 만들지 않고 그것을 돌려준다
+  admin.post<{ Body: { kind?: unknown; name?: unknown } }>('/api/admin/options', async (req, reply) => {
+    const kind = req.body?.kind, name = String(req.body?.name ?? '').trim()
+    if (!isKind(kind)) return reply.code(400).send({ message: '선택지 종류가 올바르지 않아요' })
+    if (!name || name.length > MAX_OPTION_NAME) return reply.code(422).send({ errors: [`이름은 1자 이상 ${MAX_OPTION_NAME}자 이하로 넣어 주세요`] })
+    const option = await addOption(pool, userOf(req).id, kind, name)
+    invalidate()
+    return option
+  })
+
+  // 목록에서만 지운다. 이미 고른 포트폴리오에는 그대로 남고, 같은 이름을 다시 추가하면 되살아난다
+  admin.delete<{ Params: { id: string } }>('/api/admin/options/:id', async (req, reply) => {
+    if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '선택지가 없어요' })
+    const r = await pool.query('UPDATE options SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND created_by = $2 AND NOT deleted', [req.params.id, userOf(req).id])
+    if (!r.rowCount) return reply.code(404).send({ message: '선택지가 없어요' })
     return { ok: true }
   })
 

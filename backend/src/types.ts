@@ -1,6 +1,10 @@
 export type Embed = 'iframe' | 'video' | 'screenshot' | 'none'
 export type ReadmeType = 'md' | 'html'
 export interface Skills { dev: string[]; design: string[]; infra: string[] }
+/** 분류와 기술의 선택지 (options 표). 사용자마다 따로 가진다 */
+export type OptionKind = 'category' | keyof Skills
+export interface Option { id: number; name: string }
+export type Options = Record<OptionKind, Option[]>
 
 /** 화면에 내려주는 포트폴리오 한 건 */
 export interface Project {
@@ -10,8 +14,8 @@ export interface Project {
   title: string
   /** sub_title */
   summary: string
-  category: string
-  categoryLabel: string
+  /** 분류 (여러 개, 고른 순서) */
+  categories: string[]
   /** YYYY-MM */
   updated: string
   /** skills */
@@ -40,9 +44,8 @@ export interface ProjectLog {
   hasMermaid: boolean
 }
 
+/** 연락처 (users.github, contact_email) */
 export interface Profile {
-  name: string
-  intro: string
   github: string
   email: string
 }

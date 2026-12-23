@@ -13,7 +13,6 @@ stack:
   infra: [Cloudflare Pages]
 links:
   demo: https://example.com
-  github: https://github.com/gncoding-com
 embed: iframe
 ---
 

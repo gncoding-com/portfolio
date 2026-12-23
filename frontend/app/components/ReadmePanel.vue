@@ -18,7 +18,7 @@ watch(() => props.project.slug, () => nextTick(drawMermaid))
 <template>
   <div ref="body" class="pf-readme__body">
     <header class="pf-rd-head">
-      <p class="pf-rd-head__cat"><span class="pf-status">{{ project.categoryLabel }}</span></p>
+      <p v-if="project.categories.length" class="pf-rd-head__cat"><span v-for="c in project.categories" :key="c" class="pf-status">{{ c }}</span></p>
       <h1 id="readme-title" tabindex="-1">{{ project.title }}</h1>
       <p v-if="project.summary" class="pf-rd-head__summary">{{ project.summary }}</p>
     </header>

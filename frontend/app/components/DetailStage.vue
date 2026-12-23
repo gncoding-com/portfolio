@@ -360,7 +360,6 @@ watch(logId, (id, old) => {
   if (i >= 0 && o >= 0) logDir.value = i > o ? 'next' : 'prev'
   if (i >= 0) shownLog.value = logs.value[i]!
 })
-const logDate = (d: string) => d.replaceAll('-', '. ') + '.'
 function toggleLogs() {
   logsOpen.value = !logsOpen.value
   if (!logsOpen.value) logId.value = 0
@@ -461,17 +460,7 @@ function onLogsWheel(e: WheelEvent) {
           <Transition :name="`pf-logslide-${logDir}`" @before-enter="logSliding = true" @after-enter="logSliding = false" @enter-cancelled="logSliding = false">
             <div :key="shownLog.id" class="pf-logframe">
               <div class="pf-pane__body pf-readme">
-                <div class="pf-readme__body">
-                  <header class="pf-rd-head">
-                    <!-- 날짜(target_date)는 제목 바로 오른쪽에 글자로만 둔다 -->
-                    <div class="pf-log-title">
-                      <h1 id="log-title">{{ shownLog.title }}</h1>
-                      <time class="pf-log-title__date" :datetime="shownLog.date">{{ logDate(shownLog.date) }}</time>
-                    </div>
-                    <p v-if="shownLog.summary" class="pf-rd-head__summary">{{ shownLog.summary }}</p>
-                  </header>
-                  <article class="pf-rd-sec pf-prose pf-rd-body" v-html="shownLog.html" />
-                </div>
+                <LogPanel :log="shownLog" />
               </div>
             </div>
           </Transition>

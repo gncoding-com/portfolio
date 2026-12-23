@@ -1,7 +1,10 @@
 export type Embed = 'iframe' | 'video' | 'screenshot' | 'none'
 export type ReadmeType = 'md' | 'html'
 export interface Skills { dev: string[]; design: string[]; infra: string[] }
-export interface Category { key: string; label: string }
+/** 분류와 기술의 선택지 (options 표). 사용자마다 따로 가진다 */
+export type OptionKind = 'category' | keyof Skills
+export interface Option { id: number; name: string }
+export type Options = Record<OptionKind, Option[]>
 
 /** 화면에 내려오는 포트폴리오 한 건 (백엔드 src/types.ts 와 같다) */
 export interface Project {
@@ -11,8 +14,8 @@ export interface Project {
   title: string
   /** sub_title */
   summary: string
-  category: string
-  categoryLabel: string
+  /** 분류 (여러 개, 고른 순서) */
+  categories: string[]
   /** YYYY-MM */
   updated: string
   /** skills */
@@ -41,9 +44,8 @@ export interface ProjectLog {
   hasMermaid: boolean
 }
 
+/** 연락처 (users.github, contact_email) */
 export interface Profile {
-  name: string
-  intro: string
   github: string
   email: string
 }
@@ -51,4 +53,5 @@ export interface Profile {
 /** 메인 왼쪽 위 제목과 부제 (users.site_title, site_sub_title) */
 export interface SiteTitles { title: string; subTitle: string }
 
-export interface Site { site: SiteTitles; profile: Profile; categories: Category[]; projects: Project[] }
+/** 한 사람의 사이트 (/<닉네임>). user 는 닉네임 */
+export interface Site { user: string; site: SiteTitles; profile: Profile; projects: Project[] }

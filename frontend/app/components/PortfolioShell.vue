@@ -7,14 +7,16 @@ import type { Project } from '~~/shared/types'
 
 if (import.meta.client) setupMotion()
 
+const props = defineProps<{ user: string }>() // 닉네임 (/<닉네임>). 사람이 바뀌면 app.vue 가 새로 그린다
+const home = sitePath(props.user)
 const route = useRoute()
 const router = useRouter()
-const { data } = await usePortfolio()
+const { data } = await usePortfolio(props.user)
 const projects = computed(() => data.value?.projects ?? [])
 const profile = computed(() => data.value?.profile)
 const siteTitles = computed(() => data.value?.site)
 
-const routeSlug = computed(() => (route.path.startsWith('/projects/') ? String(route.params.slug ?? '') : ''))
+const routeSlug = computed(() => String(route.params.slug ?? ''))
 // 화면에 보이는 상태. 전환 애니메이션 동안 route 보다 조금 늦게 바뀐다.
 const view = ref<'gallery' | 'detail'>(routeSlug.value ? 'detail' : 'gallery')
 const shownSlug = ref(routeSlug.value)
@@ -24,7 +26,7 @@ const readmeClosed = computed(() => route.query.readme === 'closed')
 // 목록/그리드에서 상세로 들어갈 때는 항상 README로 연다. 상세 안에서 다른 프로젝트로 옮길 때만 지금 보던 쪽을 유지한다.
 const linkTo = (slug: string) => {
   const closed = view.value === 'detail' && readmeClosed.value
-  return { path: `/projects/${slug}`, query: closed ? { readme: 'closed' } : {} }
+  return { path: `${home}/${slug}`, query: closed ? { readme: 'closed' } : {} }
 }
 
 function setReadme(closed: boolean) {
@@ -386,7 +388,7 @@ function onKey(e: KeyboardEvent) {
   if (t?.closest('input, textarea, select, [contenteditable]')) return
   // README가 메인이면 사이트를 메인으로, 사이트가 메인이면(또는 사이트가 없으면) 갤러리로
   if (!readmeClosed.value && current.value?.embed !== 'none') { markInstant(); setReadme(true) }
-  else router.push('/')
+  else router.push(home)
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
@@ -434,7 +436,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <Transition name="pf-brief" mode="out-in">
           <div v-if="homeProject" :key="homeProject.slug" class="pf-brief__inner">
             <p class="pf-brief__lead">{{ homeProject.summary }}</p>
-            <p class="pf-brief__meta">{{ homeProject.categoryLabel }}</p>
+            <p class="pf-brief__meta">{{ homeProject.categories.join(' · ') }}</p>
             <ul v-if="homeStack(homeProject).length" class="pf-brief__stack">
               <li v-for="t in homeStack(homeProject)" :key="t">#{{ t }}</li>
             </ul>
@@ -445,7 +447,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </section>
 
     <nav v-if="view === 'detail'" class="pf-nav" aria-label="프로젝트">
-      <NuxtLink to="/" class="pf-nav__all"><Icon name="grid" />전체 보기</NuxtLink>
+      <NuxtLink :to="home" class="pf-nav__all"><Icon name="grid" />전체 보기</NuxtLink>
       <ul class="pf-cards">
         <li v-for="p in projects" :key="p.slug" class="pf-card" :class="{ 'is-current': p.slug === shownSlug }" :data-slug="p.slug">
           <NuxtLink :to="linkTo(p.slug)" class="pf-card__link" :aria-current="p.slug === shownSlug ? 'page' : undefined">

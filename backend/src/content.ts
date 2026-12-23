@@ -4,18 +4,11 @@ import MarkdownIt from 'markdown-it'
 import sanitizeHtml from 'sanitize-html'
 import type { ReadmeType, Skills } from './types.ts'
 
-/** 분류. 값은 여기(코드)에서만 관리한다. key 는 영문 소문자와 _ 만 쓴다 */
-export const CATEGORIES = [
-  { key: 'software', label: '소프트웨어' },
-  { key: 'design', label: '디자인' },
-  { key: 'hardware', label: '하드웨어' },
-] as const
-export const categoryLabel = (key: string) => CATEGORIES.find((c) => c.key === key)?.label ?? key
-export const isCategory = (key: string) => CATEGORIES.some((c) => c.key === key)
-
 export const README_TYPES: ReadmeType[] = ['md', 'html']
-export const SKILL_KEYS = ['dev', 'design', 'infra'] as const
 export const isUrl = (v: unknown): v is string => typeof v === 'string' && /^https?:\/\/\S+$/.test(v)
+/** 닉네임은 사이트 주소(/<닉네임>)로 쓰므로, 주소에 못 쓰는 글자와 이미 쓰는 주소는 막는다 */
+const RESERVED = ['admin', 'api', 'media', 'projects']
+export const isName = (v: string) => v.length >= 1 && v.length <= 40 && !/[\/\\?#%\s]/.test(v) && !/^[._]/.test(v) && !RESERVED.includes(v.toLowerCase())
 export const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && v.length <= 254
 
 const md = new MarkdownIt({ html: false, linkify: true })
@@ -66,7 +59,7 @@ export function renderReadme(readme: string, type: ReadmeType) {
 const list = (v: unknown): string[] =>
   [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[,\n]/)).map((s) => String(s).trim()).filter(Boolean))].map((s) => s.slice(0, 40)).slice(0, 40)
 
-export function cleanSkills(v: unknown): Skills {
+function cleanSkills(v: unknown): Skills {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
   return { dev: list(o.dev), design: list(o.design), infra: list(o.infra) }
 }
