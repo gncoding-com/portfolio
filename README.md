@@ -89,6 +89,27 @@ DOMAIN=example.com
 
 그다음은 `docker compose up -d --build`. 업데이트는 `git pull && docker compose up -d --build`.
 
+### prd 브랜치 자동 배포
+
+서버가 1분마다 GitHub 의 `prd` 브랜치를 확인하고, 새 커밋이 있으면 받아서 배포해요. 평소에는 `main` 에 올리고, 배포할 때만 `prd` 로 보내요.
+
+```sh
+git push origin main:prd
+```
+
+서버에 처음 한 번 설정해요 (`deploy/` 의 파일을 바꿨을 때도 다시 실행).
+
+```sh
+cd /srv/portfolio
+install -m 755 deploy/auto-deploy.sh /usr/local/bin/portfolio-deploy
+install -m 644 deploy/portfolio-deploy.service deploy/portfolio-deploy.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now portfolio-deploy.timer
+```
+
+- 배포 기록: `journalctl -u portfolio-deploy -n 50`. 잠시 끄기: `systemctl disable --now portfolio-deploy.timer`
+- 빌드가 실패하면 지금 사이트를 그대로 두고, 새 버전이 응답하지 않으면 이전 버전으로 되돌려요. DB 마이그레이션은 되돌리지 않아요.
+- 실패한 커밋은 다시 시도하지 않아요. 고친 커밋을 `prd` 에 올리면 돼요.
+
 ## 백엔드 없이 정적 사이트로 올리기 (Netlify)
 
 보여주기용으로 프론트만 올릴 수 있어요. 내용은 `frontend/snapshot/` 에 구워 둔 스냅샷을 쓰고, `/admin` 은 빠져요.
