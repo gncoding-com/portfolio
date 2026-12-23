@@ -71,10 +71,24 @@ const unfence = (v: string) => /^\s*```(?:html)?[ \t]*\r?\n([\s\S]*?)\r?\n?```\s
 // 걸러낸 결과에서 찾으므로 속성은 항상 style="..." 모양이고, 글자 속의 < 는 &lt; 로 바뀌어 있다
 const HAS_STYLE = /<style[\s>]|<[a-z][^>]*\sstyle="/i
 
+// 스크립트가 있는 html (버튼으로 그림을 바꾸는 글 등). 출처가 없는(allow-same-origin 이 없는) iframe 안에서만 그리므로 스크립트가 로그인 정보나
+// 사이트 화면에 닿지 못한다. 그래서 태그와 속성을 살려 두고, 다른 페이지를 끼워 넣거나 옮겨 가게 하는 태그만 뺀다.
+const HAS_SCRIPT = /<script[\s>]|<[a-z][^>]*\son[a-z]+\s*=/i
+const DROPPED = ['iframe', 'frame', 'frameset', 'object', 'embed', 'base', 'meta', 'portal']
+const SCRIPTED: sanitizeHtml.IOptions = {
+  allowedTags: false, allowedAttributes: false, allowVulnerableTags: true,
+  allowedSchemes: CLEAN.allowedSchemes, allowedSchemesByTag: CLEAN.allowedSchemesByTag, transformTags: { a: CLEAN.transformTags!.a! },
+  exclusiveFilter: (f) => DROPPED.includes(f.tag),
+}
+// iframe 의 높이를 내용에 맞추므로, 화면 높이(vh)를 쓰는 스타일은 끝없이 커진다. 바깥 화면의 높이(--pf-vh, HtmlBody 가 넣는다)로 바꾼다
+const fixVh = (html: string) => html.replace(/<style[\s>][\s\S]*?<\/style>|\sstyle="[^"]*"/gi, (css) => css.replace(/(\d*\.?\d+)[sdl]?vh\b/gi, 'calc(var(--pf-vh) * $1)'))
+
 /** framed: 자기 스타일을 가진 html 이라 iframe 안에 따로 그려야 한다 */
-export function renderReadme(readme: string, type: ReadmeType): { html: string; hasMermaid: boolean; framed: boolean } {
+export function renderReadme(readme: string, type: ReadmeType): { html: string; hasMermaid: boolean; framed: boolean; scripted?: boolean } {
   if (type === 'html') {
-    const src = unfence(readme), styled = sanitizeHtml(src, CLEAN_STYLED)
+    const src = unfence(readme)
+    if (HAS_SCRIPT.test(src)) return { html: fixVh(sanitizeHtml(src, SCRIPTED)), hasMermaid: false, framed: true, scripted: true }
+    const styled = sanitizeHtml(src, CLEAN_STYLED)
     if (HAS_STYLE.test(styled)) return { html: styled, hasMermaid: false, framed: true }
     const html = sanitizeHtml(src, CLEAN)
     return { html, hasMermaid: html.includes('<pre class="mermaid">'), framed: false }

@@ -44,6 +44,6 @@ watch(() => props.project.html, () => nextTick(drawMermaid))
       </section>
     </div>
 
-    <HtmlBody :html="project.html" :framed="project.framed" :title="project.title" />
+    <HtmlBody :html="project.html" :framed="project.framed" :scripted="project.scripted" :title="project.title" />
   </div>
 </template>

@@ -37,6 +37,8 @@ export interface Project {
   hasMermaid: boolean
   /** html 에 자기 스타일(style 태그나 속성)이 있어 따로 그린다 (HtmlBody) */
   framed: boolean
+  /** 스크립트가 있는 html. framed 이면서, 사이트와 완전히 떼어 놓은 iframe 안에서 스크립트를 돌린다 */
+  scripted?: boolean
   /** 작업일지 (날짜순) */
   logs: ProjectLog[]
   /** 묶인 그룹. 없으면 null */
@@ -74,6 +76,8 @@ export interface ProjectLog {
   hasMermaid: boolean
   /** html 에 자기 스타일(style 태그나 속성)이 있어 따로 그린다 (HtmlBody) */
   framed: boolean
+  /** 스크립트가 있는 html. framed 이면서, 사이트와 완전히 떼어 놓은 iframe 안에서 스크립트를 돌린다 */
+  scripted?: boolean
 }
 
 /** 연락처 (users.github, contact_email) */

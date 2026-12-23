@@ -69,7 +69,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 - 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 화면 설정"에서 바꿔요.
 - 예전 컬럼 `portfolios.category`, `skills` 와 `profile` 표는 남아 있지만 더는 쓰지 않아요 (009 에서 옮김).
 - 삭제는 `deleted`, `deleted_at`, `deleted_by` 만 채우고 행은 남겨요.
-- `readme_type` 이 html 이면 스크립트, iframe, 이벤트 속성을 걸러서 보여줘요. `<style>` 이나 `style` 속성이 있으면 스크립트를 막은 iframe 안에 그려서, 글의 스타일이 사이트에 번지지 않아요.
+- `readme_type` 이 html 이고 스크립트나 이벤트 속성(onclick 등)이 있으면, 사이트와 떼어 놓은 iframe(`allow-same-origin` 없음) 안에서 돌려요. 스크립트가 로그인 정보나 사이트 화면에 닿지 못해요. 글 속의 iframe 은 늘 걸러요. 나머지 html 은 `<style>` 이나 `style` 속성이 있으면 스크립트를 막은 iframe 안에 그려서, 글의 스타일이 사이트에 번지지 않아요.
 - 본문(README, 일지, 번역)에 base64 로 붙여 넣은 그림은 저장할 때 `images` 로 옮기고 본문에는 `/media/img/<hash>.<확장자>` 주소를 남겨요. 같은 그림은 한 번만 저장돼요. svg 는 본문에 그대로 둬요. 어느 글에도 없는 그림은 하루가 지나면 지워요.
 - 본문 한도는 언어마다 5MB(그림을 뺀 크기), 저장 한 번에 보내는 크기는 32MB 예요.
 - 방문자는 사이트마다 하루에 한 번만 세요. 봇과 로그인한 주인은 빼요. IP 는 저장하지 않고, 날마다 바뀌는 비밀값과 섞은 해시만 Redis 에 이틀 둬요.

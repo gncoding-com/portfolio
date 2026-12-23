@@ -441,7 +441,7 @@ async function openPreview(kind: PreviewPost['kind'], draft: boolean, load: () =
   }
 }
 function closePreview() { previewSeq++; preview.open = false }
-const render = (content: string, readme_type: ReadmeType) => adminFetch<{ html: string; hasMermaid: boolean; framed: boolean }>('/api/admin/preview', { method: 'POST', body: { content, readme_type } })
+const render = (content: string, readme_type: ReadmeType) => adminFetch<{ html: string; hasMermaid: boolean; framed: boolean; scripted?: boolean }>('/api/admin/preview', { method: 'POST', body: { content, readme_type } })
 
 type ProjectDraft = { id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options }
 async function projectPost(d: ProjectDraft): Promise<PreviewPost> {
@@ -664,7 +664,7 @@ async function saveProfile() {
             </template>
             <small class="ad-muted">
               <template v-if="formText.readme_type === 'md'">Markdown으로 자유롭게 적어요. <code>```mermaid</code> 코드 블록은 그림으로 그려요. 이미지는 주소(https://...)로 넣어 주세요.</template>
-              <template v-else>HTML을 그대로 보여주되 스크립트, iframe, 이벤트 속성 같은 위험한 부분은 걸러내요. style 태그와 style 속성은 본문 안에서만 적용돼요.</template>
+              <template v-else>HTML을 그대로 보여줘요. 스크립트가 있으면 사이트와 떼어 놓은 안전한 창 안에서 돌려요. 글 속의 iframe 은 걸러내요. style 태그와 style 속성은 본문 안에서만 적용돼요.</template>
             </small>
           </ContentEditor>
 
