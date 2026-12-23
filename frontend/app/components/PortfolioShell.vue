@@ -460,7 +460,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <aside class="pf-brief" aria-live="polite">
         <Transition name="pf-brief" mode="out-in">
           <div v-if="homeProject" :key="homeProject.slug" class="pf-brief__inner">
-            <p class="pf-brief__lead">{{ homeProject.summary }}</p>
+            <h2 class="pf-brief__title">{{ homeProject.title }}</h2>
+            <p v-if="homeProject.summary" class="pf-brief__lead">{{ homeProject.summary }}</p>
             <p class="pf-brief__meta">{{ homeProject.categories.join(' · ') }}</p>
             <ul v-if="homeStack(homeProject).length" class="pf-brief__stack">
               <li v-for="t in homeStack(homeProject)" :key="t">#{{ t }}</li>
