@@ -671,4 +671,6 @@ await migrate(`${ROOT}/migrations`)
 await seed(`${ROOT}/seed`)
 await app.listen({ host: '0.0.0.0', port: PORT })
 
+// 다른 프로그램(translate.ts)이 DB를 바꾼 뒤 이 신호를 보내면, 외워 둔 공개 데이터를 버리고 새로 읽는다
+process.on('SIGHUP', invalidate)
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, async () => { await app.close(); await pool.end(); await redis.quit().catch(() => {}); process.exit(0) })

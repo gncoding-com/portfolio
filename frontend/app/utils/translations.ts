@@ -14,11 +14,14 @@ export function editableBodyTr<F extends string, B extends F>(fields: readonly F
   return Object.fromEntries(TR_LANGS.map((l) => [l, { ...tr[l], readme_type: (tr[l][body] && saved[l]?.readme_type) || type }])) as Record<TrLang, Record<F, string> & { readme_type: ReadmeType }>
 }
 
-/** 언어별로 얼마나 번역했는지: 원문이 있는 칸을 모두 채웠으면 done */
+/** 번역할 글인지. 한글이 없는 원문(Vue, Docker)은 모든 언어에서 그대로 쓴다 */
+export const needsTranslation = (v: string) => /[가-힣]/.test(v)
+
+/** 언어별로 얼마나 번역했는지: 번역할 칸을 모두 채웠으면 done */
 export function fillStates<F extends string>(fields: readonly F[], base: Record<F, string>, tr: Record<TrLang, Record<F, string>>) {
   const has = (v: string) => !!v.trim()
   return Object.fromEntries(TR_LANGS.map((l) => {
-    const need = fields.filter((f) => has(base[f]))
+    const need = fields.filter((f) => needsTranslation(base[f]))
     return [l, need.every((f) => has(tr[l][f])) && need.length ? 'done' : fields.some((f) => has(tr[l][f])) ? 'part' : 'none']
   })) as Record<TrLang, FillState>
 }

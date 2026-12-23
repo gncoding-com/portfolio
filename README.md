@@ -123,6 +123,22 @@ systemctl daemon-reload && systemctl enable --now portfolio-deploy.timer
 - 빌드가 실패하면 지금 사이트를 그대로 두고, 새 버전이 응답하지 않으면 이전 버전으로 되돌려요. DB 마이그레이션은 되돌리지 않아요.
 - 실패한 커밋은 다시 시도하지 않아요. 고친 커밋을 `prd` 에 올리면 돼요.
 
+### 빠진 번역 채우기
+
+번역이 빈 칸만 뽑아서 번역하고, 그 칸에만 넣어요. 이미 넣은 번역은 덮어쓰지 않아요. 번역은 사람이나 AI가 하고, 명령은 뽑기와 검사, 넣기만 해요.
+
+```sh
+cd /srv/portfolio
+docker compose exec -T backend node src/translate.ts export <닉네임> > missing.json   # 빠진 칸 뽑기 (읽기만)
+docker compose exec -T backend node src/translate.ts import < done.json               # 검사만
+docker compose exec -T backend node src/translate.ts import --apply < done.json       # 저장
+docker compose kill -s HUP backend                                                    # 공개 화면에 바로 반영
+```
+
+- `missing.json` 의 `items` 마다 `source`(원문 조각 목록)와 `langs`(빠진 언어)가 있어요. `done.json` 은 `{"portfolio:4:title": {"hash": "<items 의 hash>", "en": ["..."], "de": ["..."]}}` 모양이고, 조각의 개수와 순서는 `source` 와 같아야 해요.
+- 조각 안의 태그와 주소, `data:#1`(줄여 둔 그림 데이터)이 원문과 다르거나, 뽑은 뒤에 원문이 바뀌었으면 아무것도 저장하지 않아요.
+- 한글이 없는 원문(Vue 같은 이름)은 번역할 것이 없어서 뽑지 않아요.
+
 ## 백엔드 없이 정적 사이트로 올리기 (Netlify)
 
 보여주기용으로 프론트만 올릴 수 있어요. 내용은 `frontend/snapshot/` 에 구워 둔 스냅샷을 쓰고, `/admin` 은 빠져요.

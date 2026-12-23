@@ -16,8 +16,9 @@ const state = reactive({ busy: false, saved: false, errors: [] as string[] })
 const kinds = computed(() => KINDS.filter((k) => props.options[k.kind].length))
 const all = computed(() => KINDS.flatMap((k) => props.options[k.kind]))
 const states = computed(() => Object.fromEntries(TR_LANGS.map((l) => {
-  const n = all.value.filter((o) => names[l][o.id]?.trim()).length
-  return [l, !n ? 'none' : n === all.value.length ? 'done' : 'part']
+  const filled = (o: { id: number }) => !!names[l][o.id]?.trim()
+  const need = all.value.filter((o) => needsTranslation(o.name))
+  return [l, need.length && need.every(filled) ? 'done' : all.value.some(filled) ? 'part' : 'none']
 })) as Record<TrLang, FillState>)
 
 function fail(e: unknown) { if (!props.handleAuth(e)) state.errors = errorList(e) }
