@@ -2,7 +2,7 @@
 import type { Lang } from '~~/shared/types'
 
 const ko = {
-  language: '언어',
+  language: '언어', selectedLanguage: '선택된 언어',
   portfolio: '포트폴리오',
   projects: '프로젝트',
   projectNames: '프로젝트 이름',
@@ -47,7 +47,7 @@ export type MessageKey = keyof typeof ko
 export const MESSAGES: Record<Lang, Record<MessageKey, string>> = {
   ko,
   en: {
-    language: 'Language',
+    language: 'Language', selectedLanguage: 'Selected language',
     portfolio: 'Portfolio',
     projects: 'Projects',
     projectNames: 'Project names',
@@ -88,7 +88,7 @@ export const MESSAGES: Record<Lang, Record<MessageKey, string>> = {
     failedHint: 'Please refresh the page in a moment.',
   },
   de: {
-    language: 'Sprache',
+    language: 'Sprache', selectedLanguage: 'Ausgewählte Sprache',
     portfolio: 'Portfolio',
     projects: 'Projekte',
     projectNames: 'Projektnamen',
@@ -129,7 +129,7 @@ export const MESSAGES: Record<Lang, Record<MessageKey, string>> = {
     failedHint: 'Bitte laden Sie die Seite gleich noch einmal.',
   },
   ja: {
-    language: '言語',
+    language: '言語', selectedLanguage: '選択中の言語',
     portfolio: 'ポートフォリオ',
     projects: 'プロジェクト',
     projectNames: 'プロジェクト名',
@@ -170,7 +170,7 @@ export const MESSAGES: Record<Lang, Record<MessageKey, string>> = {
     failedHint: 'しばらくしてから再読み込みしてください。',
   },
   zh: {
-    language: '语言',
+    language: '语言', selectedLanguage: '已选语言',
     portfolio: '作品集',
     projects: '项目',
     projectNames: '项目名称',

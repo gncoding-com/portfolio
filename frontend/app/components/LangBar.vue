@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 공개 화면 맨 위의 파란 띠. 흐르는 문구를 누르면 문구는 오른쪽으로 빠지고, 왼쪽에서 국기가 흔들리며 들어온다.
+// 이미 고른 사람이 자리의 국기(LangFlag)로 띠를 열면 문구 없이 국기부터 나온다.
 // 국기를 누르면 곧바로 폭죽이 터지며 언어가 바뀌고, 띠가 접히는 동안 국기는 제 자리(LangFlag)로 날아간다.
 import { gsap } from 'gsap'
 import type { Lang } from '~~/shared/types'
@@ -14,12 +15,14 @@ const t = useT()
 const bar = ref<HTMLElement>()
 const open = ref(false)
 const picked = ref<Lang | null>(null) // 방금 골라서 날아가는 국기. 띠에서는 감춘다
-watch(shown, (on) => { if (on) { open.value = false; picked.value = null } })
+const direct = computed(() => seat.value === 'taken') // 문구를 거치지 않는다
+watch(shown, (on) => { if (on) { open.value = direct.value; picked.value = null } })
 
 const flagSeat = () => document.querySelector<HTMLElement>('.pf-langflag')
 
 async function toggle(to: boolean) {
   if (open.value === to || picked.value) return
+  if (!to && direct.value) { close(); flagSeat()?.focus({ preventScroll: true }); return }
   // 누른 버튼이 사라지므로, 키보드로 쓰던 사람이 이어서 쓸 수 있게 초점을 옮긴다
   const hadFocus = bar.value?.contains(document.activeElement)
   open.value = to
@@ -52,10 +55,10 @@ function pick(l: Lang, e: MouseEvent) {
   const place = () => {
     // 띠가 접히면서 화면이 올라가므로, 내려앉을 자리를 매번 다시 잰다
     const s = flagSeat()?.querySelector('img')?.getBoundingClientRect()
-    const to = s ? { x: s.left + s.width / 2, y: s.top + s.height / 2, k: s.width / 40 } : { ...from, k: 1 }
+    const to = s ? { x: s.left + s.width / 2, y: s.top + s.height / 2, k: s.width / 32 } : { ...from, k: 1 }
     const v = p.v, arc = Math.sin(Math.PI * v)
     const x = from.x + (to.x - from.x) * v, y = from.y + (to.y - from.y) * v + arc * 56
-    gsap.set(el, { x: x - 20, y: y - 15, scale: 1 + (to.k - 1) * v + arc * 0.45, rotation: Math.sin(v * Math.PI * 4) * 14 * (1 - v) })
+    gsap.set(el, { x: x - 16, y: y - 12, scale: 1 + (to.k - 1) * v + arc * 0.45, rotation: Math.sin(v * Math.PI * 4) * 14 * (1 - v) })
     if (v > 0.05 && v < 0.95) fx.trail(x, y)
   }
   place()
@@ -85,10 +88,10 @@ function pick(l: Lang, e: MouseEvent) {
         </button>
       </Transition>
       <Transition name="pf-langbar-flags">
-        <ul v-if="open" class="pf-langbar__flags" @click.self="toggle(false)" @keydown.esc.stop="toggle(false)">
+        <ul v-if="open" class="pf-langbar__flags" :class="{ 'is-direct': direct }" @click.self="toggle(false)" @keydown.esc.stop="toggle(false)">
           <li v-for="(l, i) in LANGS" :key="l.value" :style="{ '--i': LANGS.length - 1 - i }">
             <button type="button" class="pf-langbar__flag" :class="{ 'is-gone': l.value === picked }" :lang="l.value" :aria-label="l.name" :aria-pressed="l.value === lang" @click="pick(l.value, $event)">
-              <img :src="FLAGS[l.value].src" alt="" width="40" height="30"><span>{{ l.name }}</span>
+              <img :src="FLAGS[l.value].src" alt="" width="32" height="24"><span>{{ l.name }}</span>
             </button>
           </li>
         </ul>
