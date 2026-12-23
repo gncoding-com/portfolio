@@ -337,6 +337,7 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-logs__card strong { max-width: 100%; font-size: 0.875rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.2s var(--quint); }
 .pf-logs__card span { max-width: 100%; font-size: 0.75rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-logs__card:hover strong { color: var(--blue-700); }
+.pf-logs__card:hover time { color: var(--blue-700); font-weight: 600; }
 .pf-logs__card:hover time::before { box-shadow: inset 0 0 0 2px var(--blue-500); }
 .pf-logs__card.is-active time { color: var(--blue-700); font-weight: 600; }
 .pf-logs__card.is-active time::before { background: var(--blue-500); box-shadow: 0 0 0 3px var(--blue-100); }
