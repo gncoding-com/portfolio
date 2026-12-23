@@ -15,11 +15,11 @@ export default defineNuxtConfig({
     backendUrl: 'http://localhost:4000',
     public: { staticSite: isStatic },
   },
-  // 정적 사이트에는 관리 화면을 넣지 않는다 (백엔드가 없어 동작하지 않는다)
+  // 정적 사이트에는 관리 화면과 첫 주소의 가입자 목록을 넣지 않는다 (백엔드가 없어 동작하지 않는다)
   hooks: {
     'pages:extend'(pages) {
       if (!isStatic) return
-      for (let i = pages.length - 1; i >= 0; i--) if (pages[i]!.path.startsWith('/admin')) pages.splice(i, 1)
+      for (let i = pages.length - 1; i >= 0; i--) if (pages[i]!.path === '/' || pages[i]!.path.startsWith('/admin')) pages.splice(i, 1)
     },
   },
   nitro: isStatic
