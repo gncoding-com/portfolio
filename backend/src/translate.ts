@@ -66,7 +66,7 @@ function toTranslate(v: string) {
   return { source, restore }
 }
 /** 번역해도 그대로여야 하는 것: 태그, 주소, 줄인 그림 데이터, 코드 블록 표시 */
-const marks = (v: string) => (v.match(/<!--|<\/?[a-z][^>]*>|https?:\/\/[^\s)<>"'\]]+|data:#\d+|`{3,}|~{3,}/gi) ?? []).sort().join('\n')
+const marks = (v: string) => (v.match(/<!--|<\/?[a-z][^>]*>|https?:\/\/[^\s)<>"'\]]+|data:#\d+|\/media\/img\/[0-9a-f]+|`{3,}|~{3,}/gi) ?? []).sort().join('\n')
 
 type Row = Record<string, string> & { id: string }
 async function findOwner(name: string) {

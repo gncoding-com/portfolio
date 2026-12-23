@@ -160,8 +160,13 @@ body:has(.pf--gallery) { background: var(--surface); }
 /* 연락처: 높이 0인 sticky 줄. 메일이 토글과 같은 높이(위에서 20px)에 뜬다. GitHub 은 그리드에서 메일 왼쪽, 리스트에서 메일 아래 */
 .pf-toplinks { position: sticky; top: 0; z-index: 6; height: 0; display: flex; justify-content: flex-end; pointer-events: none; }
 .pf-intro__links { position: relative; top: 20px; display: flex; flex-direction: column; align-items: flex-end; flex: none; pointer-events: auto; white-space: nowrap; }
+/* 방문자 수: 이메일 바로 위에 작게. 숫자를 받기 전에도 자리를 잡아 두어 아래가 밀리지 않는다 */
+.pf-visits { position: absolute; top: 6px; right: 0; margin: 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 0.3s var(--quint); }
+.pf-visits.is-ready { opacity: 1; }
+.pf-visits b { font-weight: 600; color: var(--ink-2); }
 @media (max-width: 899px) {
-  .pf-toplinks { position: static; height: auto; justify-content: flex-start; margin-top: 20px; }
+  .pf-toplinks { position: static; height: auto; flex-direction: column; margin-top: 20px; }
+  .pf-visits { position: static; }
   .pf-intro__links { top: 0; align-items: flex-start; white-space: normal; }
 }
 .pf-intro__links a { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); text-decoration: none; font-weight: 500; min-height: 40px; padding: 6px 0; transition: color 0.2s var(--quint); }

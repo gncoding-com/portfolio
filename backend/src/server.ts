@@ -7,6 +7,8 @@ import { pool, migrate, transaction } from './db.ts'
 import { addSample, seed } from './seed.ts'
 import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts'
 import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, optionNames, parsePicks, pickedOptions, saveOptionNames, savePicks } from './options.ts'
+import { type FoundImages, cleanImages, loadImage, pullImages, saveImages } from './images.ts'
+import { visit } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
 import { systemStatus } from './system.ts'
@@ -112,6 +114,22 @@ app.get('/api/users', async () =>
 // 사이트는 사람마다 따로 연다 (/<닉네임>). lang 을 주지 않으면 한국어(원문)
 app.get<{ Params: { name: string }; Querystring: { lang?: string } }>('/api/users/:name/projects', async (req, reply) =>
   (await loadSite(req.params.name, toLang(req.query.lang))) ?? reply.code(404).send({ message: '없는 주소예요' }))
+
+// 방문을 세고 방문자 수를 돌려준다. 화면이 열린 뒤 브라우저가 부른다. 로그인한 주인의 방문은 세지 않는다
+app.post<{ Params: { name: string } }>('/api/users/:name/visits', async (req, reply) => {
+  const { rows: [u] } = await pool.query<{ id: string }>('SELECT id FROM users WHERE lower(name) = lower($1) AND NOT deleted', [req.params.name])
+  if (!u) return reply.code(404).send({ message: '없는 주소예요' })
+  const me = await currentUser(req).catch(() => null)
+  const mine = !!me && me !== 'kicked' && me.id === Number(u.id)
+  return reply.header('cache-control', 'no-store').send(await visit(u.id, !mine, req.ip, String(req.headers['user-agent'] ?? '')))
+})
+
+// 본문에 붙여 넣은 그림. 이름이 내용의 해시라 바뀌지 않는다
+app.get<{ Params: { file: string } }>('/media/img/:file', async (req, reply) => {
+  const img = await loadImage(req.params.file)
+  if (!img) return reply.code(404).send()
+  return reply.header('content-type', img.mime).header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').send(img.data)
+})
 
 // 썸네일은 DB에 base64 로 들어 있고, 화면에는 이미지 주소로 내려준다
 app.get<{ Params: { id: string; name: string } }>('/media/:id/:name', async (req, reply) => {
@@ -292,7 +310,9 @@ app.register(async (admin) => {
     const id = (fields.id ?? '').trim()
     const title = (fields.title ?? '').trim()
     const subTitle = (fields.sub_title ?? '').trim()
-    const readme = fields.readme ?? ''
+    // base64 그림은 파일로 빼고 주소만 남긴다. 본문의 한도는 그림을 뺀 뒤에 본다
+    const images: FoundImages = new Map()
+    const readme = pullImages(fields.readme ?? '', images)
     const readmeType = (fields.readme_type ?? 'md').trim() as ReadmeType
     const site = (fields.site_url ?? '').trim()
     const repository = (fields.repository_url ?? '').trim()
@@ -311,7 +331,7 @@ app.register(async (admin) => {
     if (site && !isUrl(site)) errors.push('사이트 주소는 http(s) 주소여야 해요')
     if (repository && !isUrl(repository)) errors.push('저장소 주소는 http(s) 주소여야 해요')
     let rawTr: unknown
-    try { rawTr = fields.translations === undefined ? undefined : JSON.parse(fields.translations) } catch { rawTr = null }
+    try { rawTr = fields.translations === undefined ? undefined : JSON.parse(pullImages(fields.translations, images)) } catch { rawTr = null }
     const translations = parseTranslations('portfolio', rawTr, TEXT_LIMITS, errors)
     if (!picks.some((p) => p.kind === 'category')) errors.push('분류를 하나 이상 골라 주세요')
     if (!id && !thumb) errors.push('썸네일을 넣어 주세요')
@@ -326,6 +346,7 @@ app.register(async (admin) => {
 
     const values = [title, subTitle, readme, readmeType, site, repository, me, thumbB64]
     const saved = await transaction(async (db) => {
+      await saveImages(db, images)
       const r = id
         ? await db.query<{ id: string }>(
           `UPDATE portfolios SET title = $1, sub_title = $2, readme = $3, readme_type = $4, site_url = $5, repository_url = $6,
@@ -467,7 +488,8 @@ app.register(async (admin) => {
     const b = req.body ?? {}
     const id = Number(b.id ?? 0), portfolioId = Number(b.portfolio_id ?? 0)
     const title = String(b.title ?? '').trim(), sub = String(b.sub_title ?? '').trim()
-    const content = String(b.content ?? ''), type = String(b.readme_type ?? 'md'), date = String(b.target_date ?? '').trim()
+    const images: FoundImages = new Map()
+    const content = pullImages(String(b.content ?? ''), images), type = String(b.readme_type ?? 'md'), date = String(b.target_date ?? '').trim()
     const errors: string[] = []
     if (!title) errors.push('제목을 넣어 주세요')
     if (title.length > 120) errors.push('제목은 120자까지 넣을 수 있어요')
@@ -476,10 +498,11 @@ app.register(async (admin) => {
     if (!(README_TYPES as readonly string[]).includes(type)) errors.push('내용 형식은 md 또는 html 이어야 해요')
     if (Buffer.byteLength(content) > MAX_BODY) errors.push('내용이 너무 길어요 (5MB까지)')
     if (!Number.isSafeInteger(id) || id < 0 || !Number.isSafeInteger(portfolioId) || portfolioId < 0) errors.push('요청이 올바르지 않아요')
-    const translations = parseTranslations('log', b.translations, TEXT_LIMITS, errors)
+    const translations = parseTranslations('log', b.translations === undefined ? undefined : JSON.parse(pullImages(JSON.stringify(b.translations), images)), TEXT_LIMITS, errors)
     if (errors.length) return reply.code(422).send({ errors })
     const me = userOf(req).id
     const saved = await transaction(async (db) => {
+      await saveImages(db, images)
       const r = id
         ? await db.query<{ id: string }>(
           `UPDATE processes SET title = $1, sub_title = $2, content = $3, readme_type = $4, target_date = $5, updated_by = $6, updated_at = now()
@@ -670,6 +693,11 @@ app.setErrorHandler((err, _req, reply) => {
 await migrate(`${ROOT}/migrations`)
 await seed(`${ROOT}/seed`)
 await app.listen({ host: '0.0.0.0', port: PORT })
+
+// 어느 글에도 없는 그림을 시작할 때와 하루에 한 번 정리한다
+const clean = () => cleanImages().catch((e) => app.log.error(e, '그림 정리 실패'))
+void clean()
+setInterval(clean, 24 * 3600_000).unref()
 
 // 다른 프로그램(translate.ts)이 DB를 바꾼 뒤 이 신호를 보내면, 외워 둔 공개 데이터를 버리고 새로 읽는다
 process.on('SIGHUP', invalidate)

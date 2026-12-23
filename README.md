@@ -46,7 +46,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 
 ## DB 구조
 
-`portfolio_options`, `portfolio_group_items` 와 번역 표(`*_translations`)를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
+`portfolio_options`, `portfolio_group_items`, `images`, `site_visits` 와 번역 표(`*_translations`)를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
 
 | 표 | 컬럼 |
 | --- | --- |
@@ -63,11 +63,16 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 | `portfolio_group_translations` | `group_id`, `lang`, `title`, `sub_title` |
 | `option_translations` | `option_id`, `lang`, `name` |
 | `user_translations` | `user_id`, `lang`, `site_title`, `site_sub_title` |
+| `images` | `hash`(내용의 해시), `type`(png/jpg/gif/webp/avif), `data`. 본문에 붙여 넣은 그림 |
+| `site_visits` | `user_id`, `day`(한국 날짜), `visitors` |
 
 - 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 화면 설정"에서 바꿔요.
 - 예전 컬럼 `portfolios.category`, `skills` 와 `profile` 표는 남아 있지만 더는 쓰지 않아요 (009 에서 옮김).
 - 삭제는 `deleted`, `deleted_at`, `deleted_by` 만 채우고 행은 남겨요.
 - `readme_type` 이 html 이면 스크립트, iframe, 이벤트 속성을 걸러서 보여줘요. `<style>` 이나 `style` 속성이 있으면 스크립트를 막은 iframe 안에 그려서, 글의 스타일이 사이트에 번지지 않아요.
+- 본문(README, 일지, 번역)에 base64 로 붙여 넣은 그림은 저장할 때 `images` 로 옮기고 본문에는 `/media/img/<hash>.<확장자>` 주소를 남겨요. 같은 그림은 한 번만 저장돼요. svg 는 본문에 그대로 둬요. 어느 글에도 없는 그림은 하루가 지나면 지워요.
+- 본문 한도는 언어마다 5MB(그림을 뺀 크기), 저장 한 번에 보내는 크기는 32MB 예요.
+- 방문자는 사이트마다 하루에 한 번만 세요. 봇과 로그인한 주인은 빼요. IP 는 저장하지 않고, 날마다 바뀌는 비밀값과 섞은 해시만 Redis 에 이틀 둬요.
 - 상세 주소는 `/<닉네임>/<id>` 예요.
 - 예전 표는 `legacy_users`, `legacy_projects`, `legacy_project_assets` 로 남아 있고, 예전 프로젝트는 처음 시작할 때 `portfolios` 로 옮겨요.
 
