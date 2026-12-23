@@ -2,7 +2,7 @@
 // 작업일지 한 건의 본문. 상세 화면의 일지 창과 관리 화면의 미리보기가 같이 쓴다.
 import type { ProjectLog } from '~~/shared/types'
 
-defineProps<{ log: Pick<ProjectLog, 'title' | 'summary' | 'date' | 'html'> }>()
+defineProps<{ log: Pick<ProjectLog, 'title' | 'summary' | 'date' | 'html' | 'framed'> }>()
 </script>
 
 <template>
@@ -15,6 +15,6 @@ defineProps<{ log: Pick<ProjectLog, 'title' | 'summary' | 'date' | 'html'> }>()
       </div>
       <p v-if="log.summary" class="pf-rd-head__summary">{{ log.summary }}</p>
     </header>
-    <article class="pf-rd-sec pf-prose pf-rd-body" v-html="log.html" />
+    <HtmlBody :html="log.html" :framed="log.framed" :title="log.title" />
   </div>
 </template>

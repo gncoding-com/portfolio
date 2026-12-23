@@ -30,6 +30,8 @@ export interface Project {
   /** README를 그린 HTML (md 는 변환, html 은 위험한 태그를 걸러냄) */
   html: string
   hasMermaid: boolean
+  /** html 에 자기 스타일(<style>)이 있어 따로 그린다 (HtmlBody) */
+  framed: boolean
   /** 작업일지 (날짜순) */
   logs: ProjectLog[]
   /** 묶인 그룹. 없으면 null */
@@ -51,6 +53,8 @@ export interface ProjectLog {
   date: string
   html: string
   hasMermaid: boolean
+  /** html 에 자기 스타일(<style>)이 있어 따로 그린다 (HtmlBody) */
+  framed: boolean
 }
 
 /** 연락처 (users.github, contact_email) */

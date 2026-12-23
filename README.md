@@ -57,7 +57,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 - 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 화면 설정"에서 바꿔요.
 - 예전 컬럼 `portfolios.category`, `skills` 와 `profile` 표는 남아 있지만 더는 쓰지 않아요 (009 에서 옮김).
 - 삭제는 `deleted`, `deleted_at`, `deleted_by` 만 채우고 행은 남겨요.
-- `readme_type` 이 html 이면 스크립트, iframe, 이벤트 속성을 걸러서 보여줘요.
+- `readme_type` 이 html 이면 스크립트, iframe, 이벤트 속성을 걸러서 보여줘요. `<style>` 이 있으면 스크립트를 막은 iframe 안에 그려서, 글의 스타일이 사이트에 번지지 않아요.
 - 상세 주소는 `/<닉네임>/<id>` 예요.
 - 예전 표는 `legacy_users`, `legacy_projects`, `legacy_project_assets` 로 남아 있고, 예전 프로젝트는 처음 시작할 때 `portfolios` 로 옮겨요.
 

@@ -311,7 +311,7 @@ async function transition(toDetail: boolean, slug: string) {
 let film: gsap.core.Timeline | null = null
 function cloneFrame(src: HTMLElement) {
   const c = src.cloneNode(true) as HTMLElement
-  c.querySelectorAll('iframe').forEach((f) => { const d = document.createElement('div'); d.className = 'pf-film__iframe'; f.replaceWith(d) })
+  c.querySelectorAll('iframe:not(.pf-htmlframe)').forEach((f) => { const d = document.createElement('div'); d.className = 'pf-film__iframe'; f.replaceWith(d) })
   c.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'))
   // 스크롤 위치를 그대로 옮긴다
   const a = src.querySelectorAll<HTMLElement>('*'), b = c.querySelectorAll<HTMLElement>('*')

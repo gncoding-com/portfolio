@@ -45,14 +45,12 @@ const LOG_COLUMNS = `id, portfolio_id, title, sub_title, content, readme_type, t
 const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v
 
 function toLog(r: LogRow): ProjectLog {
-  const { html, hasMermaid } = renderReadme(r.content, r.readme_type)
-  return { id: Number(r.id), title: r.title, summary: r.sub_title, date: r.target_date, html, hasMermaid }
+  return { id: Number(r.id), title: r.title, summary: r.sub_title, date: r.target_date, ...renderReadme(r.content, r.readme_type) }
 }
 
 function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: ProjectGroup | null = null): Project {
   const id = Number(r.id)
   const thumbnail = `/media/${id}/thumbnail?v=${r.updated_at.getTime()}`
-  const { html, hasMermaid } = renderReadme(r.readme, r.readme_type)
   const links: Project['links'] = {}
   if (isUrl(r.site_url)) links.demo = r.site_url
   if (isUrl(r.repository_url)) links.github = r.repository_url
@@ -64,7 +62,7 @@ function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: Proj
     // 사이트 주소가 있으면 그 사이트를 띄우고, 없으면 썸네일을 화면으로 보여준다
     embed: links.demo ? 'iframe' : 'screenshot',
     thumbnail, screenshot: thumbnail, video: null,
-    html, hasMermaid, logs, group,
+    ...renderReadme(r.readme, r.readme_type), logs, group,
   }
 }
 

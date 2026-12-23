@@ -29,7 +29,8 @@ md.renderer.rules.fence = (tokens, idx, opts, env, self) => {
 }
 
 // html 로 넣은 README 는 스크립트, 이벤트 속성, iframe 같은 것을 걸러내고 보여준다
-const clean = (html: string) => sanitizeHtml(html, {
+const LINK_RELS = ['sponsored', 'nofollow', 'ugc'] // 글쓴이가 적은 것 중 남겨 두는 rel (제휴 링크 표시 등)
+const CLEAN: sanitizeHtml.IOptions = {
   allowedTags: [
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'blockquote', 'pre', 'code', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
     'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ins', 'mark', 'small', 'sub', 'sup', 'kbd', 'span', 'div', 'a', 'img',
@@ -41,18 +42,41 @@ const clean = (html: string) => sanitizeHtml(html, {
     th: ['colspan', 'rowspan', 'scope'], td: ['colspan', 'rowspan'],
     pre: ['class'], code: ['class'],
   },
+  nonTextTags: ['script', 'style', 'textarea', 'option', 'title'],
   allowedClasses: { pre: ['mermaid'], code: [/^language-[\w-]+$/] },
   allowedSchemes: ['http', 'https', 'mailto'],
   allowedSchemesByTag: { img: ['http', 'https', 'data'] },
   transformTags: {
-    a: (tagName, attribs) => ({ tagName, attribs: /^https?:/.test(attribs.href ?? '') ? { ...attribs, target: '_blank', rel: 'noopener noreferrer' } : attribs }),
+    a: (tagName, attribs) => {
+      if (!/^https?:/.test(attribs.href ?? '')) return { tagName, attribs }
+      const kept = (attribs.rel ?? '').toLowerCase().split(/\s+/).filter((r) => LINK_RELS.includes(r))
+      return { tagName, attribs: { ...attribs, target: '_blank', rel: ['noopener', 'noreferrer', ...kept].join(' ') } }
+    },
   },
-})
+}
+// <style> 이 있는 html 은 스타일, class, id 까지 살린다. 그 스타일이 사이트에 번지지 않도록 화면에서는
+// 스크립트를 막은 iframe 안에 따로 그린다 (frontend 의 HtmlBody). 그래서 여기서 style 태그를 허용해도 된다.
+const { allowedClasses: _classes, ...BASE } = CLEAN
+const CLEAN_STYLED: sanitizeHtml.IOptions = {
+  ...BASE,
+  allowVulnerableTags: true, // style 태그를 허용한다는 뜻 (script 는 allowedTags 에 없으므로 계속 걸러진다)
+  allowedTags: [...(CLEAN.allowedTags as string[]), 'style', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'picture'],
+  allowedAttributes: { ...(CLEAN.allowedAttributes as Record<string, sanitizeHtml.AllowedAttribute[]>), '*': ['class', 'id', 'style'], style: ['media'] },
+}
+/** 통째로 붙여 넣은 코드 블록이면 앞뒤의 ``` 줄을 뗀다 */
+const unfence = (v: string) => /^\s*```(?:html)?[ \t]*\r?\n([\s\S]*?)\r?\n?```\s*$/i.exec(v)?.[1] ?? v
 
-export function renderReadme(readme: string, type: ReadmeType) {
+/** framed: 자기 스타일을 가진 html 이라 iframe 안에 따로 그려야 한다 */
+export function renderReadme(readme: string, type: ReadmeType): { html: string; hasMermaid: boolean; framed: boolean } {
+  if (type === 'html') {
+    const src = unfence(readme), styled = sanitizeHtml(src, CLEAN_STYLED)
+    if (/<style[\s>]/i.test(styled)) return { html: styled, hasMermaid: false, framed: true }
+    const html = sanitizeHtml(src, CLEAN)
+    return { html, hasMermaid: html.includes('<pre class="mermaid">'), framed: false }
+  }
   // md 의 할 일 목록(- [x] / - [ ])은 체크 표시로 바꿔 보여준다
-  const html = type === 'html' ? clean(readme) : md.render(readme).replace(/<li>\[( |x|X)\]\s+/g, (_m, c: string) => `<li class="pf-task${c === ' ' ? '' : ' is-done'}">`)
-  return { html, hasMermaid: html.includes('<pre class="mermaid">') }
+  const html = md.render(readme).replace(/<li>\[( |x|X)\]\s+/g, (_m, c: string) => `<li class="pf-task${c === ' ' ? '' : ' is-done'}">`)
+  return { html, hasMermaid: html.includes('<pre class="mermaid">'), framed: false }
 }
 
 /** 쉼표나 줄바꿈으로 적은 목록, 또는 배열을 깨끗한 문자열 배열로 */

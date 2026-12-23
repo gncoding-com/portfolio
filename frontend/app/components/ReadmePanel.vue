@@ -43,7 +43,6 @@ watch(() => props.project.slug, () => nextTick(drawMermaid))
       </section>
     </div>
 
-    <!-- README 본문: 서버가 md 는 변환하고 html 은 위험한 태그를 걸러서 내려준다 -->
-    <article class="pf-rd-sec pf-prose pf-rd-body" v-html="project.html" />
+    <HtmlBody :html="project.html" :framed="project.framed" :title="project.title" />
   </div>
 </template>

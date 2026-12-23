@@ -476,6 +476,8 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-prose pre:not(.mermaid) { background: var(--gray-50); box-shadow: inset 0 0 0 1px var(--line); padding: 14px 16px; border-radius: var(--r-md); overflow-x: auto; }
 .pf-prose img { border-radius: var(--r-md); border: 1px solid var(--line); margin: 8px 0; }
 /* README 본문 전체를 그릴 때의 제목·표·인용 */
+.pf-rd-framed { max-width: none; }
+.pf-htmlframe { display: block; width: 100%; height: 100dvh; border: 0; border-radius: var(--r-md); }
 .pf-rd-head__cat { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .pf-rd-body h1, .pf-rd-body h2, .pf-rd-body h3, .pf-rd-body h4 { letter-spacing: -0.01em; line-height: 1.3; }
 .pf-rd-body h1 { font-size: 1.375rem; font-weight: 700; margin: 40px 0 12px; }
