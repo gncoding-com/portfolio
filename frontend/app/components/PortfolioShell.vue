@@ -423,9 +423,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <p v-if="siteTitles?.subTitle" class="pf-intro__lead"><DotText :text="siteTitles.subTitle" /></p>
       </div>
     </header>
-    <!-- 연락처: 그리드에서는 GitHub 과 메일이 한 줄, 리스트로 바뀌면 GitHub 이 메일 아래로 미끄러져 내려간다. 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다) -->
+    <!-- 연락처: 그리드에서는 GitHub 과 메일이 한 줄, 리스트로 바뀌면 GitHub 이 메일 아래로 미끄러져 내려간다. 그리드로 돌아갈 때는 다른 요소의 전환이 끝난 뒤(homeFlipping 해제)에 올라간다. 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다) -->
     <div v-if="view === 'gallery'" class="pf-toplinks">
-      <nav class="pf-intro__links" :class="{ 'is-pair': profile?.github && profile?.email, 'is-list': homeMode === 'list' }" aria-label="연락처">
+      <nav class="pf-intro__links" :class="{ 'is-pair': profile?.github && profile?.email, 'is-list': homeMode === 'list' || homeFlipping }" aria-label="연락처">
         <a v-if="profile?.email" :href="`mailto:${profile.email}`"><Icon name="mail" />{{ profile.email }}</a>
         <a v-if="profile?.github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
       </nav>
