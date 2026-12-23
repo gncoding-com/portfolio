@@ -1,6 +1,8 @@
 // 별자리 커서: 기본 마우스 포인터 대신, 빛나는 머리 점과 그 뒤로 흩어지며 서로 이어지는 작은 점들을 캔버스에 그린다.
 // 대장이 참고로 준 사이트의 포인터와 같은 느낌(빛나는 머리, 1.5초 남는 꼬리 점, 가까운 점끼리 연결선)으로 직접 구현했다. 색은 디자인 가이드의 파란색.
 // 마우스가 있는 환경에서만 켜고, 동작 줄이기 설정에서는 끈다. 글자 입력 칸 위에서는 머리를 숨기고 기본 포인터(입력 커서)를 보여 준다.
+import { FIELD, FRAME_POINTER, HOT, type FramePointer } from '~/utils/pointer'
+
 const COLOR = [49, 130, 246] // #3182f6 (--blue-500)
 const DOT = 3 // 점 기본 크기(px)
 const PER_TICK = 6 // 한 번에 뿌리는 점 수
@@ -16,10 +18,6 @@ const HEAD = DOT * 3 // 평소 머리 반지름(px). 처음 크기의 2배
 const RING = DOT * 1.5 * HOT_SCALE // 커진 원의 반지름(px). 머리 크기와 상관없이 지름 약 52px
 const HOT_LINE = 1.5 // 커진 포인터의 테두리 두께(px). 커져도 굵어지지 않는다
 const HOT_EASE = 0.09 // 커지고 줄어드는 데 걸리는 시간 상수(초)
-// 클릭이나 hover 효과가 있는 요소
-const HOT = 'a[href], button:not(:disabled), summary, label, input:not(:disabled), [role="button"], [tabindex]:not([tabindex="-1"]):not(li), .pf-badge'
-// 글자를 입력하는 칸: 여기서는 기본 포인터가 필요하다
-const FIELD = 'textarea, select, input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])'
 
 interface Dot { x: number, y: number, vx: number, vy: number, size: number, age: number, alpha: number }
 
@@ -55,9 +53,13 @@ export default defineNuxtPlugin(() => {
   let x = 0, y = 0, prevX = 0, prevY = 0, vx = 0, vy = 0
   let seen = false, inside = false, lastMove = 0, budget = 0, raf = 0, lastT = 0
   let hot = false, field = false, scale = 1 // 누를 수 있는 요소 위인지, 글자 입력 칸 위인지, 지금 머리 배율
+  let outsideAt = 0 // 바깥 화면에서 마지막으로 움직인 시각
+  let inFrame = false // 마지막 자리가 본문 iframe 안에서 온 것인지
   const setHot = (el: Element | null) => {
-    const f = !!el?.closest(FIELD), v = !f && !!el?.closest(HOT)
-    const blue = !!el?.closest(ON_BLUE)
+    const f = !!el?.closest(FIELD)
+    setState(f, !f && !!el?.closest(HOT), !!el?.closest(ON_BLUE))
+  }
+  const setState = (f: boolean, v: boolean, blue: boolean) => {
     if (v !== hot || f !== field || blue !== onBlue) { hot = v; field = f; onBlue = blue; wake() }
   }
 
@@ -159,24 +161,43 @@ export default defineNuxtPlugin(() => {
     if (dots.length || moving || scale !== goal || Math.abs(vx) + Math.abs(vy) > 1) raf = requestAnimationFrame(frame)
   }
 
+  const moveTo = (nx: number, ny: number) => {
+    if (!seen) { seen = true; prevX = nx; prevY = ny }
+    inside = true
+    if (nx !== x || ny !== y) lastMove = performance.now()
+    x = nx; y = ny
+    wake()
+  }
   window.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return
-    if (!seen) { seen = true; prevX = e.clientX; prevY = e.clientY }
-    inside = true
-    x = e.clientX; y = e.clientY
-    lastMove = performance.now()
+    inFrame = false
+    outsideAt = performance.timeOrigin + e.timeStamp
     setHot(e.target as Element | null)
-    wake()
+    moveTo(e.clientX, e.clientY)
   }, { passive: true })
+  // 본문 iframe 안의 움직임은 이 창에 오지 않으므로 HtmlBody 가 대신 알려 준다
+  window.addEventListener(FRAME_POINTER, (e) => {
+    const p = (e as CustomEvent<FramePointer>).detail
+    if (!p) { if (inFrame) leave(); return }
+    if (p.at < outsideAt) return // 이미 밖으로 나온 뒤에 늦게 온 것
+    inFrame = true
+    setState(p.field, p.hot, false)
+    moveTo(p.x, p.y)
+  })
   // 마우스는 가만히 있는데 스크롤이나 화면 전환으로 아래 요소가 바뀐 경우
-  const recheck = () => { if (inside && enabled) setHot(document.elementFromPoint(x, y)) }
+  const recheck = () => {
+    if (!inside || !enabled) return
+    const el = document.elementFromPoint(x, y)
+    if (!el?.matches('.pf-htmlframe')) setHot(el)
+  }
   window.addEventListener('scroll', recheck, { passive: true, capture: true })
   router.afterEach(() => setTimeout(recheck, 300))
-  // 창 밖이나 프로젝트 iframe 안으로 나가면 머리를 숨긴다 (그 안에서는 원래 포인터가 보인다)
-  const leave = () => { inside = false; hot = false; wake() }
+  // 창 밖이나 프로젝트 iframe 안으로 나가면 머리를 숨긴다 (그 안에서는 원래 포인터가 보인다). 본문 iframe 이면 곧 안쪽 자리가 온다
+  const leave = () => { inside = false; inFrame = false; hot = false; wake() }
   document.addEventListener('mouseout', (e) => { if (!e.relatedTarget) leave() })
   document.addEventListener('pointerover', (e) => { if ((e.target as HTMLElement | null)?.tagName === 'IFRAME') leave() })
-  window.addEventListener('blur', leave)
+  // 본문 iframe 안을 눌러도 blur 가 오는데, 이때는 포인터가 그대로 있다
+  window.addEventListener('blur', () => { if (!inFrame || !document.activeElement?.matches('.pf-htmlframe')) leave() })
   window.addEventListener('resize', resize)
   router.afterEach(sync)
   resize()
