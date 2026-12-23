@@ -9,6 +9,7 @@ import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts
 import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, parsePicks, pickedOptions, savePicks } from './options.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
+import { systemStatus } from './system.ts'
 import type { HomeView, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReadmeType } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -571,6 +572,9 @@ app.register(async (admin) => {
     invalidate()
     return { ok: true }
   })
+
+  // 서버 상태 (CPU, RAM, 디스크)
+  admin.get('/api/admin/system', () => systemStatus())
 
   // 저장소 주소로 README.md 가져오기
   admin.get<{ Querystring: { repo?: string } }>('/api/admin/readme', async (req, reply) => {

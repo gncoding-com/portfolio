@@ -502,6 +502,8 @@ async function saveProfile() {
     <main v-else class="ad-main">
       <h1>포트폴리오 관리</h1>
 
+      <ServerStatus :handle-auth="handleAuth" />
+
       <section class="ad-section" aria-labelledby="list-title">
         <div class="ad-section__head">
           <h2 id="list-title">등록된 포트폴리오 <span class="ad-muted">{{ projects.length }}</span></h2>
