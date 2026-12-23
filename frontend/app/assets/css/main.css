@@ -172,8 +172,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 @media (prefers-reduced-motion: reduce) { .pf-intro__links.is-pair a + a, .pf-intro__links.is-pair.is-list a + a { transition: none; } }
 
 /* 지금 언어의 국기 (components/LangFlag.vue): 메인은 제목 줄의 오른쪽 위, 상세는 '전체 보기' 아래. 모바일 상세는 자리가 좁아 국기만 */
-.pf-langflag { display: inline-flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 8px; color: var(--ink-2); font: inherit; font-size: 0.875rem; font-weight: 500; white-space: nowrap; border: 0; border-radius: var(--r-md); background: none; cursor: pointer; transition: background-color 0.2s var(--quint); }
-.pf-langflag:hover, .pf-langflag[aria-expanded='true'] { background: var(--fill); }
+.pf-langflag { display: inline-flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 8px; color: var(--ink-2); font: inherit; font-size: 0.875rem; font-weight: 500; white-space: nowrap; border: 0; border-radius: var(--r-md); background: none; cursor: pointer; }
 .pf-langflag img { width: 32px; height: 24px; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); transition: transform 0.2s var(--quint); }
 .pf-langflag:hover img { transform: scale(1.08) rotate(-4deg); }
 .pf-langflag.is-waiting { visibility: hidden; }
