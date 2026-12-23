@@ -8,7 +8,7 @@ import { addSample, seed } from './seed.ts'
 import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts'
 import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, parsePicks, pickedOptions, savePicks } from './options.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
-import type { Option, Options, Project, ProjectLog, Profile, ReadmeType } from './types.ts'
+import type { HomeView, Option, Options, Project, ProjectLog, Profile, ReadmeType } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4000)
@@ -33,7 +33,7 @@ const COLUMNS = 'id, title, sub_title, readme, readme_type, site_url, repository
 const names = (v: Option[]) => v.map((o) => o.name)
 
 const DEFAULT_SITE_TITLE = '포트폴리오'
-interface Site { user: string; site: { title: string; subTitle: string }; profile: Profile; projects: Project[] }
+interface Site { user: string; site: { title: string; subTitle: string; homeView: HomeView }; profile: Profile; projects: Project[] }
 // 사용자별 공개 데이터 (열쇠: 사용자 id)
 const cache = new Map<string, Site>()
 const invalidate = () => cache.clear()
@@ -69,8 +69,8 @@ function toProject(r: Row, picked: Options, logs: ProjectLog[] = []): Project {
 
 /** 닉네임으로 그 사람의 사이트 내용을 읽는다. 없는 닉네임이면 null (대소문자는 구분하지 않는다) */
 async function loadSite(name: string): Promise<Site | null> {
-  const { rows: [u] } = await pool.query<{ id: string; name: string; site_title: string; site_sub_title: string; github: string; contact_email: string }>(
-    'SELECT id, name, site_title, site_sub_title, github, contact_email FROM users WHERE lower(name) = lower($1) AND NOT deleted', [name])
+  const { rows: [u] } = await pool.query<{ id: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; contact_email: string }>(
+    'SELECT id, name, site_title, site_sub_title, home_view, github, contact_email FROM users WHERE lower(name) = lower($1) AND NOT deleted', [name])
   if (!u) return null
   const hit = cache.get(u.id)
   if (hit) return hit
@@ -84,7 +84,7 @@ async function loadSite(name: string): Promise<Site | null> {
   for (const l of logRows) logsOf.set(l.portfolio_id, [...(logsOf.get(l.portfolio_id) ?? []), toLog(l)])
   const site: Site = {
     user: u.name,
-    site: { title: u.site_title || DEFAULT_SITE_TITLE, subTitle: u.site_sub_title },
+    site: { title: u.site_title || DEFAULT_SITE_TITLE, subTitle: u.site_sub_title, homeView: u.home_view },
     profile: { github: isUrl(u.github) ? u.github : '', email: u.contact_email },
     projects: rows.map((r) => toProject(r, picked.get(Number(r.id))!, logsOf.get(r.id))),
   }
@@ -120,8 +120,8 @@ app.get<{ Params: { id: string; name: string } }>('/media/:id/:name', async (req
 
 // ---------- 회원가입, 로그인 (세션은 Redis, 동시 로그인 불가) ----------
 
-interface User { id: number; email: string; name: string; site_title: string; site_sub_title: string; github: string; contact_email: string }
-const USER_COLUMNS = 'id, email, name, site_title, site_sub_title, github, contact_email'
+interface User { id: number; email: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; contact_email: string }
+const USER_COLUMNS = 'id, email, name, site_title, site_sub_title, home_view, github, contact_email'
 const publicUser = ({ id: _id, ...u }: Omit<User, 'id'> & { id: unknown }) => u
 const NO_REDIS = { message: '로그인 저장소(Redis)에 연결하지 못했어요. 잠시 후 다시 해 주세요' }
 
@@ -493,19 +493,21 @@ app.register(async (admin) => {
     return { ok: true }
   })
 
-  // 메인 왼쪽 위 제목·부제 (내 계정의 site_title, site_sub_title)
-  admin.put<{ Body: { site_title?: string; site_sub_title?: string } }>('/api/admin/site', async (req, reply) => {
+  // 메인 왼쪽 위 제목·부제와 처음 열 때의 보기 방식 (내 계정의 site_title, site_sub_title, home_view)
+  admin.put<{ Body: { site_title?: string; site_sub_title?: string; home_view?: string } }>('/api/admin/site', async (req, reply) => {
     const title = String(req.body?.site_title ?? '').trim()
     const sub = String(req.body?.site_sub_title ?? '').trim()
+    const view = String(req.body?.home_view ?? '')
     const errors: string[] = []
     if (!title) errors.push('제목을 넣어 주세요')
     if (title.length > 40) errors.push('제목은 40자까지 넣을 수 있어요')
     if (sub.length > 120) errors.push('부제는 120자까지 넣을 수 있어요')
+    if (view !== 'list' && view !== 'grid') errors.push('기본 보기는 리스트 또는 그리드여야 해요')
     if (errors.length) return reply.code(422).send({ errors })
     const me = userOf(req).id
-    await pool.query('UPDATE users SET site_title = $1, site_sub_title = $2, updated_by = $3, updated_at = now() WHERE id = $3', [title, sub, me])
+    await pool.query('UPDATE users SET site_title = $1, site_sub_title = $2, home_view = $3, updated_by = $4, updated_at = now() WHERE id = $4', [title, sub, view, me])
     invalidate()
-    return { ok: true, site_title: title, site_sub_title: sub }
+    return { ok: true, site_title: title, site_sub_title: sub, home_view: view }
   })
 
   // 메인 오른쪽 위 연락처 (내 계정의 github, contact_email)

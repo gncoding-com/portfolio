@@ -1,5 +1,7 @@
 export type Embed = 'iframe' | 'video' | 'screenshot' | 'none'
 export type ReadmeType = 'md' | 'html'
+/** 메인 화면의 보기 방식 */
+export type HomeView = 'list' | 'grid'
 export interface Skills { dev: string[]; design: string[]; infra: string[] }
 /** 분류와 기술의 선택지 (options 표). 사용자마다 따로 가진다 */
 export type OptionKind = 'category' | keyof Skills
@@ -50,8 +52,8 @@ export interface Profile {
   email: string
 }
 
-/** 메인 왼쪽 위 제목과 부제 (users.site_title, site_sub_title) */
-export interface SiteTitles { title: string; subTitle: string }
+/** 메인 왼쪽 위 제목과 부제, 처음 열 때의 보기 방식 (users.site_title, site_sub_title, home_view). 예전 정적 스냅샷에는 homeView 가 없다 */
+export interface SiteTitles { title: string; subTitle: string; homeView?: HomeView }
 
 /** 한 사람의 사이트 (/<닉네임>). user 는 닉네임 */
 export interface Site { user: string; site: SiteTitles; profile: Profile; projects: Project[] }

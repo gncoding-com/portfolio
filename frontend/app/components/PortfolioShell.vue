@@ -3,7 +3,7 @@
 // 갤러리 → 상세: 고르지 않은 카드는 구겨져 별똥별로 사이드바에 꽂히고, 그 뒤 고른 카드가 커지며 상세 화면이 된다 (utils/starfall.ts).
 // 상세 → 메인: 상세가 사라지고 메인의 세 열(이름 / 썸네일 / 설명)이 떠오른다.
 import { gsap } from 'gsap'
-import type { Project } from '~~/shared/types'
+import type { HomeView, Project } from '~~/shared/types'
 
 if (import.meta.client) setupMotion()
 
@@ -39,11 +39,18 @@ const homeSlug = ref('')
 const homeProject = computed<Project | null>(() => projects.value.find((p) => p.slug === homeSlug.value) ?? projects.value[0] ?? null)
 const homeStack = (p: Project) => Object.values(p.stack ?? {}).flat().slice(0, 6)
 const pad2 = (n: number) => String(n + 1).padStart(2, '0')
-// 보기 방식: 리스트(이름 / 썸네일 / 설명 세 열) 또는 그리드(썸네일 카드 격자). 고른 방식은 브라우저에 기억한다.
-const HOME_MODE_KEY = 'pf:home-mode'
-const homeMode = ref<'list' | 'grid'>('list')
+// 보기 방식: 리스트(이름 / 썸네일 / 설명 세 열) 또는 그리드(썸네일 카드 격자).
+// 처음에는 주인이 관리 화면에서 고른 기본값으로 연다. 서버에서 그릴 때부터 기본값이라 화면이 깜빡이지 않는다.
+// 보는 사람이 고른 방식은 사이트마다 브라우저에 "그때의 기본값:고른 방식"(예: grid:list)으로 기억한다.
+// 기본값을 같이 적어 두어, 주인이 기본값을 바꾸면 예전 선택은 버리고 모두 새 기본값으로 시작한다.
+const HOME_MODE_KEY = `pf:home-mode:${props.user.toLowerCase()}`
+const defaultMode = computed<HomeView>(() => siteTitles.value?.homeView ?? 'list')
+const homeMode = ref<HomeView>(defaultMode.value)
 const homeEl = ref<HTMLElement>()
-onMounted(() => { if (localStorage.getItem(HOME_MODE_KEY) === 'grid') homeMode.value = 'grid' })
+onMounted(() => {
+  const [base, picked] = (localStorage.getItem(HOME_MODE_KEY) ?? '').split(':')
+  if (base === defaultMode.value && (picked === 'list' || picked === 'grid')) homeMode.value = picked
+})
 // 리스트 ↔ 그리드 전환.
 // 바꾸기 전과 후의 화면 위치를 재서, 모든 요소가 '지금 있는 자리'에서 출발해 새 자리로 한 번에 이어져 움직인다.
 // - 썸네일: 같은 요소가 위치와 크기를 바꾸며 이동
@@ -70,9 +77,9 @@ function ghostOf(src: HTMLElement, layer: HTMLElement) {
 const VIEWS = [{ value: 'list', label: '리스트', icon: 'list' }, { value: 'grid', label: '그리드', icon: 'grid' }] as const
 const PANES = [{ value: 'site', label: '화면', icon: 'play' }, { value: 'readme', label: 'README', icon: 'doc' }] as const
 
-async function setHomeMode(mode: 'list' | 'grid') {
+async function setHomeMode(mode: HomeView) {
   if (mode === homeMode.value) return
-  localStorage.setItem(HOME_MODE_KEY, mode)
+  localStorage.setItem(HOME_MODE_KEY, `${defaultMode.value}:${mode}`)
   const el = homeEl.value
   if (!el || reduced() || matchMedia('(max-width: 899px)').matches) { homeMode.value = mode; await nextTick(); pickHome(); return }
   homeFlip?.progress(1)
@@ -402,11 +409,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <p v-if="siteTitles?.subTitle" class="pf-intro__lead"><DotText :text="siteTitles.subTitle" /></p>
       </div>
     </header>
-    <!-- 연락처: 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다) -->
+    <!-- 연락처: 그리드에서는 GitHub 과 메일이 한 줄, 리스트로 바뀌면 GitHub 이 메일 아래로 미끄러져 내려간다. 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다) -->
     <div v-if="view === 'gallery'" class="pf-toplinks">
-      <nav class="pf-intro__links" aria-label="연락처">
-        <a v-if="profile?.github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
+      <nav class="pf-intro__links" :class="{ 'is-pair': profile?.github && profile?.email, 'is-list': homeMode === 'list' }" aria-label="연락처">
         <a v-if="profile?.email" :href="`mailto:${profile.email}`"><Icon name="mail" />{{ profile.email }}</a>
+        <a v-if="profile?.github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
       </nav>
     </div>
 

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { Option, OptionKind, Options, Project, ReadmeType } from '~~/shared/types'
+import type { HomeView, Option, OptionKind, Options, Project, ReadmeType } from '~~/shared/types'
 import type { PreviewPost } from '~/components/PreviewModal.vue'
 
 useSeoMeta({ title: '포트폴리오 관리', robots: 'noindex, nofollow' })
 
-interface Me { email: string; name: string; site_title: string; site_sub_title: string; github: string; contact_email: string }
+interface Me { email: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; contact_email: string }
 const me = ref<Me | null>(null)
 const ready = ref(false)
 const notice = ref('') // 다른 곳에서 로그인해 끊겼을 때 등의 안내
@@ -441,21 +441,22 @@ const previewForm = () => openPreview('project', true, () => projectPost({ ...fo
 const previewLog = (l: LogItem) => openPreview('log', false, () => logPost(l))
 const previewLogForm = () => openPreview('log', true, () => logPost({ ...logForm }))
 
-// ---------- 메인 상단 문구 (내 계정의 제목·부제) + 연락처 ----------
-const titles = reactive({ site_title: '', site_sub_title: '' })
+// ---------- 메인 화면 설정 (내 계정의 제목·부제, 기본 보기) + 연락처 ----------
+const HOME_VIEWS = [{ value: 'list', label: '리스트', icon: 'list' }, { value: 'grid', label: '그리드', icon: 'grid' }] as const
+const titles = reactive({ site_title: '', site_sub_title: '', home_view: 'list' as HomeView })
 const contact = reactive({ github: '', contact_email: '' })
 watch(me, (m) => {
   if (!m) return
-  Object.assign(titles, { site_title: m.site_title, site_sub_title: m.site_sub_title })
+  Object.assign(titles, { site_title: m.site_title, site_sub_title: m.site_sub_title, home_view: m.home_view })
   Object.assign(contact, { github: m.github, contact_email: m.contact_email })
 }, { immediate: true })
 const profileState = reactive({ errors: [] as string[], saved: false, busy: false })
 async function saveProfile() {
   profileState.busy = true; profileState.errors = []; profileState.saved = false
   try {
-    const r = await adminFetch<{ site_title: string; site_sub_title: string }>('/api/admin/site', { method: 'PUT', body: { ...titles } })
+    const r = await adminFetch<{ site_title: string; site_sub_title: string; home_view: HomeView }>('/api/admin/site', { method: 'PUT', body: { ...titles } })
     const c = await adminFetch<{ github: string; contact_email: string }>('/api/admin/profile', { method: 'PUT', body: { ...contact } })
-    if (me.value) Object.assign(me.value, { site_title: r.site_title, site_sub_title: r.site_sub_title, github: c.github, contact_email: c.contact_email })
+    if (me.value) Object.assign(me.value, { site_title: r.site_title, site_sub_title: r.site_sub_title, home_view: r.home_view, github: c.github, contact_email: c.contact_email })
     profileState.saved = true
     await refreshSite()
   } catch (e) { if (!handleAuth(e)) profileState.errors = errorList(e) } finally { profileState.busy = false }
@@ -639,17 +640,22 @@ async function saveProfile() {
       </section>
 
       <section class="ad-section" aria-labelledby="profile-title">
-        <h2 id="profile-title">메인 상단 문구</h2>
+        <h2 id="profile-title">메인 화면 설정</h2>
         <form class="ad-card ad-grid" @submit.prevent="saveProfile">
           <label class="ad-field"><span>제목</span><input v-model="titles.site_title" maxlength="40" placeholder="포트폴리오" required></label>
           <label class="ad-field"><span>부제</span><input v-model="titles.site_sub_title" maxlength="120" :placeholder="`${me.name}의 작업물`"></label>
           <p class="ad-muted ad-small ad-full">내 사이트(/{{ me.name }}) 왼쪽 위에 점 글자로 보여요.</p>
+          <div class="ad-field ad-full">
+            <span>기본 보기</span>
+            <TextToggle class="ad-toggle" :model-value="titles.home_view" :options="HOME_VIEWS" label="기본 보기" @update:model-value="titles.home_view = $event" />
+            <small class="ad-muted">내 사이트를 처음 열 때의 보기 방식이에요. 보는 사람은 화면에서 바꿀 수 있어요.</small>
+          </div>
           <label class="ad-field ad-full"><span>연락처 이메일</span><input v-model="contact.contact_email" type="email"></label>
           <label class="ad-field ad-full"><span>GitHub 주소</span><input v-model="contact.github" type="url" placeholder="https://github.com/..."></label>
           <ul v-if="profileState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in profileState.errors" :key="e">{{ e }}</li></ul>
           <div class="ad-full ad-actions">
             <span v-if="profileState.saved" class="ad-ok" role="status">저장했어요</span>
-            <button class="pf-btn pf-btn--primary ad-submit" :disabled="profileState.busy">문구 저장</button>
+            <button class="pf-btn pf-btn--primary ad-submit" :disabled="profileState.busy">설정 저장</button>
           </div>
         </form>
       </section>

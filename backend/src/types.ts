@@ -1,5 +1,7 @@
 export type Embed = 'iframe' | 'video' | 'screenshot' | 'none'
 export type ReadmeType = 'md' | 'html'
+/** 메인 화면의 보기 방식 */
+export type HomeView = 'list' | 'grid'
 export interface Skills { dev: string[]; design: string[]; infra: string[] }
 /** 분류와 기술의 선택지 (options 표). 사용자마다 따로 가진다 */
 export type OptionKind = 'category' | keyof Skills

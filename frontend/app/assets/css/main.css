@@ -112,15 +112,22 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf-dottext__canvas { position: absolute; inset: -50px; width: calc(100% + 100px); height: calc(100% + 100px); pointer-events: none; z-index: 3; }
 .pf-intro__name { font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1.02; font-weight: 700; letter-spacing: -0.03em; }
 .pf-intro__lead { margin: 16px 0 0; max-width: 44ch; font-size: 1.125rem; color: var(--ink-2); }
-/* 연락처 줄: 높이 0인 sticky 줄. 안의 링크는 토글과 같은 높이(위에서 20px)에 뜬다 */
+/* 연락처: 높이 0인 sticky 줄. 메일이 토글과 같은 높이(위에서 20px)에 뜬다. GitHub 은 그리드에서 메일 왼쪽, 리스트에서 메일 아래 */
 .pf-toplinks { position: sticky; top: 0; z-index: 6; height: 0; display: flex; justify-content: flex-end; pointer-events: none; }
-.pf-intro__links { position: relative; top: 20px; height: 40px; display: flex; align-items: center; gap: 8px 20px; flex: none; pointer-events: auto; white-space: nowrap; }
+.pf-intro__links { position: relative; top: 20px; display: flex; flex-direction: column; align-items: flex-end; flex: none; pointer-events: auto; white-space: nowrap; }
 @media (max-width: 899px) {
   .pf-toplinks { position: static; height: auto; justify-content: flex-start; margin-top: 20px; }
-  .pf-intro__links { top: 0; flex-wrap: wrap; height: auto; white-space: normal; }
+  .pf-intro__links { top: 0; align-items: flex-start; white-space: normal; }
 }
-.pf-intro__links a { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); text-decoration: none; font-weight: 500; padding: 6px 0; transition: color 0.2s var(--quint); }
+.pf-intro__links a { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); text-decoration: none; font-weight: 500; min-height: 40px; padding: 6px 0; transition: color 0.2s var(--quint); }
 .pf-intro__links a:hover { color: var(--blue-700); }
+/* 넓은 화면에서 둘 다 있을 때 (is-pair): 메일은 제자리에 있고 GitHub 만 움직인다. 메일 글자 위를 지나가지 않게
+   리스트로 갈 때는 먼저 내려간 뒤 오른쪽으로, 그리드로 돌아올 때는 먼저 왼쪽으로 나온 뒤 올라간다 */
+@media (min-width: 900px) {
+  .pf-intro__links.is-pair a + a { position: absolute; top: 0; right: calc(100% + 20px); transition: color 0.2s var(--quint), right 0.45s cubic-bezier(0.65, 0, 0.35, 1), top 0.4s cubic-bezier(0.65, 0, 0.35, 1) 0.3s; }
+  .pf-intro__links.is-pair.is-list a + a { top: 32px; right: 0; transition: color 0.2s var(--quint), top 0.4s cubic-bezier(0.65, 0, 0.35, 1), right 0.45s cubic-bezier(0.65, 0, 0.35, 1) 0.25s; }
+}
+@media (prefers-reduced-motion: reduce) { .pf-intro__links.is-pair a + a, .pf-intro__links.is-pair.is-list a + a { transition: none; } }
 
 .pf-empty { color: var(--ink-3); }
 .pf-cards { list-style: none; margin: 0; padding: 0; position: relative; }

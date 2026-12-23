@@ -45,13 +45,13 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 
 | 표 | 컬럼 |
 | --- | --- |
-| `users` | `email`, `password`(bcrypt), `name`(닉네임), `site_title`, `site_sub_title`, `github`, `contact_email` |
+| `users` | `email`, `password`(bcrypt), `name`(닉네임), `site_title`, `site_sub_title`, `home_view`(기본 보기: list/grid), `github`, `contact_email` |
 | `portfolios` | `title`, `sub_title`, `readme`, `readme_type`(md / html), `site_url`, `thumbnail`(base64), `repository_url`, `sort_order`, `active` |
 | `processes` | `portfolio_id`, `title`, `sub_title`, `content`, `readme_type`, `target_date`, `active` |
 | `options` | `kind`(category / dev / design / infra), `name`. 주인은 `created_by` |
 | `portfolio_options` | `portfolio_id`, `option_id`, `sort_order`(고른 순서) |
 
-- 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 상단 문구"에서 바꿔요.
+- 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 화면 설정"에서 바꿔요.
 - 예전 컬럼 `portfolios.category`, `skills` 와 `profile` 표는 남아 있지만 더는 쓰지 않아요 (009 에서 옮김).
 - 삭제는 `deleted`, `deleted_at`, `deleted_by` 만 채우고 행은 남겨요.
 - `readme_type` 이 html 이면 스크립트, iframe, 이벤트 속성을 걸러서 보여줘요.
