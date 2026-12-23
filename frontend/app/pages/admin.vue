@@ -666,7 +666,7 @@ async function saveProfile() {
 .ad-field textarea { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 0.8125rem; line-height: 1.6; resize: vertical; }
 .ad-inline { display: flex; gap: 8px; }
 .ad-inline input { flex: 1; }
-.ad-inline .pf-btn { height: 48px; flex: none; }
+.ad-inline .pf-btn { flex: none; align-self: center; }
 .ad-readme-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .ad-file { position: relative; overflow: hidden; }
 .ad-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
@@ -684,18 +684,17 @@ async function saveProfile() {
 .ad-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ad-list li { border-radius: var(--r-lg); background: var(--surface); }
 .ad-row { display: flex; align-items: center; gap: 16px; padding: 12px 16px 12px 12px; }
-/* 버튼: 사용자 화면의 배지와 같은 모양 (흰 바탕, 파란 테두리 1px, 연한 파란 그림자, 파란 아이콘). 저장 같은 주 버튼만 파란색으로 채운다 */
-.ad .pf-btn:not(.pf-btn--primary) { background: var(--surface); color: var(--gray-800); box-shadow: var(--shadow-blue), inset 0 0 0 1px var(--blue-500); transition: box-shadow 0.2s ease, color 0.2s ease, transform 0.16s var(--quint); }
-.ad .pf-btn:not(.pf-btn--primary) .icon { color: var(--blue-500); }
-.ad .pf-btn:not(.pf-btn--primary):hover { background: var(--surface); color: var(--blue-700); box-shadow: var(--shadow-blue), inset 0 0 0 2px var(--blue-500); }
-.ad .pf-btn:not(.pf-btn--primary):disabled { box-shadow: inset 0 0 0 1px var(--gray-300); color: var(--gray-500); }
+/* 버튼: 테두리와 바탕 없이 파란 아이콘과 글자만. 작게(높이 32px). hover 에서만 옅은 바탕이 깔린다. 저장 같은 주 버튼만 파란색으로 채운다 */
+.ad .pf-btn:not(.pf-btn--primary) { height: 32px; padding: 0 10px; gap: 5px; border-radius: var(--r-sm); background: none; color: var(--gray-700); font-size: 0.8125rem; box-shadow: none; }
+.ad .pf-btn:not(.pf-btn--primary) .icon { width: 15px; height: 15px; color: var(--blue-500); }
+.ad .pf-btn:not(.pf-btn--primary):hover { background: var(--blue-50); color: var(--blue-700); }
+.ad .pf-btn:not(.pf-btn--primary):disabled { background: none; color: var(--gray-500); }
 .ad .pf-btn:not(.pf-btn--primary):disabled .icon { color: var(--gray-500); }
-/* 켜진 버튼(작업 일지 펼침): 배지처럼 테두리가 3px 과 1px 사이를 오간다 */
-.ad .pf-btn.is-on { color: var(--blue-700); animation: pf-badge-on 1.4s ease-in-out infinite alternate; }
-/* 삭제 계열: 일지 닫기 버튼과 같은 빨간 테두리 */
-.ad .pf-btn.ad-danger { box-shadow: var(--shadow-red), inset 0 0 0 1px var(--red-500); }
+/* 켜진 버튼(작업 일지 펼침): 옅은 파란 바탕과 파란 글자 */
+.ad .pf-btn.is-on { background: var(--blue-50); color: var(--blue-700); }
+/* 삭제 계열: 빨간 아이콘, hover 에서 빨간 글자와 옅은 빨간 바탕 */
 .ad .pf-btn.ad-danger .icon { color: var(--red-500); }
-.ad .pf-btn.ad-danger:hover { color: var(--red-500); background: var(--red-50); box-shadow: var(--shadow-red), inset 0 0 0 2px var(--red-500); }
+.ad .pf-btn.ad-danger:hover { color: var(--red-500); background: var(--red-50); }
 /* 작업 일지: 줄 아래로 펼쳐지는 카드 목록. 펼침은 Vue <Transition> 과 grid 0fr → 1fr 로 한다 */
 .ad-logs { display: grid; grid-template-rows: 1fr; cursor: auto; user-select: text; -webkit-user-select: text; }
 /* 작업 일지 영역: 포트폴리오 줄(흰 카드 + 썸네일)과 구분되도록 옅은 회색 면 위의 세로 타임라인으로 그린다 (사용자 화면의 작업일지 목록과 같은 점·선) */
@@ -751,7 +750,7 @@ async function saveProfile() {
 .ad-list__title { font-weight: 600; text-decoration: none; justify-self: start; transition: color 0.2s var(--quint); }
 a.ad-list__title:hover { color: var(--blue-700); }
 .ad-list__text .ad-muted { font-size: 0.875rem; }
-.ad-list__actions { display: flex; gap: 8px; flex: none; }
+.ad-list__actions { display: flex; gap: 2px; flex: none; }
 /* 비활성 항목: 자리는 그대로 두고 흐리게, 제목 옆에 회색 표시 */
 .ad-off { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--gray-200); color: var(--gray-700); font-size: 0.75rem; font-weight: 600; vertical-align: 1px; }
 .ad-list li.is-off > .ad-row img, .ad-list li.is-off > .ad-row .ad-list__text { opacity: 0.5; }
