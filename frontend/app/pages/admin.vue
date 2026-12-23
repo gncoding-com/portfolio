@@ -427,7 +427,7 @@ async function projectPost(d: ProjectDraft): Promise<PreviewPost> {
     id: d.id, slug: String(d.id), title: d.title || '제목 없음', summary: d.sub_title, categories: names('category'), updated: '',
     stack: { dev: names('dev'), design: names('design'), infra: names('infra') },
     links: { demo: d.site_url || undefined, github: d.repository_url || undefined },
-    embed: 'none', thumbnail: '', screenshot: null, video: null, logs: [],
+    embed: 'none', thumbnail: '', screenshot: null, video: null, logs: [], group: null,
     ...await render(d.readme, d.readme_type),
   }
   return { kind: 'project', project }
@@ -638,6 +638,8 @@ async function saveProfile() {
           </div>
         </form>
       </section>
+
+      <GroupManager :projects="projects" :handle-auth="handleAuth" @changed="refreshSite" />
 
       <section class="ad-section" aria-labelledby="profile-title">
         <h2 id="profile-title">메인 화면 설정</h2>

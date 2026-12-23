@@ -154,6 +154,11 @@ body:has(.pf--gallery) { background: var(--surface); }
 @media (hover: hover) { .pf-reel__item:hover { opacity: 1; } .pf-reel__item:hover .pf-reel__thumb img { transform: scale(1.03); } }
 .pf-reel__item:active .pf-reel__thumb { transform: scale(0.99); }
 .pf-reel__cap { display: none; }
+/* 그룹 배지: 썸네일 왼쪽 위. 리스트와 그리드에서 같다 */
+.pf-reel__thumb { position: relative; }
+.pf-reel__group { position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; gap: 5px; max-width: calc(100% - 20px); height: 26px; padding: 0 9px 0 7px; border-radius: var(--r-sm); background: var(--surface); color: var(--gray-800); box-shadow: var(--shadow-1); font-size: 0.75rem; font-weight: 600; line-height: 1; }
+.pf-reel__group .icon { flex: none; width: 14px; height: 14px; color: var(--blue-500); }
+.pf-reel__group b { font-weight: inherit; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .pf-brief { justify-content: flex-end; text-align: right; }
 .pf-brief__inner { max-width: 30ch; }
@@ -349,6 +354,23 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-logs__card.is-active time { color: var(--blue-700); font-weight: 600; }
 .pf-logs__card.is-active time::before { background: var(--blue-500); box-shadow: 0 0 0 3px var(--blue-100); }
 .pf-logs__card.is-active strong { color: var(--blue-700); font-weight: 600; }
+/* 연관 프로젝트: 작업일지 줄 아래. 그리드의 카드(썸네일 + 제목 + 부제)를 그대로 줄인 것 */
+.pf-related { flex: none; height: 172px; margin-bottom: 12px; border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+.pf-related ul { position: relative; list-style: none; margin: 0; padding: 14px 24px; height: 100%; display: flex; gap: 16px; overflow-x: auto; overscroll-behavior-x: contain; }
+.pf-related li { flex: none; width: 152px; }
+.pf-related .pf-related__head { display: grid; align-content: start; gap: 4px; width: max-content; max-width: 176px; padding-right: 8px; }
+.pf-related__head strong { font-size: 0.9375rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.pf-related__head span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; font-size: 0.75rem; line-height: 1.5; color: var(--ink-2); }
+.pf-related__card { display: grid; color: inherit; text-decoration: none; border-radius: var(--r-md); }
+.pf-related__thumb { display: block; overflow: hidden; margin-bottom: 8px; border-radius: var(--r-md); background: var(--panel); box-shadow: var(--shadow-1); transition: box-shadow 0.35s var(--quint), transform 0.35s var(--quint); }
+.pf-related__thumb img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; }
+.pf-related__card strong { font-size: 0.8125rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-related__sub { font-size: 0.75rem; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (hover: hover) { .pf-related__card:hover .pf-related__thumb { transform: translateY(-3px); box-shadow: var(--shadow-2); } }
+.pf-related__card[aria-current] strong { color: var(--blue-700); }
+.pf-related__card[aria-current] .pf-related__thumb { box-shadow: 0 0 0 2px var(--blue-500); }
+.pf-related__card:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 3px; }
+@media (max-width: 767px) { .pf-related { margin-bottom: 8px; } .pf-related ul { padding: 14px 16px; } }
 .pf-logs-enter-active, .pf-logs-leave-active { transition: height 0.32s var(--quint), margin-bottom 0.32s var(--quint), opacity 0.2s var(--quint); }
 .pf-logs-enter-from, .pf-logs-leave-to { height: 0; margin-bottom: 0; opacity: 0; }
 /* 일지 창: 바탕은 페이지 색, 그 위에 흰 일지 한 장(.pf-logframe). 일지끼리 넘길 때는 프로젝트를 넘길 때의 필름 효과를 가로로 쓴다:

@@ -1,14 +1,24 @@
 <script setup lang="ts">
 // 상세 화면 무대: README와 화면 중 하나가 메인 창, 다른 하나는 GitHub 배지와 같은 모양의 배지가 된다.
 // 배지(또는 왼쪽 목록의 토글)를 누르면 메인 창이 지니처럼 배지 자리로 빨려 들어가고, 배지였던 쪽이 거꾸로 흘러나와 메인이 된다.
-// 배지(GitHub, README/화면, 작업일지)는 모두 배지 자체를 끌어서 옮길 수 있고, 서로 겹치지 않는다. 끌지 않고 누르면 원래 동작(링크 열기, 전환)을 한다.
+// 배지(GitHub, README/화면, 작업일지, 연관)는 모두 배지 자체를 끌어서 옮길 수 있고, 서로 겹치지 않는다. 끌지 않고 누르면 원래 동작(링크 열기, 전환)을 한다.
 // 작업일지 배지를 누르면 무대 위에 가로로 긴 카드 줄이 열리고, 카드를 누르면 그 일지가 메인 자리에 뜬다.
+// 연관 배지를 누르면 같은 그룹에 묶인 프로젝트가 (작업일지 줄 아래에) 가로로 나열되고, 누르면 그 프로젝트의 상세로 간다.
 import { gsap } from 'gsap'
+import type { RouteLocationRaw } from 'vue-router'
 import type { Project } from '~~/shared/types'
 
 type Pane = 'readme' | 'site'
-const props = defineProps<{ project: Project; main: Pane }>()
+const props = defineProps<{
+  project: Project
+  main: Pane
+  /** 같은 그룹의 프로젝트 (지금 프로젝트 포함, 나열 순서대로). 함께 볼 것이 없으면 빈 배열 */
+  related: Project[]
+  linkTo: (slug: string) => RouteLocationRaw
+}>()
 const emit = defineEmits<{ swap: [] }>()
+// 프로젝트를 옮기면 이 컴포넌트는 새로 그려지므로, 연관 줄을 펼쳤는지는 부모가 들고 있는다
+const relatedOpen = defineModel<boolean>('relatedOpen', { required: true })
 
 const hasSite = computed(() => props.project.embed !== 'none')
 const mainPane = computed<Pane>(() => (hasSite.value ? props.main : 'readme'))
@@ -25,25 +35,26 @@ const siteEl = ref<HTMLElement>()
 const paneEl = (p: Pane) => (p === 'readme' ? readmeEl.value : siteEl.value)
 
 // ---------- 배지 자리 ----------
-type BadgeId = 'gh' | 'pill' | 'log'
-const BADGES: BadgeId[] = ['gh', 'pill', 'log']
+type BadgeId = 'gh' | 'pill' | 'log' | 'rel'
+const BADGES: BadgeId[] = ['gh', 'pill', 'log', 'rel']
 // 저장 키의 숫자는 기본 배치가 바뀔 때 올린다 (예전 배치에서 저장된 자리를 버리기 위해)
-const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos:3', pill: 'pf:pill-pos:3', log: 'pf:log-pos:3' }
+const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos:3', pill: 'pf:pill-pos:3', log: 'pf:log-pos:3', rel: 'pf:rel-pos:3' }
 const GAP = 12
 const PILL_W = 116 // 배지는 모두 같은 크기
 const PILL_H = 40
 const stageSize = reactive({ w: 0, h: 0 })
-// 우측 상단 기준. 기본값: 오른쪽 끝에 세로 한 줄 (GitHub, README/화면, 작업일지 순서. 없는 배지의 칸은 비우지 않고 당긴다)
+// 우측 상단 기준. 기본값: 오른쪽 끝에 세로 한 줄 (GitHub, README/화면, 작업일지, 연관 순서. 없는 배지의 칸은 비우지 않고 당긴다)
 const pos = reactive<Record<BadgeId, { right: number; top: number }>>({
   gh: { right: GAP, top: GAP },
   pill: { right: GAP, top: GAP * 2 + PILL_H },
   log: { right: GAP, top: GAP * 3 + PILL_H * 2 },
+  rel: { right: GAP, top: GAP * 4 + PILL_H * 3 },
 })
 // 끌어서 자리를 정한 배지. 나머지는 기본 줄에 선다
-const custom = reactive<Record<BadgeId, boolean>>({ gh: false, pill: false, log: false })
+const custom = reactive<Record<BadgeId, boolean>>({ gh: false, pill: false, log: false, rel: false })
 const placed = ref(false)
 const logs = computed(() => props.project.logs ?? [])
-const exists = (id: BadgeId) => (id === 'gh' ? !!props.project.links.github : id === 'pill' ? !!pillOf.value : logs.value.length > 0)
+const exists = (id: BadgeId) => ({ gh: !!props.project.links.github, pill: !!pillOf.value, log: logs.value.length > 0, rel: props.related.length > 0 })[id]
 
 /** 무대 안에 두고, 다른 배지와 겹치면 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
 function constrain(id: BadgeId, right: number, top: number) {
@@ -144,7 +155,7 @@ const hits = (a: { right: number; top: number }, b: { right: number; top: number
   Math.abs(a.right - b.right) < PILL_W - 0.5 && Math.abs(a.top - b.top) < PILL_H - 0.5
 /** 끌지 않을 때의 제자리 (일지 닫기 버튼에 밀린 것까지 반영). 끄는 중인 배지는 밀지 않는다 */
 const rest = computed<Record<BadgeId, { right: number; top: number }>>(() => {
-  const out = { gh: { ...pos.gh }, pill: { ...pos.pill }, log: { ...pos.log } }
+  const out = { gh: { ...pos.gh }, pill: { ...pos.pill }, log: { ...pos.log }, rel: { ...pos.rel } }
   if (!activeLog.value) return out
   const done: { right: number; top: number }[] = [CLOSE_SLOT]
   // 위에 있는 배지부터 자리를 잡아야 밀려 내려온 배지가 아래 배지를 다시 밀 수 있다
@@ -164,7 +175,7 @@ const dodge = reactive<Partial<Record<BadgeId, { right: number; top: number }>>>
 // 비켜난 배지가 원래 있던 자리 (그 자리에 놓으면 끌던 배지가 들어갈 곳)
 const dodgeHome: Partial<Record<BadgeId, { right: number; top: number }>> = {}
 const shown = computed<Record<BadgeId, { right: number; top: number }>>(() => ({
-  gh: dodge.gh ?? rest.value.gh, pill: dodge.pill ?? rest.value.pill, log: dodge.log ?? rest.value.log,
+  gh: dodge.gh ?? rest.value.gh, pill: dodge.pill ?? rest.value.pill, log: dodge.log ?? rest.value.log, rel: dodge.rel ?? rest.value.rel,
 }))
 /** 배지 o 가 비켜날 자리: 왼쪽, 아래, 위, 오른쪽 순서로 무대 안에 있고 다른 배지와 겹치지 않는 첫 칸. 없으면 null */
 function dodgeSpot(o: BadgeId, dragged: BadgeId) {
@@ -250,6 +261,7 @@ function onBadgeClick(e: MouseEvent, id: BadgeId) {
   if (suppressClick) { suppressClick = false; e.preventDefault(); return }
   if (id === 'pill') swap()
   if (id === 'log') toggleLogs()
+  if (id === 'rel') relatedOpen.value = !relatedOpen.value
 }
 function onBadgeKey(e: KeyboardEvent, id: BadgeId) {
   const step = e.shiftKey ? 48 : 16
@@ -369,8 +381,16 @@ function pickLog(id: number) { logId.value = logId.value === id ? 0 : id }
 watch(activeLog, (l) => { if (l?.hasMermaid) nextTick(() => drawMermaidIn(logPane.value)) }, { flush: 'post' })
 // README ↔ 화면을 바꾸면 보던 일지는 닫는다
 watch(mainPane, () => { logId.value = 0 })
+// ---------- 연관 프로젝트 ----------
+// 줄이 열리면 지금 프로젝트의 카드가 보이는 자리까지 넘겨 둔다
+const relatedRow = ref<HTMLElement>()
+watch(relatedRow, (row) => {
+  const card = row?.querySelector<HTMLElement>('[aria-current]')
+  if (row && card) row.scrollLeft = card.offsetLeft - (row.clientWidth - card.offsetWidth) / 2
+}, { flush: 'post' })
+
 // 세로 휠로도 카드 줄을 가로로 넘길 수 있게
-function onLogsWheel(e: WheelEvent) {
+function onRowWheel(e: WheelEvent) {
   const el = e.currentTarget as HTMLElement
   if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return
   e.preventDefault()
@@ -383,13 +403,28 @@ function onLogsWheel(e: WheelEvent) {
   <!-- 작업일지 카드 줄: 배지를 누르면 무대 위에 열린다 -->
   <Transition name="pf-logs">
     <nav v-if="logsOpen && logs.length" class="pf-logs" aria-label="작업일지">
-      <ul @wheel="onLogsWheel">
+      <ul @wheel="onRowWheel">
         <li v-for="l in logs" :key="l.id">
           <button type="button" class="pf-logs__card" :class="{ 'is-active': l.id === logId }" :aria-pressed="l.id === logId" @click="pickLog(l.id)">
             <time :datetime="l.date">{{ logDate(l.date) }}</time>
             <strong>{{ l.title }}</strong>
             <span v-if="l.summary">{{ l.summary }}</span>
           </button>
+        </li>
+      </ul>
+    </nav>
+  </Transition>
+  <!-- 연관 프로젝트 줄: 그리드의 카드를 작게 줄여 나열한다 -->
+  <Transition name="pf-logs">
+    <nav v-if="relatedOpen && related.length" class="pf-related" :aria-label="`연관 프로젝트: ${project.group?.title}`">
+      <ul ref="relatedRow" @wheel="onRowWheel">
+        <li class="pf-related__head"><strong>{{ project.group?.title }}</strong><span v-if="project.group?.summary">{{ project.group.summary }}</span></li>
+        <li v-for="p in related" :key="p.id">
+          <NuxtLink :to="linkTo(p.slug)" class="pf-related__card" :aria-current="p.id === project.id ? 'page' : undefined" draggable="false">
+            <span class="pf-related__thumb"><img :src="p.thumbnail" alt="" width="1600" height="1000" decoding="async" draggable="false"></span>
+            <strong>{{ p.title }}</strong>
+            <span class="pf-related__sub">{{ p.summary }}</span>
+          </NuxtLink>
         </li>
       </ul>
     </nav>
@@ -449,6 +484,16 @@ function onLogsWheel(e: WheelEvent) {
       @click="onBadgeClick($event, 'log')" @keydown="onBadgeKey($event, 'log')"
     >
       <Icon name="log" /><span>작업일지</span>
+    </button>
+
+    <!-- 연관 배지: 작업일지 배지 아래 -->
+    <button
+      v-if="related.length" type="button" class="pf-stage__badge pf-badge pf-badge--related" :class="{ 'is-dragging': dragging === 'rel', 'is-on': relatedOpen }" :style="styleOf('rel')"
+      :aria-expanded="relatedOpen" title="누르면 연관 프로젝트 열기, 끌면 옮기기"
+      @pointerdown="onDown($event, 'rel')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
+      @click="onBadgeClick($event, 'rel')" @keydown="onBadgeKey($event, 'rel')"
+    >
+      <Icon name="link" /><span>연관</span>
     </button>
 
     <!-- 고른 작업일지: 메인 창 위에 겹쳐 뜬다 -->

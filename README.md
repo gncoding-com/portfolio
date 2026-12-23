@@ -32,6 +32,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 - `/admin` 에서 회원가입하고 로그인해요. 가입은 `.env` 의 `SIGNUP_ALLOWED_EMAILS` 에 적은 이메일만 할 수 있어요.
 - 이메일 인증은 없어요. 허용한 이메일을 아는 사람이 먼저 가입할 수 있으니, 공개하기 전에 가입을 끝내 두세요.
 - 포트폴리오마다 작업일지(진행 과정)를 달 수 있어요. 관리 화면의 '작업 일지' 버튼으로 추가하고, 상세 화면의 '작업일지' 배지로 봐요 (processes 표).
+- 1부, 2부처럼 나눠 쓴 포트폴리오는 관리 화면의 '프로젝트 그룹'에서 묶어요. 리스트와 그리드의 썸네일에 그룹 배지가 붙고, 상세 화면의 '연관' 배지로 같이 묶인 것을 봐요. 포트폴리오 하나는 그룹 하나에만 넣을 수 있어요.
 - 관리 화면의 목록을 끌어서(또는 위아래 화살표로) 포트폴리오 표시 순서를 바꿀 수 있어요. 새로 추가한 것은 맨 앞에 놓여요.
 - 관리 화면에는 내가 만든 포트폴리오, 작업일지, 휴지통, 선택지만 나와요 (`created_by`).
 - 분류와 기술(개발, 디자인, 인프라)은 여러 개를 골라요. 선택지는 사람마다 따로 가지고, 칸 옆의 + 버튼으로 추가해요. 목록에서 지워도 이미 고른 포트폴리오에는 남아요.
@@ -41,7 +42,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 
 ## DB 구조
 
-`portfolio_options` 를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
+`portfolio_options`, `portfolio_group_items` 를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
 
 | 표 | 컬럼 |
 | --- | --- |
@@ -50,6 +51,8 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 | `processes` | `portfolio_id`, `title`, `sub_title`, `content`, `readme_type`, `target_date`, `active` |
 | `options` | `kind`(category / dev / design / infra), `name`. 주인은 `created_by` |
 | `portfolio_options` | `portfolio_id`, `option_id`, `sort_order`(고른 순서) |
+| `portfolio_groups` | `title`, `sub_title`. 주인은 `created_by` |
+| `portfolio_group_items` | `group_id`, `portfolio_id`(그룹 하나에만) |
 
 - 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 화면 설정"에서 바꿔요.
 - 예전 컬럼 `portfolios.category`, `skills` 와 `profile` 표는 남아 있지만 더는 쓰지 않아요 (009 에서 옮김).

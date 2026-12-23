@@ -32,7 +32,14 @@ export interface Project {
   hasMermaid: boolean
   /** 작업일지 (날짜순) */
   logs: ProjectLog[]
+  /** 묶인 그룹. 없으면 null */
+  group: ProjectGroup | null
 }
+
+/** 프로젝트 그룹 (portfolio_groups 표). summary 는 sub_title */
+export interface ProjectGroup { id: number; title: string; summary: string }
+/** 관리 화면의 그룹 한 건 */
+export interface AdminGroup { id: number; title: string; sub_title: string; project_ids: number[] }
 
 /** 작업일지 한 건 (processes 표) */
 export interface ProjectLog {

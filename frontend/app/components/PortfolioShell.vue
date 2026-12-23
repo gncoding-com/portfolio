@@ -34,6 +34,20 @@ function setReadme(closed: boolean) {
   router.replace({ query: { ...route.query, readme: closed ? 'closed' : undefined } })
 }
 
+// 상세의 연관 프로젝트: 같은 그룹에 묶인 것 (지금 것 포함, 나열 순서 그대로). 나 말고 더 있을 때만 보여준다.
+const related = computed<Project[]>(() => {
+  const id = current.value?.group?.id
+  const list = id ? projects.value.filter((p) => p.group?.id === id) : []
+  return list.length > 1 ? list : []
+})
+// 연관 줄을 펼친 그룹. 같은 그룹 안에서 프로젝트를 옮기는 동안에는 펼친 채로 두고, 다른 그룹이나 메인으로 가면 닫는다
+const relatedFor = ref(0)
+const relatedOpen = computed({
+  get: () => !!relatedFor.value && relatedFor.value === current.value?.group?.id,
+  set: (open) => { relatedFor.value = open ? current.value?.group?.id ?? 0 : 0 },
+})
+watch([() => current.value?.group?.id, view], ([id, v]) => { if (v === 'gallery' || id !== relatedFor.value) relatedFor.value = 0 })
+
 // 메인 화면: 가운데 썸네일 띠를 스크롤하면 화면 가운데에 가장 가까운 프로젝트가 '지금 보는 프로젝트'가 된다.
 const homeSlug = ref('')
 const homeProject = computed<Project | null>(() => projects.value.find((p) => p.slug === homeSlug.value) ?? projects.value[0] ?? null)
@@ -301,9 +315,9 @@ function cloneFrame(src: HTMLElement) {
   c.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'))
   // 스크롤 위치를 그대로 옮긴다
   const a = src.querySelectorAll<HTMLElement>('*'), b = c.querySelectorAll<HTMLElement>('*')
-  const scrolls: [HTMLElement, number][] = []
-  a.forEach((el, i) => { if (el.scrollTop > 0 && b[i]) scrolls.push([b[i]!, el.scrollTop]) })
-  return { el: c, restore: () => scrolls.forEach(([el, y]) => { el.scrollTop = y }) }
+  const scrolls: [HTMLElement, number, number][] = []
+  a.forEach((el, i) => { if ((el.scrollTop > 0 || el.scrollLeft > 0) && b[i]) scrolls.push([b[i]!, el.scrollLeft, el.scrollTop]) })
+  return { el: c, restore: () => scrolls.forEach(([el, x, y]) => { el.scrollLeft = x; el.scrollTop = y }) }
 }
 function midFrame(p: Project) {
   const d = document.createElement('div')
@@ -433,8 +447,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </nav>
 
       <div class="pf-reel">
-        <NuxtLink v-for="p in projects" :key="p.slug" :to="linkTo(p.slug)" class="pf-reel__item" :class="{ 'is-active': p.slug === homeProject?.slug }" :data-slug="p.slug" :aria-label="`${p.title} 자세히 보기`">
-          <span class="pf-reel__thumb"><img :src="p.thumbnail" alt="" loading="lazy" decoding="async" width="1600" height="1000"></span>
+        <NuxtLink v-for="p in projects" :key="p.slug" :to="linkTo(p.slug)" class="pf-reel__item" :class="{ 'is-active': p.slug === homeProject?.slug }" :data-slug="p.slug" :aria-label="`${p.title}${p.group ? `, ${p.group.title} 그룹` : ''} 자세히 보기`">
+          <span class="pf-reel__thumb"><img :src="p.thumbnail" alt="" loading="lazy" decoding="async" width="1600" height="1000"><span v-if="p.group" class="pf-reel__group"><Icon name="link" /><b>{{ p.group.title }}</b></span></span>
           <span class="pf-reel__cap"><strong>{{ p.title }}</strong><span>{{ p.summary }}</span></span>
         </NuxtLink>
       </div>
@@ -470,7 +484,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
     <main v-if="view === 'detail' && current" ref="detailEl" class="pf-detail">
       <div :key="current.slug" class="pf-detail__inner">
-        <DetailStage :project="current" :main="readmeClosed ? 'site' : 'readme'" @swap="setReadme(!readmeClosed)" />
+        <DetailStage :project="current" :main="readmeClosed ? 'site' : 'readme'" @swap="setReadme(!readmeClosed)" :related="related" :link-to="linkTo" v-model:related-open="relatedOpen" />
       </div>
     </main>
   </div>

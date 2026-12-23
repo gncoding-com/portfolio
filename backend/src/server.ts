@@ -8,7 +8,8 @@ import { addSample, seed } from './seed.ts'
 import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts'
 import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, parsePicks, pickedOptions, savePicks } from './options.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
-import type { HomeView, Option, Options, Project, ProjectLog, Profile, ReadmeType } from './types.ts'
+import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
+import type { HomeView, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReadmeType } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4000)
@@ -48,7 +49,7 @@ function toLog(r: LogRow): ProjectLog {
   return { id: Number(r.id), title: r.title, summary: r.sub_title, date: r.target_date, html, hasMermaid }
 }
 
-function toProject(r: Row, picked: Options, logs: ProjectLog[] = []): Project {
+function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: ProjectGroup | null = null): Project {
   const id = Number(r.id)
   const thumbnail = `/media/${id}/thumbnail?v=${r.updated_at.getTime()}`
   const { html, hasMermaid } = renderReadme(r.readme, r.readme_type)
@@ -63,7 +64,7 @@ function toProject(r: Row, picked: Options, logs: ProjectLog[] = []): Project {
     // 사이트 주소가 있으면 그 사이트를 띄우고, 없으면 썸네일을 화면으로 보여준다
     embed: links.demo ? 'iframe' : 'screenshot',
     thumbnail, screenshot: thumbnail, video: null,
-    html, hasMermaid, logs,
+    html, hasMermaid, logs, group,
   }
 }
 
@@ -74,10 +75,11 @@ async function loadSite(name: string): Promise<Site | null> {
   if (!u) return null
   const hit = cache.get(u.id)
   if (hit) return hit
-  const [{ rows }, { rows: logRows }] = await Promise.all([
+  const [{ rows }, { rows: logRows }, groups] = await Promise.all([
     pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE created_by = $1 AND NOT deleted AND active ORDER BY sort_order, id DESC`, [u.id]),
     // 작업일지는 날짜순 (같은 날이면 등록순)
     pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE NOT deleted AND active AND portfolio_id IN (SELECT id FROM portfolios WHERE created_by = $1) ORDER BY processes.target_date, id`, [u.id]),
+    groupsByPortfolio(u.id),
   ])
   const picked = await pickedOptions(rows.map((r) => r.id))
   const logsOf = new Map<string, ProjectLog[]>()
@@ -86,7 +88,7 @@ async function loadSite(name: string): Promise<Site | null> {
     user: u.name,
     site: { title: u.site_title || DEFAULT_SITE_TITLE, subTitle: u.site_sub_title, homeView: u.home_view },
     profile: { github: isUrl(u.github) ? u.github : '', email: u.contact_email },
-    projects: rows.map((r) => toProject(r, picked.get(Number(r.id))!, logsOf.get(r.id))),
+    projects: rows.map((r) => toProject(r, picked.get(Number(r.id))!, logsOf.get(r.id), groups.get(Number(r.id)))),
   }
   cache.set(u.id, site)
   return site
@@ -538,6 +540,37 @@ app.register(async (admin) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '선택지가 없어요' })
     const r = await pool.query('UPDATE options SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND created_by = $2 AND NOT deleted', [req.params.id, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '선택지가 없어요' })
+    return { ok: true }
+  })
+
+  // ---------- 프로젝트 그룹 (portfolio_groups, 내 것만) ----------
+  admin.get('/api/admin/groups', async (req) => ({ groups: await listGroups(userOf(req).id) }))
+
+  // 추가(id 없음) 또는 수정(id 있음). project_ids 는 묶을 포트폴리오 전부를 보낸다
+  admin.post<{ Body: { id?: unknown; title?: unknown; sub_title?: unknown; project_ids?: unknown } }>('/api/admin/groups', async (req, reply) => {
+    const b = req.body ?? {}
+    const id = Number(b.id ?? 0)
+    const title = String(b.title ?? '').trim(), sub = String(b.sub_title ?? '').trim()
+    const ids: unknown[] = Array.isArray(b.project_ids) ? b.project_ids : []
+    const isId = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0
+    const errors: string[] = []
+    if (id && !isId(id)) errors.push('수정할 그룹을 찾을 수 없어요')
+    if (!title) errors.push('그룹 제목을 넣어 주세요')
+    if (title.length > MAX_GROUP_TITLE) errors.push(`그룹 제목은 ${MAX_GROUP_TITLE}자까지 넣을 수 있어요`)
+    if (sub.length > MAX_GROUP_SUB) errors.push(`그룹 부제는 ${MAX_GROUP_SUB}자까지 넣을 수 있어요`)
+    if (!ids.every(isId) || new Set(ids).size !== ids.length) errors.push('묶을 포트폴리오를 다시 골라 주세요')
+    if (errors.length) return reply.code(422).send({ errors })
+    const saved = await saveGroup(userOf(req).id, { id, title, sub_title: sub, project_ids: ids as number[] })
+    if (saved === null) return reply.code(404).send({ message: '그룹이 없어요' })
+    if (saved === 'conflict') return reply.code(409).send({ message: '이미 다른 그룹에 있거나 삭제된 포트폴리오가 있어요. 새로 고친 뒤 다시 해 주세요' })
+    invalidate()
+    return { ok: true, id: saved }
+  })
+
+  // 그룹만 지운다. 묶여 있던 포트폴리오는 그대로 남는다
+  admin.delete<{ Params: { id: string } }>('/api/admin/groups/:id', async (req, reply) => {
+    if (!/^\d{1,15}$/.test(req.params.id) || !(await deleteGroup(userOf(req).id, req.params.id))) return reply.code(404).send({ message: '그룹이 없어요' })
+    invalidate()
     return { ok: true }
   })
 
