@@ -630,7 +630,7 @@ async function saveProfile() {
             </template>
             <small class="ad-muted">
               <template v-if="form.readme_type === 'md'">Markdown으로 자유롭게 적어요. <code>```mermaid</code> 코드 블록은 그림으로 그려요. 이미지는 주소(https://...)로 넣어 주세요.</template>
-              <template v-else>HTML을 그대로 보여주되 스크립트, iframe, 이벤트 속성 같은 위험한 부분은 걸러내요. style 태그의 스타일은 본문 안에서만 적용돼요.</template>
+              <template v-else>HTML을 그대로 보여주되 스크립트, iframe, 이벤트 속성 같은 위험한 부분은 걸러내요. style 태그와 style 속성은 본문 안에서만 적용돼요.</template>
             </small>
           </ContentEditor>
 

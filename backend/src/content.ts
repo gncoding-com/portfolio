@@ -54,7 +54,7 @@ const CLEAN: sanitizeHtml.IOptions = {
     },
   },
 }
-// <style> 이 있는 html 은 스타일, class, id 까지 살린다. 그 스타일이 사이트에 번지지 않도록 화면에서는
+// 자기 스타일(<style> 태그나 style 속성)이 있는 html 은 스타일, class, id 까지 살린다. 그 스타일이 사이트에 번지지 않도록 화면에서는
 // 스크립트를 막은 iframe 안에 따로 그린다 (frontend 의 HtmlBody). 그래서 여기서 style 태그를 허용해도 된다.
 const { allowedClasses: _classes, ...BASE } = CLEAN
 const CLEAN_STYLED: sanitizeHtml.IOptions = {
@@ -62,15 +62,20 @@ const CLEAN_STYLED: sanitizeHtml.IOptions = {
   allowVulnerableTags: true, // style 태그를 허용한다는 뜻 (script 는 allowedTags 에 없으므로 계속 걸러진다)
   allowedTags: [...(CLEAN.allowedTags as string[]), 'style', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'picture'],
   allowedAttributes: { ...(CLEAN.allowedAttributes as Record<string, sanitizeHtml.AllowedAttribute[]>), '*': ['class', 'id', 'style'], style: ['media'] },
+  // body 태그는 걸러지므로, body 에 적은 style 속성은 본문을 감싼 div 로 옮겨 살린다
+  transformTags: { ...CLEAN.transformTags, body: (tagName, attribs) => (attribs.style ? { tagName: 'div', attribs: { style: attribs.style } } : { tagName, attribs }) },
 }
 /** 통째로 붙여 넣은 코드 블록이면 앞뒤의 ``` 줄을 뗀다 */
 const unfence = (v: string) => /^\s*```(?:html)?[ \t]*\r?\n([\s\S]*?)\r?\n?```\s*$/i.exec(v)?.[1] ?? v
+
+// 걸러낸 결과에서 찾으므로 속성은 항상 style="..." 모양이고, 글자 속의 < 는 &lt; 로 바뀌어 있다
+const HAS_STYLE = /<style[\s>]|<[a-z][^>]*\sstyle="/i
 
 /** framed: 자기 스타일을 가진 html 이라 iframe 안에 따로 그려야 한다 */
 export function renderReadme(readme: string, type: ReadmeType): { html: string; hasMermaid: boolean; framed: boolean } {
   if (type === 'html') {
     const src = unfence(readme), styled = sanitizeHtml(src, CLEAN_STYLED)
-    if (/<style[\s>]/i.test(styled)) return { html: styled, hasMermaid: false, framed: true }
+    if (HAS_STYLE.test(styled)) return { html: styled, hasMermaid: false, framed: true }
     const html = sanitizeHtml(src, CLEAN)
     return { html, hasMermaid: html.includes('<pre class="mermaid">'), framed: false }
   }
