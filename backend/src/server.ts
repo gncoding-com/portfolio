@@ -10,7 +10,8 @@ import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOp
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
 import { systemStatus } from './system.ts'
-import type { HomeView, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReadmeType } from './types.ts'
+import { MAX_NOTE_CONTENT, MAX_NOTE_TITLE, NOTE_COLORS, addNote, canAttach, deleteNote, editNote, listNotes, moveNote, parseLayout } from './notes.ts'
+import type { HomeView, NoteColor, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReadmeType } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4000)
@@ -570,6 +571,44 @@ app.register(async (admin) => {
   admin.delete<{ Params: { id: string } }>('/api/admin/groups/:id', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id) || !(await deleteGroup(userOf(req).id, req.params.id))) return reply.code(404).send({ message: '그룹이 없어요' })
     invalidate()
+    return { ok: true }
+  })
+
+  // ---------- 포스트잇 메모 (notes, 내 것만) ----------
+  const isRowId = (v: string) => /^\d{1,15}$/.test(v)
+  const NO_NOTE = { message: '메모가 없어요' }
+  admin.get('/api/admin/notes', async (req) => ({ notes: await listNotes(userOf(req).id) }))
+
+  // 추가(id 없음, 자리와 크기도 함께) 또는 내용 수정(id 있음)
+  admin.post<{ Body: { id?: unknown; title?: unknown; content?: unknown; project_id?: unknown; color?: unknown } }>('/api/admin/notes', async (req, reply) => {
+    const b = req.body ?? {}, me = userOf(req).id
+    const title = String(b.title ?? '').trim(), content = String(b.content ?? '').trimEnd()
+    const projectId = b.project_id == null ? null : Number(b.project_id)
+    const color = b.color as NoteColor
+    const layout = b.id ? null : parseLayout(b)
+    const errors: string[] = []
+    if (!title && !content.trim()) errors.push('제목이나 내용을 넣어 주세요')
+    if (title.length > MAX_NOTE_TITLE) errors.push(`제목은 ${MAX_NOTE_TITLE}자까지 넣을 수 있어요`)
+    if (content.length > MAX_NOTE_CONTENT) errors.push('내용은 10,000자까지 넣을 수 있어요')
+    if (!NOTE_COLORS.includes(color)) errors.push('메모 색을 다시 골라 주세요')
+    if (projectId !== null && !(Number.isSafeInteger(projectId) && projectId > 0 && await canAttach(me, projectId))) errors.push('프로젝트를 다시 골라 주세요')
+    if (!b.id && !layout) errors.push('메모를 붙일 자리가 올바르지 않아요')
+    if (errors.length) return reply.code(422).send({ errors })
+    const text = { title, content, project_id: projectId, color }
+    if (layout) return addNote(me, text, layout)
+    return (isRowId(String(b.id)) && await editNote(me, String(b.id), text)) || reply.code(404).send(NO_NOTE)
+  })
+
+  // 옮기거나 크기를 바꾼 뒤의 자리
+  admin.put<{ Params: { id: string } }>('/api/admin/notes/:id/layout', async (req, reply) => {
+    const layout = parseLayout(req.body)
+    if (!layout) return reply.code(400).send({ message: '메모를 붙일 자리가 올바르지 않아요' })
+    if (!isRowId(req.params.id) || !(await moveNote(userOf(req).id, req.params.id, layout))) return reply.code(404).send(NO_NOTE)
+    return { ok: true }
+  })
+
+  admin.delete<{ Params: { id: string } }>('/api/admin/notes/:id', async (req, reply) => {
+    if (!isRowId(req.params.id) || !(await deleteNote(userOf(req).id, req.params.id))) return reply.code(404).send(NO_NOTE)
     return { ok: true }
   })
 

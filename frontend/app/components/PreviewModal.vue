@@ -15,27 +15,7 @@ const closeBtn = ref<HTMLButtonElement>()
 // README 의 구성도는 ReadmePanel 이 직접 그린다
 watch(() => props.post, (p) => { if (p?.kind === 'log' && p.log.hasMermaid) nextTick(() => drawMermaidIn(body.value)) })
 
-const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); emit('close') } }
-let opener: HTMLElement | null = null
-let app: HTMLElement | null = null
-onMounted(() => {
-  opener = document.activeElement as HTMLElement | null
-  app = document.getElementById('__nuxt')
-  const root = document.documentElement
-  // 스크롤바가 사라지면서 뒤 화면이 옆으로 밀리지 않게 그 폭만큼 채운다
-  root.style.paddingRight = `${window.innerWidth - root.clientWidth}px`
-  root.style.overflow = 'hidden'
-  app?.setAttribute('inert', '')
-  window.addEventListener('keydown', onKey)
-  closeBtn.value?.focus()
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKey)
-  document.documentElement.style.paddingRight = ''
-  document.documentElement.style.overflow = ''
-  app?.removeAttribute('inert')
-  opener?.focus({ preventScroll: true })
-})
+useModal(() => emit('close'), () => closeBtn.value?.focus())
 </script>
 
 <template>

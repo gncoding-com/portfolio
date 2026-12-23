@@ -51,6 +51,12 @@ export interface SystemStatus {
   uptime: number
 }
 
+/** 관리 화면의 포스트잇 메모 (notes 표) */
+export type NoteColor = 'yellow' | 'orange' | 'pink' | 'purple' | 'blue' | 'green'
+/** 자리와 크기 (px). x 는 화면 가운데에서 메모의 왼쪽 모서리까지의 거리 */
+export interface NoteLayout { x: number; y: number; w: number; h: number }
+export interface Note extends NoteLayout { id: number; title: string; content: string; project_id: number | null; color: NoteColor }
+
 /** 작업일지 한 건 (processes 표) */
 export interface ProjectLog {
   id: number

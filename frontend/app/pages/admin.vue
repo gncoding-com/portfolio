@@ -500,7 +500,10 @@ async function saveProfile() {
     </main>
 
     <main v-else class="ad-main">
-      <h1>포트폴리오 관리</h1>
+      <div class="ad-head">
+        <h1>포트폴리오 관리</h1>
+        <StickyNotes :projects="projects" :handle-auth="handleAuth" />
+      </div>
 
       <ServerStatus :handle-auth="handleAuth" />
 
@@ -725,6 +728,7 @@ async function saveProfile() {
 .ad-top__me { display: flex; gap: 12px; align-items: center; color: var(--ink); font-weight: 600; font-size: 0.9375rem; }
 .ad-main { max-width: 1040px; margin: 0 auto; }
 .ad-main h1 { font-size: clamp(1.5rem, 2.4vw, 1.75rem); font-weight: 700; letter-spacing: -0.02em; margin: 16px 0 4px; }
+.ad-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; }
 .ad-login { max-width: 420px; }
 .ad-muted { color: var(--ink-3); font-weight: 400; }
 .ad-section { margin-top: 36px; }
