@@ -380,6 +380,12 @@ function toggleLogs() {
   logsOpen.value = !logsOpen.value
   if (!logsOpen.value) logId.value = 0
 }
+/** 줄의 닫기 버튼: 줄을 닫고, 키보드로 이어 쓸 수 있게 그 줄을 연 배지로 초점을 돌린다 */
+function closeRow(id: 'log' | 'rel') {
+  if (id === 'log') toggleLogs()
+  else relatedOpen.value = false
+  stage.value?.querySelector<HTMLElement>(id === 'log' ? '.pf-badge--log' : '.pf-badge--related')?.focus({ preventScroll: true })
+}
 /** 카드를 누르면 그 일지를 보여주고, 보고 있던 카드를 다시 누르면 닫는다 */
 function pickLog(id: number) { logId.value = logId.value === id ? 0 : id }
 watch(activeLog, (l) => { if (l?.hasMermaid) nextTick(() => drawMermaidIn(logPane.value)) }, { flush: 'post' })
@@ -416,6 +422,7 @@ function onRowWheel(e: WheelEvent) {
           </button>
         </li>
       </ul>
+      <button type="button" class="pf-rowclose" :aria-label="`${t('log')}: ${t('close')}`" :title="t('close')" @click="closeRow('log')"><Icon name="close" /></button>
     </nav>
   </Transition>
   <!-- 연관 프로젝트 줄: 그리드의 카드를 작게 줄여 나열한다 -->
@@ -431,6 +438,7 @@ function onRowWheel(e: WheelEvent) {
           </NuxtLink>
         </li>
       </ul>
+      <button type="button" class="pf-rowclose" :aria-label="`${t('related')}: ${t('close')}`" :title="t('close')" @click="closeRow('rel')"><Icon name="close" /></button>
     </nav>
   </Transition>
   <div ref="stage" class="pf-stage" :class="{ 'is-dragging': !!dragging, 'is-placed': placed, 'is-swapping': !!leaving }">

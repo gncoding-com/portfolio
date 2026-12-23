@@ -82,6 +82,7 @@ function onLoad() {
   const doc = frame.value?.contentDocument
   if (!doc) return
   listenPointer(doc)
+  doc.documentElement.style.setProperty('--pf-vh', `${window.innerHeight / 100}px`)
   fit()
   // 늦게 뜨는 그림(loading=lazy)과 접었다 펴는 details 도 높이를 바꾼다
   doc.addEventListener('load', fit, true)

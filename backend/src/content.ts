@@ -89,7 +89,7 @@ export function renderReadme(readme: string, type: ReadmeType): { html: string; 
     const src = unfence(readme)
     if (HAS_SCRIPT.test(src)) return { html: fixVh(sanitizeHtml(src, SCRIPTED)), hasMermaid: false, framed: true, scripted: true }
     const styled = sanitizeHtml(src, CLEAN_STYLED)
-    if (HAS_STYLE.test(styled)) return { html: styled, hasMermaid: false, framed: true }
+    if (HAS_STYLE.test(styled)) return { html: fixVh(styled), hasMermaid: false, framed: true }
     const html = sanitizeHtml(src, CLEAN)
     return { html, hasMermaid: html.includes('<pre class="mermaid">'), framed: false }
   }
