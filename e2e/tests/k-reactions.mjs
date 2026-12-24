@@ -1,4 +1,4 @@
-import { LOCAL, box, client, css, eq, must, noSideScroll, ok, redisCli, sql, until } from '../lib.mjs'
+import { LOCAL, box, client, css, dragTo, eq, must, noSideScroll, ok, redisCli, sql, until } from '../lib.mjs'
 import { temp, wipe } from './f-admin-list.mjs'
 const PW = 'pw-1234', UA = (n) => ({ 'user-agent': `Mozilla/5.0 (Windows NT 10.0) Chrome/${n}` })
 let last = 0
@@ -9,6 +9,7 @@ const write = (c, id, v = {}) => c.post(`/api/posts/${id}/comments`, { author: '
 const counts = async (t, id, headers) => (await must(client(LOCAL.api).get(`/api/users/Tester/reactions`, undefined, headers)))[id]
 const list = async (id) => (await must(client(LOCAL.api).get(`/api/posts/${id}/comments`))).comments
 const cm = (p, s) => p.locator('.pf-cm').filter({ hasText: s })
+const ACTS = '.pf-cm__acts button:not(.pf-cm__like)'
 const show = (t, v = {}) => must(t.api.put('/api/admin/reactions', { views: true, likes: true, comments: true, ...v }))
 
 export default { key: 'K', name: '조회수, 좋아요, 댓글', tests: [
@@ -62,8 +63,8 @@ export default { key: 'K', name: '조회수, 좋아요, 댓글', tests: [
   } },
   { id: 'K09', writes: true, title: '주인의 댓글', expect: '로그인한 주인은 ID 와 비밀번호 칸 없이 쓰고 "주인" 표시가 붙는다. 방문자의 댓글을 지울 수 있지만 고칠 수는 없고, 방문자에게는 주인 댓글의 수정·삭제가 보이지 않는다', async run(t) {
     const id = await temp(t, '주인 시험'); await must(write(guest(), id, { content: '방문자 글' })); const p = await t.go(await t.page({ login: t.cookie }), String(id)), f = p.locator('.pf-cmform--new'); eq(await f.locator('input').count(), 0, 'ID 칸'); await f.locator('textarea').fill('주인 글'); await f.getByRole('button', { name: '등록' }).click()
-    await cm(p, '주인 글').locator('.pf-chip').getByText('주인').waitFor(); eq(await cm(p, '방문자 글').locator('.pf-cm__acts button').allTextContents(), ['답글', '삭제'], '방문자 댓글의 버튼'); await t.shot(p, '주인이 본 화면')
-    const v = (await list(id))[0].id; eq((await t.api.put(`/api/comments/${v}`, { content: '바꿔치기' })).status, 403, '남의 댓글 고치기'); clearLimits(); const q = await t.go(await t.page(), String(id)); eq(await cm(q, '주인 글').locator('.pf-cm__acts button').allTextContents(), ['답글'], '주인 댓글의 버튼'); await wipe(t, id)
+    await cm(p, '주인 글').locator('.pf-chip').getByText('주인').waitFor(); eq(await cm(p, '방문자 글').locator(ACTS).allTextContents(), ['답글', '고정', '삭제'], '방문자 댓글의 버튼'); await t.shot(p, '주인이 본 화면')
+    const v = (await list(id))[0].id; eq((await t.api.put(`/api/comments/${v}`, { content: '바꿔치기' })).status, 403, '남의 댓글 고치기'); clearLimits(); const q = await t.go(await t.page(), String(id)); eq(await cm(q, '주인 글').locator(ACTS).allTextContents(), ['답글'], '주인 댓글의 버튼'); await wipe(t, id)
   } },
   { id: 'K10', writes: true, title: '관리 화면의 댓글 탭', expect: '읽지 않은 댓글 수가 탭에 보이고 탭을 열면 사라진다. 답글, 숨기기, 보이기, 삭제가 되고 숨긴 댓글은 답글까지 공개 화면에서 사라진다. 남의 글의 댓글은 보거나 바꿀 수 없다', async run(t) {
     const id = await temp(t, '관리 시험'), g = guest(), a = await must(write(g, id, { content: '확인할 댓글' })), other = client(LOCAL.api); await must(other.post('/api/auth/login', { email: 'other@example.com', password: 'e2e-test-pass' }))
@@ -86,7 +87,7 @@ export default { key: 'K', name: '조회수, 좋아요, 댓글', tests: [
     clearLimits(); const id = await temp(t, '비밀 시험'), p = await t.go(await t.page(), String(id)), f = p.locator('.pf-cmform--new'); await f.locator('textarea').fill('연락 주세요 010'); await f.getByPlaceholder('ID').fill('채용'); await f.getByPlaceholder('비밀번호').fill(PW); await f.getByLabel('비밀 댓글').check(); await t.shot(p, '비밀 댓글 쓰기')
     await f.getByRole('button', { name: '등록' }).click(); await cm(p, '연락 주세요').waitFor(); ok(!await f.getByLabel('비밀 댓글').isChecked(), '다음 댓글까지 비밀'); const a = (await list(id))[0]; eq([a.locked, a.secret, a.content, a.author], [true, true, '', '채용'], '남에게 가는 것')
     const o = await t.go(await t.page({ login: t.cookie }), String(id)); await cm(o, '연락 주세요').getByRole('button', { name: '답글' }).click(); const r = cm(o, '연락 주세요').locator('.pf-cmform'); ok(await r.getByLabel('비밀 댓글').isDisabled() && await r.getByLabel('비밀 댓글').isChecked(), '비밀에 단 답글을 공개로 고를 수 있음'); await r.locator('textarea').fill('곧 전화할게요'); await r.getByRole('button', { name: '등록' }).click(); await cm(o, '곧 전화할게요').waitFor(); await t.shot(o, '주인이 본 화면')
-    ok(!JSON.stringify(await list(id)).includes('전화'), '답글이 새어 나감'); await p.reload(); const c = p.locator('.pf-cm').first(); await c.getByText('비밀 댓글이에요.').waitFor(); eq(await c.locator('.pf-cm__acts button').allTextContents(), ['열기', '삭제'], '잠긴 댓글의 버튼'); await t.shot(p, '남이 본 화면')
+    ok(!JSON.stringify(await list(id)).includes('전화'), '답글이 새어 나감'); await p.reload(); const c = p.locator('.pf-cm').first(); await c.getByText('비밀 댓글이에요.').waitFor(); eq(await c.locator(ACTS).allTextContents(), ['열기', '삭제'], '잠긴 댓글의 버튼'); await t.shot(p, '남이 본 화면')
     await c.getByRole('button', { name: '열기' }).click(); await c.getByPlaceholder('비밀번호').fill('nope'); await c.locator('.pf-cmform').getByRole('button', { name: '열기' }).click(); await c.getByText('비밀번호가 맞지 않아요').waitFor(); await c.getByPlaceholder('비밀번호').fill(PW); await c.locator('.pf-cmform').getByRole('button', { name: '열기' }).click(); await cm(p, '연락 주세요').waitFor(); await cm(p, '곧 전화할게요').waitFor(); await t.shot(p, '비밀번호로 연 뒤')
     await wipe(t, id)
   } },
@@ -97,6 +98,36 @@ export default { key: 'K', name: '조회수, 좋아요, 댓글', tests: [
     eq((await must(g.put(`/api/comments/${d.id}`, { content: '이어서 2', password: 'cccc', secret: false }))).secret, true, '비밀에 단 답글을 공개로 고치기')
     const e = await owner('공개 답', a.id); eq(e.secret, false, '공개에 단 답글'); await must(g.put(`/api/comments/${a.id}`, { content: '공개 글', password: 'aaaa', secret: true })); const l = await list(id); eq(l.filter((x) => [a.id, e.id].includes(x.id)).map((x) => x.locked), [true, true], '비밀로 바꾼 뒤')
     const m = (await must(t.api.get('/api/admin/comments'))).comments.find((x) => x.id === b.id); eq([m.secret, m.content], [true, '비밀 답글'], '관리 화면'); await wipe(t, id)
+  } },
+  { id: 'K15', writes: true, title: '댓글에 태그하기', expect: '"@" 를 치면 같은 층의 작성자만 나온다. 루트 댓글에는 루트 작성자, 답글에는 그 댓글의 답글 작성자만이다. 고르면 태그가 되고, 누르면 그 댓글로 간다. 다른 층의 ID 는 그냥 글자로 남는다', async run(t) {
+    clearLimits(); const id = await temp(t, '태그 시험'), g = guest(), w = (author, content, parent_id) => must(write(g, id, { author, content, parent_id })), a = await w('루트 가', '첫 글'), b = await w('루트나', '둘째 글'); await w('답글이', '가의 답글', a.id); await w('다른답글', '나의 답글', b.id)
+    const p = await t.go(await t.page(), String(id)), f = p.locator('.pf-cmform--new'), opts = (x) => x.locator('[role=option]').allTextContents(); await f.locator('textarea').click(); await p.keyboard.type('안녕 @'); await f.locator('[role=option]').first().waitFor(); eq(await opts(f), ['@루트 가', '@루트나'], '루트의 목록'); await t.shot(p, '루트의 태그 목록')
+    await p.keyboard.type('나'); eq(await opts(f), ['@루트나'], '좁힌 목록'); await p.keyboard.press('Enter'); eq(await f.locator('textarea').inputValue(), '안녕 @루트나 ', '고른 뒤'); await p.keyboard.type('그리고 @답글이 a@루트나'); await f.getByPlaceholder('ID').fill('셋째'); await f.getByPlaceholder('비밀번호').fill(PW); await f.getByRole('button', { name: '등록' }).click()
+    const c = cm(p, '안녕'); await c.waitFor(); eq(await c.locator('.pf-tag').allTextContents(), ['@루트나'], '루트의 태그'); await t.burst(p, '태그 누르기', () => c.locator('.pf-tag').click(), { ms: 700, every: 100, min: 3 }); ok(await p.locator(`.pf-cm[data-id="${b.id}"]`).evaluate((e) => e.classList.contains('is-hit')), '가리킨 댓글')
+    const r = cm(p, '가의 답글'); await r.getByRole('button', { name: '답글' }).click(); const h = r.locator('.pf-cmform'); eq(await h.locator('textarea').inputValue(), '@답글이 ', '답글에 단 답글의 태그'); await p.keyboard.type('@'); eq(await opts(h), ['@답글이'], '답글의 목록'); await t.shot(p, '답글의 태그 목록'); await p.keyboard.press('Escape'); eq(await opts(h), [], 'Esc'); await p.keyboard.press('Backspace'); await p.keyboard.type('@루트나 @다른답글 끝')
+    await h.getByPlaceholder('ID').fill('넷째'); await h.getByPlaceholder('비밀번호').fill(PW); await h.getByRole('button', { name: '등록' }).click(); await cm(p, '끝').waitFor(); eq(await cm(p, '끝').locator('.pf-tag').allTextContents(), ['@답글이'], '답글의 태그'); await t.shot(p, '태그한 댓글'); await wipe(t, id)
+  } },
+  { id: 'K16', writes: true, title: '댓글 좋아요', expect: '댓글과 답글마다 하트를 누르고 취소한다. 새로 고쳐도 남고, 다른 사람에게는 눌리지 않은 것으로 나온다. 하루 30번까지만 늘고, 비밀 댓글에는 하트가 보이지 않는다. 좋아요를 끄면 함께 사라진다', async run(t) {
+    clearLimits(); const id = await temp(t, '댓글 하트'), g = guest(), a = await must(write(g, id, { content: '하트 받을 글' })); await must(write(g, id, { content: '숨은 글', author: '비밀이', secret: true })); const p = await t.go(await t.page(), String(id)), b = cm(p, '하트 받을 글').locator('.pf-cm__like'), row = async () => (await list(id)).find((c) => c.id === a.id)
+    await t.burst(p, '댓글 좋아요', () => b.click(), { ms: 1000, every: 70 }); await until(async () => (await row()).likes === 1, '1 늘어남'); eq((await row()).liked, false, '다른 사람'); await p.reload(); await until(async () => await b.getAttribute('aria-pressed') === 'true', '새로 고친 뒤'); eq(await cm(p, '비밀이').locator('.pf-cm__like').count(), 0, '비밀 댓글'); await b.click(); await until(async () => (await row()).likes === 0, '취소')
+    const r = []; for (let i = 0; i < 32; i++) r.push((await g.put(`/api/comments/${a.id}/like`, { liked: true })).status); eq([r.filter((s) => s === 200).length, r.at(-1), (await row()).likes], [30, 429, 30], '한도'); eq((await g.put('/api/comments/999999/like', { liked: true })).status, 404, '없는 댓글')
+    try { await show(t, { likes: false }); eq([(await g.put(`/api/comments/${a.id}/like`, { liked: false })).status, (await row()).likes], [404, 0], '끈 뒤') } finally { await show(t) }
+    await must(g.call('DELETE', `/api/comments/${a.id}`, { password: PW })); eq(sql(`SELECT count(*) FROM comment_likes WHERE comment_id = ${a.id}`), '0', '지운 뒤 남은 좋아요'); await wipe(t, id)
+  } },
+  { id: 'K17', writes: true, title: '댓글 고정과 순서', expect: '주인이 고정한 댓글은 맨 위에 "고정됨"으로 모인다. 손잡이를 끌거나 화살표로 순서를 바꾸면 저장되고, 방문자에게도 그 순서로 보인다. 방문자에게는 고정 버튼과 손잡이가 없다', async run(t) {
+    clearLimits(); const id = await temp(t, '고정 시험'), g = guest(), c = []; for (const s of ['하나', '둘', '셋', '넷']) c.push(await must(write(g, id, { content: `${s}번 글` }))); await must(write(g, id, { content: '딸린 답글', parent_id: c[2].id }))
+    const p = await t.go(await t.page({ login: t.cookie }), String(id)), first = async (n) => (await list(id)).filter((x) => !x.parent_id).slice(0, n).map((x) => x.content[0]).join(''), pins = p.locator('.pf-cms__pins > li')
+    for (const [i, s] of ['셋', '하', '넷'].entries()) { await cm(p, `${s === '하' ? '하나' : s}번 글`).getByRole('button', { name: '고정', exact: true }).click(); await until(async () => await pins.count() === i + 1, `${s} 고정`) }
+    eq(await first(4), '셋하넷둘', '고정한 순서'); ok((await pins.first().innerText()).includes('딸린 답글'), '답글이 함께 있지 않음'); eq(await cm(p, '딸린 답글').getByRole('button', { name: '고정' }).count(), 0, '답글의 고정 버튼'); await p.waitForTimeout(400); await t.shot(p, '고정한 댓글')
+    await p.locator('.pf-cm__grip').last().scrollIntoViewIfNeeded(); await pins.first().scrollIntoViewIfNeeded(); const from = await box(pins.last().locator('.pf-cm__grip')), to = await box(pins.first()); await t.burst(p, '끌어서 옮기기', () => dragTo(p, from, { x: from.cx, y: to.y + 4 }, 24), { ms: 1300, every: 80, min: 6 }); await until(async () => await first(3) === '넷셋하', '끈 순서'); await p.waitForTimeout(500); eq(await pins.evaluateAll((e) => e.map((x) => x.style.translate)), ['', '', ''], '제자리')
+    await pins.first().locator('.pf-cm__grip').focus(); await p.keyboard.press('ArrowDown'); await until(async () => await first(3) === '셋넷하', '화살표'); const q = await t.go(await t.page(), String(id)); eq(await q.locator('.pf-cms__pins > li').count(), 3, '방문자의 고정'); eq([await q.locator('.pf-cm__grip').count(), await q.getByRole('button', { name: '고정' }).count()], [0, 0], '방문자의 버튼'); await t.shot(q, '방문자가 본 화면')
+    await cm(p, '넷번 글').getByRole('button', { name: '고정 해제' }).click(); await until(async () => await first(4) === '셋하둘넷', '푼 뒤'); await wipe(t, id)
+  } },
+  { id: 'K18', writes: true, title: '고정할 수 있는 사람', expect: '주인만 자기 글의 루트 댓글을 고정한다. 답글, 남의 글의 댓글, 로그인하지 않은 요청은 거절한다. 고정한 댓글을 지우면 고정도 풀린다. 관리 화면의 댓글 탭에서도 고정한다', async run(t) {
+    const id = await temp(t, '고정 권한'), g = guest(), a = await must(write(g, id, { content: '고정할 글' })), r = await must(write(g, id, { content: '답글', parent_id: a.id })), other = client(LOCAL.api); await must(other.post('/api/auth/login', { email: 'other@example.com', password: 'e2e-test-pass' })); const pin = (c, x, pinned = true) => c.put(`/api/admin/comments/${x}/pin`, { pinned }).then((v) => v.status)
+    eq([await pin(guest(), a.id), await pin(other, a.id), await pin(t.api, r.id)], [401, 404, 404], '거절'); const p = await t.admin(await t.page({ login: t.cookie }), 'comments'), row = p.locator('.ad-comments > li').filter({ hasText: '고정할 글' }); await row.getByRole('button', { name: /고정/ }).click(); await row.locator('.pf-chip', { hasText: '고정' }).waitFor(); await t.shot(p, '관리 화면에서 고정'); eq((await list(id))[0].pinned, true, '고정됨')
+    const b = await must(write(g, id, { content: '둘째' })); await pin(t.api, b.id); await other.put(`/api/admin/projects/${id}/pins`, { ids: [b.id, a.id] }); eq((await list(id))[0].id, a.id, '남이 바꾼 순서'); eq((await t.api.put(`/api/admin/projects/${id}/pins`, { ids: ['x'] })).status, 400, '잘못된 순서')
+    await must(g.call('DELETE', `/api/comments/${a.id}`, { password: PW })); eq((await list(id)).filter((x) => x.pinned).map((x) => x.id), [b.id], '지운 뒤'); await wipe(t, id)
   } },
   { id: 'K12', writes: true, title: '다섯 언어와 긴 글', expect: '좋아요와 댓글의 문구가 고른 언어로 나오고, 빈칸 없는 긴 글이나 긴 단어도 넘치지 않는다. 관리 화면의 미리보기에는 나오지 않는다', async run(t) {
     const id = await temp(t, '언어 시험'); await must(write(guest(), id, { author: 'w'.repeat(20), content: 'w'.repeat(300) }))

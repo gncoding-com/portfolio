@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 한 가지 선 두께(1.75)로 그린 아이콘. GitHub만 채운 마크.
-defineProps<{ name: 'github' | 'instagram' | 'mail' | 'external' | 'collapse' | 'doc' | 'grid' | 'list' | 'check' | 'circle' | 'play' | 'plus' | 'undo' | 'eye' | 'eye-off' | 'trash' | 'edit' | 'logout' | 'log' | 'link' | 'close' | 'globe' | 'image' | 'heart' | 'comment' | 'lock' }>()
+defineProps<{ name: 'github' | 'instagram' | 'mail' | 'external' | 'collapse' | 'doc' | 'grid' | 'list' | 'check' | 'circle' | 'play' | 'plus' | 'undo' | 'eye' | 'eye-off' | 'trash' | 'edit' | 'logout' | 'log' | 'link' | 'close' | 'globe' | 'image' | 'heart' | 'comment' | 'lock' | 'pin' | 'grip' }>()
 </script>
 
 <template>
@@ -30,6 +30,8 @@ defineProps<{ name: 'github' | 'instagram' | 'mail' | 'external' | 'collapse' | 
     <template v-else-if="name === 'globe'"><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5Z" /></template>
     <template v-else-if="name === 'heart'"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20Z" /></template>
     <template v-else-if="name === 'lock'"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" /></template>
+    <template v-else-if="name === 'pin'"><path d="M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6" /></template>
+    <template v-else-if="name === 'grip'"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.5" /></template>
     <template v-else-if="name === 'comment'"><path d="M5.5 4.5h13a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H11l-4.5 3.5V17h-1a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2Z" /></template>
     <template v-else-if="name === 'close'"><path d="m6 6 12 12M18 6 6 18" /></template>
     <template v-else-if="name === 'logout'"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="M10 16l-4-4 4-4M6 12h10" /></template>

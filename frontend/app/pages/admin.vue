@@ -104,132 +104,32 @@ const remover = (kind: OptionKind) => async (o: Option) => {
 }
 
 // ---------- 순서 바꾸기 (끌어서 놓기) ----------
-// 끄는 동안에는 화면의 목록만 바꾸고, 놓았을 때 순서를 저장한다.
 type Item = (typeof projects.value)[number]
 const ordered = ref<Item[]>([])
 const listRef = ref<{ $el: HTMLElement } | null>(null)
 const listEl = computed(() => listRef.value?.$el ?? null)
-const drag = reactive({ id: 0, active: false, settling: 0, saving: false, message: '' })
-let dragStart = { y: 0, pointer: 0, before: '', grab: 0 }
-let lastY = 0
-const rowEls = () => [...(listEl.value?.children ?? [])] as HTMLElement[]
-const rowOf = (id: number) => rowEls().find((el) => Number(el.dataset.id) === id)
-const shiftOf = (el: HTMLElement) => Number.parseFloat(el.style.translate.split(' ')[1] ?? '0') || 0
-
-// 끄는 줄은 포인터를 따라다닌다. 줄의 원래 자리와 포인터 사이의 차이만큼 옮긴다.
-function follow() {
-  const el = rowOf(drag.id), list = listEl.value
-  if (!el || !list) return
-  const home = el.getBoundingClientRect().top - shiftOf(el)
-  const box = list.getBoundingClientRect()
-  const top = Math.min(Math.max(lastY - dragStart.grab, box.top - 12), box.bottom - el.offsetHeight + 12)
-  el.style.translate = `0 ${top - home}px`
-}
+const saved = reactive({ saving: false, message: '' })
+const { drag, onDown, onKey: onRowKey, onClick: onRowClick } = useRowDrag({ list: () => listEl.value, items: ordered, busy: () => saved.saving, save: () => saveOrder() })
 watch(projects, (v) => { if (!drag.id) ordered.value = [...v] }, { immediate: true })
-const orderKey = () => ordered.value.map((p) => p.id).join(',')
-
-// 순서가 바뀐 줄이 미끄러지는 움직임은 Vue 의 <TransitionGroup> (move 클래스) 이 맡는다
-function reorder(from: number, to: number) {
-  moveItem(from, to)
-  return nextTick(() => { if (drag.id) follow() })
-}
-
 function onRowDown(e: PointerEvent, id: number) {
-  if (e.button !== 0 || drag.saving || ordered.value.length < 2) return
-  if ((e.target as HTMLElement).closest('button, input, textarea, select, .ad-logs')) return
-  drag.id = id; drag.active = false
-  const row = e.currentTarget as HTMLElement
-  dragStart = { y: e.clientY, pointer: e.pointerId, before: orderKey(), grab: e.clientY - row.getBoundingClientRect().top }
-  window.addEventListener('pointermove', onRowMove)
-  window.addEventListener('pointerup', onRowUp)
-  window.addEventListener('pointercancel', onRowUp)
+  if (!(e.target as HTMLElement).closest('button, input, textarea, select, .ad-logs')) onDown(e, id)
 }
-function onRowMove(e: PointerEvent) {
-  if (e.pointerId !== dragStart.pointer) return
-  if (!drag.active) {
-    if (Math.abs(e.clientY - dragStart.y) < 5) return
-    drag.active = true
-  }
-  e.preventDefault()
-  lastY = e.clientY
-  follow()
-  const rows = rowEls()
-  const from = ordered.value.findIndex((p) => p.id === drag.id)
-  const me = rows[from]
-  if (from < 0 || !me) return
-  // 끄는 줄의 가운데가 다른 줄의 가운데를 넘어가면 그 자리로 옮긴다.
-  // 다른 줄은 미끄러지는 중일 수 있어서, 움직임이 끝난 자리(offsetTop)로 비교한다.
-  const listTop = listEl.value!.getBoundingClientRect().top - listEl.value!.offsetTop
-  const center = me.getBoundingClientRect().top + me.offsetHeight / 2
-  let to = from
-  for (let i = 0; i < rows.length; i++) {
-    const mid = listTop + rows[i]!.offsetTop + rows[i]!.offsetHeight / 2
-    if (i < from && center < mid) { to = i; break }
-    if (i > from && center > mid) to = i
-  }
-  if (to !== from) reorder(from, to)
-}
-function moveItem(from: number, to: number) {
-  const next = [...ordered.value]
-  const [it] = next.splice(from, 1)
-  next.splice(to, 0, it!)
-  ordered.value = next
-}
-function onRowUp(e: PointerEvent) {
-  if (e.pointerId !== dragStart.pointer) return
-  window.removeEventListener('pointermove', onRowMove)
-  window.removeEventListener('pointerup', onRowUp)
-  window.removeEventListener('pointercancel', onRowUp)
-  const changed = orderKey() !== dragStart.before
-  // 끈 직후의 클릭으로 제목 링크가 열리지 않게 한다
-  if (drag.active) {
-    skipClick = true; setTimeout(() => { skipClick = false }, 0)
-    // 놓으면 포인터 위치에서 제자리로 부드럽게 내려앉는다 (CSS transition, is-settling)
-    const id = drag.id, el = rowOf(id)
-    if (el && Math.abs(shiftOf(el)) > 0.5) {
-      drag.settling = id
-      requestAnimationFrame(() => { el.style.translate = '' })
-      setTimeout(() => { if (drag.settling === id) drag.settling = 0 }, 320)
-    } else if (el) el.style.translate = ''
-  }
-  drag.id = 0; drag.active = false
-  if (changed) saveOrder()
-}
-// 키보드: 줄에 초점을 두고 위/아래 화살표로 옮긴다
-function onRowKey(e: KeyboardEvent, id: number) {
-  if (e.target !== e.currentTarget || drag.saving) return
-  const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
-  if (!d) return
-  const from = ordered.value.findIndex((p) => p.id === id)
-  const to = from + d
-  if (from < 0 || to < 0 || to >= ordered.value.length) return
-  e.preventDefault()
-  reorder(from, to).then(() => rowEls()[to]?.focus())
-  saveOrder()
-}
-let skipClick = false
-function onRowClick(e: MouseEvent) { if (skipClick) { e.preventDefault(); e.stopPropagation() } }
 let saveSeq = 0
 async function saveOrder() {
   const seq = ++saveSeq
-  drag.saving = true; drag.message = ''
+  saved.saving = true; saved.message = ''
   try {
     await adminFetch('/api/admin/projects/order', { method: 'PUT', body: { ids: ordered.value.map((p) => p.id) } })
     if (seq !== saveSeq) return
     await refreshSite()
-    drag.message = '순서를 저장했어요'
+    saved.message = '순서를 저장했어요'
   } catch (e) {
     if (seq !== saveSeq) return
-    if (!handleAuth(e)) drag.message = errorList(e)[0] ?? '순서를 저장하지 못했어요'
+    if (!handleAuth(e)) saved.message = errorList(e)[0] ?? '순서를 저장하지 못했어요'
     await refreshSite().catch(() => {})
     ordered.value = [...projects.value]
-  } finally { if (seq === saveSeq) drag.saving = false }
+  } finally { if (seq === saveSeq) saved.saving = false }
 }
-onBeforeUnmount(() => {
-  window.removeEventListener('pointermove', onRowMove)
-  window.removeEventListener('pointerup', onRowUp)
-  window.removeEventListener('pointercancel', onRowUp)
-})
 
 // ---------- 작업 일지 ----------
 // 포트폴리오 줄의 '작업 일지' 버튼을 누르면 그 줄 아래로 일지 카드가 펼쳐진다.
@@ -604,7 +504,7 @@ async function selectTab(value: string, keyboard: boolean) {
         <section class="ad-section" aria-labelledby="list-title">
           <div class="ad-section__head">
             <h2 id="list-title">등록된 포트폴리오 <span class="ad-muted">{{ projects.length }}</span></h2>
-            <span class="ad-muted ad-small" role="status">{{ drag.message || (ordered.length > 1 ? '끌어서 순서를 바꿀 수 있어요' : '') }}</span>
+            <span class="ad-muted ad-small" role="status">{{ saved.message || (ordered.length > 1 ? '끌어서 순서를 바꿀 수 있어요' : '') }}</span>
           </div>
           <TransitionGroup ref="listRef" tag="ul" name="ad-move" class="ad-list" :class="{ 'is-dragging': drag.active }">
             <li

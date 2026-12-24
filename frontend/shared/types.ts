@@ -114,7 +114,7 @@ export interface ReactionShow { views: boolean; likes: boolean; comments: boolea
 export interface PostCounts { views: number; likes: number; comments: number; liked: boolean }
 /** 열쇠는 글 id */
 export type Reactions = Record<string, PostCounts>
-/** 댓글 한 건 (comments 표). owner 는 글 주인이 쓴 것, deleted 는 답글 때문에 자리만 남은 것, secret 은 비밀 댓글, locked 는 볼 수 없어 내용을 비워 보낸 것 */
-export interface PostComment { id: number; parent_id: number | null; author: string; owner: boolean; content: string; created_at: string; edited: boolean; deleted: boolean; secret: boolean; locked: boolean }
+/** 댓글 한 건 (comments 표). owner 는 글 주인이 쓴 것, deleted 는 답글 때문에 자리만 남은 것, secret 은 비밀 댓글, locked 는 볼 수 없어 내용을 비워 보낸 것, pinned 는 주인이 위에 고정한 것, liked 는 지금 보는 사람이 좋아요를 눌렀는지 */
+export interface PostComment { id: number; parent_id: number | null; author: string; owner: boolean; content: string; created_at: string; edited: boolean; deleted: boolean; secret: boolean; locked: boolean; pinned: boolean; likes: number; liked: boolean }
 /** 관리 화면의 댓글. active 가 false 면 숨긴 것, fresh 는 아직 읽지 않은 것 */
 export interface AdminComment extends PostComment { active: boolean; fresh: boolean; portfolio: { id: number; title: string } }

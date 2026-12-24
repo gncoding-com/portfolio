@@ -10,7 +10,7 @@ import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOp
 import { type FoundImages, cleanImages, loadImage, pullImages, saveImages } from './images.ts'
 import { canStoreKeys, isClaudeKey, isPowerfulKey, keyInfo, loadSecret, readKey, removeKey, saveKey } from './apikeys.ts'
 import { checkKey, countMissing, explain, jobOf, startJob, stopJob } from './autotranslate.ts'
-import { COMMENTS_PER_HOUR, MAX_AUTHOR, MAX_COMMENT, addComment, adminComments, cleanAuthor, cleanContent, editComment, eraseComment, findPost, hideComment, isTakenName, isVisitor, likePost, listComments, mayComment, newVisitor, openComment, reactionsOf, removeComment, saveShow, seenComments, unlockComment, viewPost } from './reactions.ts'
+import { COMMENTS_PER_HOUR, MAX_AUTHOR, MAX_COMMENT, addComment, adminComments, canLikeComment, cleanAuthor, cleanContent, editComment, eraseComment, findPost, hideComment, isTakenName, isVisitor, listComments, mayComment, newVisitor, openComment, orderPins, pinComment, reactionsOf, removeComment, saveShow, seenComments, setLike, unlockComment, viewPost } from './reactions.ts'
 import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
@@ -152,24 +152,27 @@ app.register(async (open) => {
     return { views: post.show.views ? views : 0 }
   })
 
-  open.put<{ Params: { id: string }; Body: { liked?: unknown } }>('/api/posts/:id/like', async (req, reply) => {
+  type LikeRequest = { Params: { id: string }; Body: { liked?: unknown } }
+  async function like(kind: 'post' | 'comment', req: FastifyRequest<LikeRequest>, reply: FastifyReply) {
     if (typeof req.body?.liked !== 'boolean') return reply.code(400).send({ message: 'liked 값이 필요해요' })
     if (!redis.isReady) return reply.code(503).send(NO_REDIS)
-    const post = await findPost(req.params.id)
-    if (!post?.show.likes) return reply.code(404).send(NO_POST)
+    const { id } = req.params
+    if (kind === 'post' ? !(await findPost(id))?.show.likes : !await canLikeComment(id)) return reply.code(404).send(kind === 'post' ? NO_POST : NO_COMMENT)
     const known = visitorOf(req), visitor = known ?? newVisitor()
-    const r = await likePost(post, visitor, req.body.liked, req.ip)
+    const r = await setLike(kind, id, visitor, req.body.liked, req.ip)
     if (!r) return reply.code(429).send({ message: '오늘은 더 누를 수 없어요', reason: 'limit' })
     if (!known) reply.setCookie(VISITOR, visitor, { path: '/', httpOnly: true, sameSite: 'lax', secure: COOKIE_SECURE, maxAge: 365 * 24 * 3600 })
     return r
-  })
+  }
+  open.put<LikeRequest>('/api/posts/:id/like', (req, reply) => like('post', req, reply))
+  open.put<LikeRequest>('/api/comments/:id/like', (req, reply) => like('comment', req, reply))
 
   // owner: 지금 보는 사람이 글 주인인지 (주인은 ID 와 비밀번호 없이 쓴다)
   open.get<{ Params: { id: string } }>('/api/posts/:id/comments', async (req, reply) => {
     const post = await findPost(req.params.id)
     if (!post?.show.comments) return reply.code(404).send(NO_POST)
     const owner = await myId(req) === post.owner
-    return { comments: await listComments(post.id, owner), owner }
+    return { comments: await listComments(post.id, owner, post.show.likes, visitorOf(req)), owner }
   })
 
   // reason 은 화면이 고른 언어로 안내하는 데 쓴다. website 는 사람에게 보이지 않는 칸이라 채워져 있으면 봇이다
@@ -824,6 +827,18 @@ app.register(async (admin) => {
   })
   admin.delete<{ Params: { id: string } }>('/api/admin/comments/:id', async (req, reply) =>
     isRowId(req.params.id) && await removeComment(userOf(req).id, req.params.id) ? { ok: true } : reply.code(404).send({ message: '댓글이 없어요' }))
+
+  // 고정한 댓글은 그 글의 댓글 맨 위에 정한 순서로 나온다
+  admin.put<{ Params: { id: string }; Body: { pinned?: unknown } }>('/api/admin/comments/:id/pin', async (req, reply) => {
+    if (typeof req.body?.pinned !== 'boolean') return reply.code(400).send({ message: 'pinned 값이 필요해요' })
+    return isRowId(req.params.id) && await pinComment(userOf(req).id, req.params.id, req.body.pinned) ? { ok: true } : reply.code(404).send({ message: '고정할 수 있는 댓글이 없어요' })
+  })
+  admin.put<{ Params: { id: string }; Body: { ids?: unknown } }>('/api/admin/projects/:id/pins', async (req, reply) => {
+    const ids = req.body?.ids
+    if (!isRowId(req.params.id) || !Array.isArray(ids) || ids.length > 1000 || new Set(ids).size !== ids.length || !ids.every((n) => Number.isSafeInteger(n) && n > 0)) return reply.code(400).send({ message: '순서가 올바르지 않아요' })
+    await orderPins(userOf(req).id, req.params.id, ids)
+    return { ok: true }
+  })
 
   // 공개 화면에 조회수, 좋아요, 댓글을 보일지
   admin.put<{ Body: { views?: unknown; likes?: unknown; comments?: unknown } }>('/api/admin/reactions', async (req, reply) => {

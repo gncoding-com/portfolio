@@ -38,6 +38,7 @@ const act = async (id: number, work: () => Promise<unknown>) => {
   busy.value = 0
 }
 const setVisible = (c: AdminComment) => act(c.id, () => adminFetch(`/api/admin/comments/${c.id}/visible`, { method: 'PUT', body: { active: !c.active } }))
+const setPinned = (c: AdminComment) => act(c.id, () => adminFetch(`/api/admin/comments/${c.id}/pin`, { method: 'PUT', body: { pinned: !c.pinned } }))
 function remove(c: AdminComment) {
   if (window.confirm(`${c.author}의 댓글을 삭제할까요? 내용까지 지워져 되돌릴 수 없어요. 잠시 감추려면 '숨기기'를 쓰세요.`)) act(c.id, () => adminFetch(`/api/admin/comments/${c.id}`, { method: 'DELETE' }))
 }
@@ -72,13 +73,14 @@ const when = (iso: string) => new Date(iso).toLocaleString('ko', { month: 'long'
         <div class="ad-comment" :class="{ 'is-off': !c.active }">
           <div class="ad-comment__text">
             <p class="ad-comment__head">
-              <strong>{{ c.author }}</strong><span v-if="c.owner" class="pf-chip">주인</span><span v-if="c.secret" class="pf-chip">비밀</span><span v-if="c.fresh" class="pf-status">새 댓글</span><span v-if="!c.active" class="ad-off">숨김</span>
-              <span class="ad-muted">{{ when(c.created_at) }}<template v-if="c.edited"> · 수정됨</template><template v-if="c.parent_id"> · 답글</template> · <NuxtLink :to="`${home}/${c.portfolio.id}`">{{ c.portfolio.title }}</NuxtLink></span>
+              <strong>{{ c.author }}</strong><span v-if="c.owner" class="pf-chip">주인</span><span v-if="c.pinned" class="pf-chip">고정</span><span v-if="c.secret" class="pf-chip">비밀</span><span v-if="c.fresh" class="pf-status">새 댓글</span><span v-if="!c.active" class="ad-off">숨김</span>
+              <span class="ad-muted">{{ when(c.created_at) }}<template v-if="c.edited"> · 수정됨</template><template v-if="c.parent_id"> · 답글</template><template v-if="c.likes"> · 좋아요 {{ c.likes }}</template> · <NuxtLink :to="`${home}/${c.portfolio.id}`">{{ c.portfolio.title }}</NuxtLink></span>
             </p>
             <p class="ad-comment__body">{{ c.content }}</p>
           </div>
           <div class="ad-list__actions">
-            <button v-if="c.active" type="button" class="pf-btn" :aria-expanded="reply.id === c.id" :aria-label="`${c.author}에게 답글`" @click="Object.assign(reply, { id: reply.id === c.id ? 0 : c.id, content: '' })"><Icon name="comment" />답글</button>
+            <button v-if="c.active" type="button" class="pf-btn" :aria-expanded="reply.id === c.id" :aria-label="`${c.author}에게 답글`" @click="Object.assign(reply, { id: reply.id === c.id ? 0 : c.id, content: c.parent_id ? `@${c.author} ` : '' })"><Icon name="comment" />답글</button>
+            <button v-if="!c.parent_id" type="button" class="pf-btn" :disabled="!!busy" :aria-pressed="c.pinned" :aria-label="`${c.author}의 댓글 ${c.pinned ? '고정 해제' : '고정'}`" @click="setPinned(c)"><Icon name="pin" />{{ c.pinned ? '고정 해제' : '고정' }}</button>
             <button type="button" class="pf-btn" :disabled="!!busy" :aria-label="`${c.author}의 댓글 ${c.active ? '숨기기' : '보이기'}`" @click="setVisible(c)"><Icon :name="c.active ? 'eye-off' : 'eye'" />{{ c.active ? '숨기기' : '보이기' }}</button>
             <button type="button" class="pf-btn ad-danger" :disabled="!!busy" :aria-label="`${c.author}의 댓글 삭제`" @click="remove(c)"><Icon name="trash" />삭제</button>
           </div>

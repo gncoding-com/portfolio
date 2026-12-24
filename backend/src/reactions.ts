@@ -10,7 +10,7 @@ import type { AdminComment, PostComment, Reactions, ReactionShow } from './types
 export const MAX_AUTHOR = 20
 export const MAX_COMMENT = 1000
 export const COMMENTS_PER_HOUR = 15
-const LIKES_PER_DAY = 30 // 한 IP 에서 한 글에 하루에 새로 누를 수 있는 수 (쿠키를 지워 가며 부풀리지 못하게)
+const LIKES_PER_DAY = 30 // 한 IP 에서 한 글이나 한 댓글에 하루에 새로 누를 수 있는 수 (쿠키를 지워 가며 부풀리지 못하게)
 const WRONG_LIMIT = 5 // 비밀번호를 틀릴 수 있는 수 (10분)
 const ADMIN_LIST = 200
 
@@ -56,15 +56,17 @@ export async function viewPost(post: Post, count: boolean, ip: string, agent: st
   return (await pool.query<{ n: number }>('SELECT COALESCE(SUM(views), 0)::int AS n FROM portfolio_views WHERE portfolio_id = $1', [post.id])).rows[0]!.n
 }
 
-/** 좋아요를 켜거나 끈다. 하루 한도를 넘으면 null */
-export async function likePost(post: Post, visitor: string, liked: boolean, ip: string): Promise<{ likes: number; liked: boolean } | null> {
-  const key = [post.id, hashOf(visitor)]
-  if (!liked) await pool.query('DELETE FROM portfolio_likes WHERE portfolio_id = $1 AND visitor = $2', key)
-  else if (!(await pool.query('SELECT 1 FROM portfolio_likes WHERE portfolio_id = $1 AND visitor = $2', key)).rowCount) {
-    if (!(await withinDailyLimit(`like:${post.id}`, today(), ip, LIKES_PER_DAY))) return null
-    await pool.query('INSERT INTO portfolio_likes (portfolio_id, visitor) VALUES ($1, $2) ON CONFLICT DO NOTHING', key)
+// 좋아요 표와 그 열쇠, 하루 한도를 세는 이름
+const LIKE_TABLES = { post: ['portfolio_likes', 'portfolio_id', 'like:'], comment: ['comment_likes', 'comment_id', 'like:c'] } as const
+/** 글이나 댓글의 좋아요를 켜거나 끈다. 하루 한도를 넘으면 null */
+export async function setLike(kind: keyof typeof LIKE_TABLES, id: string, visitor: string, liked: boolean, ip: string): Promise<{ likes: number; liked: boolean } | null> {
+  const [table, column, limit] = LIKE_TABLES[kind], key = [id, hashOf(visitor)]
+  if (!liked) await pool.query(`DELETE FROM ${table} WHERE ${column} = $1 AND visitor = $2`, key)
+  else if (!(await pool.query(`SELECT 1 FROM ${table} WHERE ${column} = $1 AND visitor = $2`, key)).rowCount) {
+    if (!(await withinDailyLimit(`${limit}${id}`, today(), ip, LIKES_PER_DAY))) return null
+    await pool.query(`INSERT INTO ${table} (${column}, visitor) VALUES ($1, $2) ON CONFLICT DO NOTHING`, key)
   }
-  const { rows } = await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM portfolio_likes WHERE portfolio_id = $1', [post.id])
+  const { rows } = await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} WHERE ${column} = $1`, [id])
   return { likes: rows[0]!.n, liked }
 }
 
@@ -88,24 +90,32 @@ export async function mayComment(ip: string) {
 }
 const wrongKey = (ip: string) => `pf:comment-fail:${ip}`
 
-interface CommentRow { id: string; parent_id: string | null; author: string; owner: boolean; content: string; created_at: Date; edited: boolean; deleted: boolean; secret: boolean }
+interface CommentRow { id: string; parent_id: string | null; author: string; owner: boolean; content: string; created_at: Date; edited: boolean; deleted: boolean; secret: boolean; pinned: boolean; likes: number }
 const COLUMNS = `c.id, c.parent_id, CASE WHEN c.created_by IS NULL THEN c.author ELSE (SELECT u.name FROM users u WHERE u.id = c.created_by) END AS author,
-  c.created_by IS NOT NULL AS owner, c.content, c.created_at, c.edited, c.secret`
+  c.created_by IS NOT NULL AS owner, c.content, c.created_at, c.edited, c.secret, c.pinned IS NOT NULL AS pinned,
+  (SELECT count(*)::int FROM comment_likes l WHERE l.comment_id = c.id) AS likes`
 /** see: 비밀 댓글의 내용을 봐도 되는 사람인지. 아니면 내용을 비워 보낸다 */
 const toComment = (r: CommentRow, see: boolean): PostComment => ({
   id: Number(r.id), parent_id: r.parent_id === null ? null : Number(r.parent_id), author: r.deleted ? '' : r.author, owner: r.owner && !r.deleted,
   content: r.deleted || (r.secret && !see) ? '' : r.content, created_at: r.created_at.toISOString(), edited: r.edited, deleted: r.deleted,
-  secret: r.secret && !r.deleted, locked: r.secret && !r.deleted && !see,
+  secret: r.secret && !r.deleted, locked: r.secret && !r.deleted && !see, pinned: r.pinned, likes: r.likes, liked: false,
 })
 
-/** 글의 댓글, 오래된 것부터. 지운 댓글은 답글이 남아 있을 때만 자리를 남긴다. 비밀 댓글의 내용은 주인에게만 보낸다 */
-export async function listComments(postId: string, owner: boolean): Promise<PostComment[]> {
+/** 글의 댓글. 고정한 것이 정한 순서대로 먼저 오고, 나머지는 오래된 것부터. 지운 댓글은 답글이 남아 있을 때만 자리를 남긴다. 비밀 댓글의 내용은 주인에게만 보낸다 */
+export async function listComments(postId: string, owner: boolean, likes: boolean, visitor: string | null): Promise<PostComment[]> {
   const { rows } = await pool.query<CommentRow>(
     `SELECT ${COLUMNS}, c.deleted FROM comments c
       WHERE c.portfolio_id = $1 AND ((${VISIBLE}) OR (c.deleted AND c.active AND EXISTS (SELECT 1 FROM comments r WHERE r.parent_id = c.id AND NOT r.deleted AND r.active)))
-      ORDER BY c.id`, [postId])
-  return rows.map((r) => toComment(r, owner))
+      ORDER BY c.pinned, c.id`, [postId])
+  const mine = visitor && likes ? await pool.query<{ id: string }>(
+    'SELECT l.comment_id AS id FROM comment_likes l JOIN comments c ON c.id = l.comment_id WHERE c.portfolio_id = $1 AND l.visitor = $2', [postId, hashOf(visitor)]) : null
+  const liked = new Set(mine?.rows.map((r) => r.id))
+  return rows.map((r) => ({ ...toComment(r, owner), ...(likes ? { liked: liked.has(r.id) } : { likes: 0 }) }))
 }
+/** 좋아요를 누를 수 있는 댓글인지: 공개된 글에 보이는 댓글이고, 주인이 댓글과 좋아요를 켜 둔 것 */
+export const canLikeComment = async (id: string) => /^\d{1,15}$/.test(id) && !!(await pool.query(
+  `SELECT 1 FROM comments c JOIN portfolios p ON p.id = c.portfolio_id JOIN users u ON u.id = p.created_by AND NOT u.deleted
+    WHERE c.id = $1 AND ${VISIBLE} AND ${LIVE} AND u.show_comments AND u.show_likes`, [id])).rowCount
 
 export type Writer = { userId: number } | { author: string; password: string }
 /** 댓글을 쓴다. 답글은 한 단계까지라, 답글에 단 답글은 같은 댓글 아래에 놓인다. 비밀 댓글에 단 답글은 늘 비밀이다. 답글을 달 댓글이 없으면 null */
@@ -156,8 +166,12 @@ export async function openComment(id: string, password: string, ip: string): Pro
   return rows.map((c) => toComment(c, true))
 }
 
-const ERASE = "deleted = true, deleted_at = now(), author = '', password = '', content = ''"
-export const eraseComment = (id: string, me: number | null) => pool.query(`UPDATE comments SET ${ERASE}, deleted_by = $2 WHERE id = $1 AND NOT deleted`, [id, me])
+const ERASE = "deleted = true, deleted_at = now(), author = '', password = '', content = '', pinned = NULL"
+const dropLikes = (id: string) => pool.query('DELETE FROM comment_likes WHERE comment_id = $1', [id])
+export async function eraseComment(id: string, me: number | null) {
+  await pool.query(`UPDATE comments SET ${ERASE}, deleted_by = $2 WHERE id = $1 AND NOT deleted`, [id, me])
+  await dropLikes(id)
+}
 
 // ---------- 관리 화면 (내 글에 달린 것만) ----------
 
@@ -183,7 +197,20 @@ export async function adminComments(me: number): Promise<{ comments: AdminCommen
 export const seenComments = (me: number, id: number) => pool.query('UPDATE users SET comments_seen_id = GREATEST(comments_seen_id, $2) WHERE id = $1', [me, id])
 export const hideComment = async (me: number, id: string, active: boolean) =>
   !!(await pool.query(`UPDATE comments SET active = $3, updated_by = $1 WHERE id = $2 AND NOT deleted AND ${MINE('$1')}`, [me, id, active])).rowCount
-export const removeComment = async (me: number, id: string) =>
-  !!(await pool.query(`UPDATE comments SET ${ERASE}, deleted_by = $1 WHERE id = $2 AND NOT deleted AND ${MINE('$1')}`, [me, id])).rowCount
+export async function removeComment(me: number, id: string) {
+  const { rowCount } = await pool.query(`UPDATE comments SET ${ERASE}, deleted_by = $1 WHERE id = $2 AND NOT deleted AND ${MINE('$1')}`, [me, id])
+  if (rowCount) await dropLikes(id)
+  return !!rowCount
+}
+/** 위에 고정하거나 푼다. 새로 고정한 것은 고정한 것들의 맨 뒤에 놓인다. 답글은 고정할 수 없다 */
+export const pinComment = async (me: number, id: string, pinned: boolean) =>
+  !!(await pool.query(
+    `UPDATE comments c SET updated_by = $1, pinned = CASE WHEN $3 THEN COALESCE(c.pinned, (SELECT COALESCE(MAX(o.pinned), 0) + 1 FROM comments o WHERE o.portfolio_id = c.portfolio_id)) END
+      WHERE c.id = $2 AND c.parent_id IS NULL AND NOT c.deleted AND c.${MINE('$1')}`, [me, id, pinned])).rowCount
+/** 한 글의 고정한 댓글을 ids 의 순서로 놓는다. 그 글의 고정한 댓글이 아닌 것은 건드리지 않는다 */
+export const orderPins = (me: number, postId: string, ids: number[]) =>
+  pool.query(
+    `UPDATE comments c SET pinned = o.n, updated_by = $1 FROM unnest($3::bigint[]) WITH ORDINALITY AS o(id, n)
+      WHERE c.id = o.id AND c.portfolio_id = $2 AND c.pinned IS NOT NULL AND c.${MINE('$1')}`, [me, postId, ids])
 export const saveShow = (me: number, s: ReactionShow) =>
   pool.query('UPDATE users SET show_views = $2, show_likes = $3, show_comments = $4, updated_by = $1, updated_at = now() WHERE id = $1', [me, s.views, s.likes, s.comments])
