@@ -94,7 +94,9 @@ export default { key: 'F', name: '관리 화면: 목록과 휴지통', tests: [
   { id: 'F10', writes: true, title: 'HTML 글 미리보기', expect: '꾸민 글과 버튼이 있는 글도 모달 안에서 공개 화면과 똑같이 나오고 눌린다', async run(t) {
     const p = await t.admin(await t.page({ login: t.cookie }))
     await row(p, '토글 글').getByRole('button', { name: /미리보기/ }).click()
-    const f = p.frameLocator('.pv__box .pf-htmlframe'); await f.locator('.toggle button').nth(1).click(); eq(await f.locator('.swap img.on').getAttribute('id'), 'r916', '토글'); await t.shot(p, '토글 글 미리보기')
+    const f = p.frameLocator('.pv__box .pf-htmlframe'); await f.locator('.toggle button').nth(1).waitFor()
+    await p.waitForFunction(() => { const e = document.querySelector('.pv'); return e && !e.getAnimations({ subtree: true }).length }) // 창이 다 떠오른 뒤에 누른다
+    await f.locator('.toggle button').nth(1).click(); eq(await f.locator('.swap img.on').getAttribute('id'), 'r916', '토글'); await t.shot(p, '토글 글 미리보기')
   } },
   { id: 'F11', writes: true, title: '관리 화면의 포인터', expect: '같은 별자리 포인터를 쓰고, 입력 칸 위에서는 기본 커서가 나온다', async run(t) {
     const { headAt } = await import('../lib.mjs'), p = await t.admin(await t.page({ login: t.cookie })), i = p.locator('input[maxlength="120"]').first()
