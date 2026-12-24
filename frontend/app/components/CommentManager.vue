@@ -45,11 +45,14 @@ const sendReply = (c: AdminComment) => act(c.id, async () => {
   await adminFetch(`/api/posts/${c.portfolio.id}/comments`, { method: 'POST', body: { content: reply.content, parent_id: c.id } })
   reply.id = 0
 })
-async function toggle(key: keyof ReactionShow) {
-  const before = show.value
-  if (!before) return
-  show.value = { ...before, [key]: !before[key] }
-  if (!await guard(() => adminFetch('/api/admin/reactions', { method: 'PUT', body: show.value! }))) show.value = before
+// 잇달아 누르면 요청이 서로 앞지를 수 있어 하나씩 차례로 보내고, 보낼 때의 마지막 상태를 보낸다
+let saving = Promise.resolve()
+function toggle(key: keyof ReactionShow) {
+  if (!show.value) return
+  show.value = { ...show.value, [key]: !show.value[key] }
+  saving = saving.then(async () => {
+    if (!await guard(() => adminFetch('/api/admin/reactions', { method: 'PUT', body: show.value! })) && show.value) show.value = { ...show.value, [key]: !show.value[key] }
+  })
 }
 const when = (iso: string) => new Date(iso).toLocaleString('ko', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>
