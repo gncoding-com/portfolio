@@ -25,5 +25,4 @@ const items = computed(() => {
 .pf-counts i { position: relative; display: inline-flex; align-items: center; gap: 4px; font-style: normal; }
 .pf-counts .icon { width: 14px; height: 14px; }
 .pf-brief .pf-counts { justify-content: flex-end; margin-top: 10px; }
-.pf-rd-head .pf-counts { margin-top: 14px; }
 </style>

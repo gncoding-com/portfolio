@@ -2,6 +2,7 @@
 import type { Project } from '~~/shared/types'
 
 const props = defineProps<{ project: Project }>()
+const emit = defineEmits<{ /** 첨부파일을 눌렀다 */ files: [] }>()
 const t = useT()
 
 const links = computed(() => [
@@ -22,7 +23,10 @@ watch(() => props.project.html, () => nextTick(drawMermaid))
       <p v-if="project.categories.length" class="pf-rd-head__cat"><span v-for="c in project.categories" :key="c" class="pf-status">{{ c }}</span></p>
       <h1 id="readme-title" tabindex="-1">{{ project.title }}</h1>
       <p v-if="project.summary" class="pf-rd-head__summary">{{ project.summary }}</p>
-      <PostCounts :id="project.id" />
+      <div class="pf-rd-counts">
+        <PostCounts :id="project.id" />
+        <button v-if="project.files?.length" type="button" class="pf-rd-files" aria-haspopup="dialog" @click="emit('files')"><Icon name="clip" />{{ t('files') }} {{ project.files.length }}</button>
+      </div>
     </header>
 
     <div v-if="stack.length || links.length" class="pf-rd-row">
@@ -48,3 +52,15 @@ watch(() => props.project.html, () => nextTick(drawMermaid))
     <HtmlBody :html="project.html" :framed="project.framed" :scripted="project.scripted" :title="project.title" />
   </div>
 </template>
+
+<style>
+.pf-rd-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 14px; }
+.pf-rd-counts:empty { display: none; }
+.pf-rd-counts .pf-counts { margin-top: 0; }
+/* 숫자와 달리 누를 수 있으므로 파란 글자로 둔다 */
+.pf-rd-files { position: relative; display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; background: none; color: var(--blue-700); font: inherit; font-size: 0.8125rem; font-weight: 500; line-height: 18px; cursor: pointer; }
+.pf-rd-files::before { content: ''; position: absolute; inset: -8px -6px; }
+.pf-rd-files .icon { width: 14px; height: 14px; }
+.pf-rd-files:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pf-rd-files:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+</style>

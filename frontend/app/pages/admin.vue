@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ApiKeyInfo, HomeView, Lang, Option, OptionKind, Options, Project, ReadmeType, Translations } from '~~/shared/types'
+import type { ApiKeyInfo, HomeView, Lang, Option, OptionKind, Options, Project, ProjectFile, ReadmeType, Translations } from '~~/shared/types'
 import type { PreviewPost } from '~/components/PreviewModal.vue'
 
 useSeoMeta({ title: '포트폴리오 관리', robots: 'noindex, nofollow' })
@@ -232,6 +232,7 @@ async function purgeTrash(kind: 'projects' | 'logs', item: TrashProject | TrashL
 const blank = () => ({
   id: 0, title: '', sub_title: '', readme_type: 'md' as ReadmeType, readme: README_TEMPLATE,
   site_url: '', repository_url: '', thumbnail: null as File | null,
+  files: [] as ProjectFile[], added: [] as File[], removed: [] as number[], // 붙어 있는 파일, 저장할 때 올릴 파일, 저장할 때 지울 파일
   picked: { category: [], dev: [], design: [], infra: [] } as Options,
   tr: editableBodyTr(POST_FIELDS, 'readme', 'md'),
 })
@@ -250,17 +251,17 @@ function resetForm() {
   Object.assign(form, blank())
   formLang.value = 'ko'
   formState.errors = []; formState.saved = 0
-  thumbSaved.value = null
+  thumbSaved.value = null; fileError.value = ''
   showThumb(null)
 }
 
 async function edit(id: number) {
   resetForm()
   try {
-    const r = await adminFetch<{ id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options; translations: Translations; thumbnail: string }>(`/api/admin/projects/${id}`)
+    const r = await adminFetch<{ id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options; translations: Translations; thumbnail: string; files: ProjectFile[] }>(`/api/admin/projects/${id}`)
     Object.assign(form, {
       id: r.id, title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type, site_url: r.site_url, repository_url: r.repository_url,
-      picked: r.options, tr: editableBodyTr(POST_FIELDS, 'readme', r.readme_type, r.translations),
+      files: r.files, picked: r.options, tr: editableBodyTr(POST_FIELDS, 'readme', r.readme_type, r.translations),
     })
     thumbSaved.value = r.thumbnail
     showThumb(null)
@@ -293,6 +294,34 @@ function clearThumb() {
   if (!form.thumbnail) thumbSaved.value = null
   showThumb(null)
   thumbInput.value?.focus()
+}
+// ---------- 첨부파일 ----------
+// 고른 파일은 저장을 누를 때 하나씩 올린다. 지우는 것도 저장할 때 한다
+const MAX_FILE = 20 * 1024 * 1024, MAX_FILES = 5
+const fileError = ref('')
+function onFiles(e: Event) {
+  const input = e.target as HTMLInputElement, picked = [...(input.files ?? [])]
+  input.value = '' // 뺀 파일을 바로 다시 고를 수 있게
+  fileError.value = ''
+  for (const f of picked) {
+    if (form.files.length + form.added.length >= MAX_FILES) { fileError.value = `파일은 ${MAX_FILES}개까지 붙일 수 있어요`; break }
+    if (f.size > MAX_FILE) fileError.value = `${f.name}: 파일은 하나에 20MB까지 올릴 수 있어요`
+    else form.added.push(f)
+  }
+}
+function dropSaved(f: ProjectFile) { form.files = form.files.filter((x) => x.id !== f.id); form.removed.push(f.id); fileError.value = '' }
+function dropAdded(i: number) { form.added.splice(i, 1); fileError.value = '' }
+/** 글을 저장한 뒤 파일을 맞춘다. 실패한 것의 이유를 돌려준다 */
+async function syncFiles(id: number) {
+  const failed: string[] = []
+  for (const f of form.removed) await adminFetch(`/api/admin/files/${f}`, { method: 'DELETE' }).catch((e) => { if ((e as { status?: number }).status !== 404) failed.push(...errorList(e)) })
+  for (const f of form.added) {
+    const fd = new FormData()
+    fd.set('name', f.name)
+    fd.set('file', f)
+    await adminFetch(`/api/admin/projects/${id}/files`, { method: 'POST', body: fd }).catch((e) => { failed.push(`${f.name}: ${errorList(e)[0]}`) })
+  }
+  return failed
 }
 async function onReadmeFile(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
@@ -329,7 +358,10 @@ async function save() {
   if (form.thumbnail) fd.set('thumbnail', form.thumbnail)
   try {
     const r = await adminFetch<{ id: number }>('/api/admin/projects', { method: 'POST', body: fd })
+    const failed = await syncFiles(r.id)
     await refreshSite()
+    // 글은 저장됐으므로, 파일이 빠졌으면 그 글을 수정하는 상태로 열어 다시 붙일 수 있게 한다
+    if (failed.length) { await edit(r.id); formState.errors = ['글은 저장했지만 첨부파일에 문제가 있었어요', ...failed]; return }
     resetForm()
     formState.saved = r.id
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) } finally { formState.busy = false }
@@ -361,7 +393,7 @@ async function projectPost(d: ProjectDraft): Promise<PreviewPost> {
     id: d.id, slug: String(d.id), title: d.title || '제목 없음', summary: d.sub_title, categories: names('category'), updated: '',
     stack: { dev: names('dev'), design: names('design'), infra: names('infra') },
     links: { demo: d.site_url || undefined, github: d.repository_url || undefined },
-    embed: 'none', thumbnail: '', screenshot: null, video: null, logs: [], group: null,
+    embed: 'none', thumbnail: '', screenshot: null, video: null, logs: [], group: null, files: [],
     ...await render(d.readme, d.readme_type),
   }
   return { kind: 'project', project }
@@ -625,6 +657,17 @@ async function selectTab(value: string, keyboard: boolean) {
               <small class="ad-muted">있으면 상세의 "화면"에 그 사이트를 띄우고, 없으면 썸네일을 보여줘요.</small>
             </label>
 
+            <div class="ad-field ad-full ad-attach" role="group" aria-labelledby="attach-title">
+              <span id="attach-title">첨부파일 <b class="ad-muted">{{ form.files.length + form.added.length }}/{{ MAX_FILES }}</b></span>
+              <ul v-if="form.files.length || form.added.length">
+                <li v-for="f in form.files" :key="f.id"><Icon name="clip" /><a :href="f.url" :download="f.name">{{ f.name }}</a><small>{{ fileSize(f.size) }}</small><button type="button" :aria-label="`${f.name} 빼기`" title="빼기" @click="dropSaved(f)"><Icon name="close" /></button></li>
+                <li v-for="(f, i) in form.added" :key="`new-${i}-${f.name}`"><Icon name="clip" /><span>{{ f.name }}</span><small>{{ fileSize(f.size) }} · 저장하면 올라가요</small><button type="button" :aria-label="`${f.name} 빼기`" title="빼기" @click="dropAdded(i)"><Icon name="close" /></button></li>
+              </ul>
+              <label v-if="form.files.length + form.added.length < MAX_FILES" class="ad-attach__drop"><Icon name="plus" />파일을 고르거나 끌어다 놓으세요<input type="file" multiple aria-label="첨부파일 고르기" @change="onFiles"></label>
+              <small v-if="fileError" class="ad-attach__error" role="alert">{{ fileError }}</small>
+              <small class="ad-muted">하나에 20MB, {{ MAX_FILES }}개까지. 상세 화면에서 누구나 내려받을 수 있어요.</small>
+            </div>
+
             <fieldset class="ad-full ad-skills">
               <legend>기술</legend>
               <MultiSelect v-for="k in SKILLS" :key="k.kind" v-model="form.picked[k.kind]" :options="options[k.kind]" :label="k.label" :add="adder(k.kind)" :remove="remover(k.kind)" />
@@ -803,6 +846,20 @@ async function selectTab(value: string, keyboard: boolean) {
 .ad-readme-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .ad-file { position: relative; overflow: hidden; }
 .ad-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.ad-attach ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ad-attach li { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px 0 12px; border-radius: var(--r-md); background: var(--gray-50); font-size: 0.875rem; font-weight: 500; }
+.ad-attach li > .icon { flex: none; width: 16px; height: 16px; color: var(--blue-500); }
+.ad-attach li > :is(a, span) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-attach li small { flex: none; color: var(--ink-3); font-weight: 400; }
+.ad-attach li button { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--gray-500); cursor: pointer; }
+.ad-attach li button:hover { color: var(--red-500); background: var(--red-50); }
+.ad-attach li button .icon { width: 16px; height: 16px; }
+.ad-attach__drop { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; height: 56px; border: 1px dashed var(--gray-300); border-radius: var(--r-md); background: var(--gray-50); color: var(--ink-2); font-size: 0.875rem; }
+.ad-attach__drop .icon { width: 16px; height: 16px; color: var(--blue-500); }
+.ad-attach__drop:hover { border-color: var(--blue-500); background: var(--blue-50); }
+.ad-attach__drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ad-attach .ad-attach__drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ad-attach__error { color: var(--red-500); font-weight: 500; }
 .ad-thumb__drop { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: var(--r-md); border: 1px dashed var(--gray-300); background: var(--gray-50); overflow: hidden; text-align: center; font-size: 0.875rem; cursor: pointer; transition: border-color 0.2s var(--quint); }
 .ad-thumb__drop:hover { border-color: var(--blue-500); background: var(--blue-50); }
 .ad-thumb__drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }

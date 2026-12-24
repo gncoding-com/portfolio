@@ -77,7 +77,7 @@ let ro: ResizeObserver | null = null
 function close() { emit('close'); opener?.focus({ preventScroll: true }) }
 // Esc 는 이 창부터 닫는다. 글을 쓰는 중이거나 미리보기가 위에 떠 있으면 두지 않는다
 function onKey(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.pv')) return
+  if (e.key !== 'Escape' || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('[aria-modal="true"]')) return
   e.preventDefault(); e.stopImmediatePropagation()
   close()
 }

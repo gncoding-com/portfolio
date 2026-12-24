@@ -44,12 +44,15 @@ const readmeEl = ref<HTMLElement>()
 const siteEl = ref<HTMLElement>()
 const paneEl = (p: Pane) => (p === 'readme' ? readmeEl.value : siteEl.value)
 
+const files = computed(() => props.project.files ?? [])
+const filesOpen = ref(false) // 첨부파일을 받을지 묻는 창
+
 // ---------- 배지 자리 ----------
 // 배지는 오른쪽 끝의 세로 줄에 서거나(docked), 끌어다 놓은 자리에 떠 있다(custom).
 // 줄은 순서만 기억하고 언제나 맨 위부터 빈칸 없이 채운다. 좋아요와 댓글은 늘 줄의 맨 아래다.
-type BadgeId = 'gh' | 'pill' | 'log' | 'rel' | 'react'
+type BadgeId = 'gh' | 'pill' | 'log' | 'rel' | 'file' | 'react'
 type Spot = { right: number; top: number } // 무대의 오른쪽 위 기준
-const BADGES: BadgeId[] = ['gh', 'pill', 'log', 'rel', 'react']
+const BADGES: BadgeId[] = ['gh', 'pill', 'log', 'rel', 'file', 'react']
 // 저장 키의 숫자는 배치 방식이 바뀔 때 올린다 (예전 방식으로 저장된 자리를 버리기 위해)
 const posKey = (id: BadgeId) => `pf:${id}-pos:4`
 const ORDER_KEY = 'pf:badge-order'
@@ -65,7 +68,7 @@ const order = ref<BadgeId[]>([...BADGES])
 const setOrder = (list: BadgeId[]) => { order.value = [...list.filter((id) => id !== 'react'), 'react'] }
 const placed = ref(false)
 const logs = computed(() => props.project.logs ?? [])
-const exists = (id: BadgeId) => ({ gh: !!props.project.links.github, pill: !!pillOf.value, log: logs.value.length > 0, rel: props.related.length > 0, react: canLike.value || canComment.value })[id]
+const exists = (id: BadgeId) => ({ gh: !!props.project.links.github, pill: !!pillOf.value, log: logs.value.length > 0, rel: props.related.length > 0, file: files.value.length > 0, react: canLike.value || canComment.value })[id]
 
 /** 무대 안에 두고, 떠 있는 다른 배지와 겹치면 (줄에 선 배지는 스스로 비킨다) 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
 function constrain(id: BadgeId, right: number, top: number) {
@@ -233,9 +236,7 @@ const rest = computed<Record<BadgeId, Spot>>(() => {
 const dodge = reactive<Partial<Record<BadgeId, Spot>>>({})
 // 비켜난 배지가 원래 있던 자리 (그 자리에 놓으면 끌던 배지가 들어갈 곳)
 const dodgeHome: Partial<Record<BadgeId, Spot>> = {}
-const shown = computed<Record<BadgeId, Spot>>(() => ({
-  gh: dodge.gh ?? rest.value.gh, pill: dodge.pill ?? rest.value.pill, log: dodge.log ?? rest.value.log, rel: dodge.rel ?? rest.value.rel, react: dodge.react ?? rest.value.react,
-}))
+const shown = computed<Record<BadgeId, Spot>>(() => ({ ...rest.value, ...dodge }))
 /** 배지 o 가 비켜날 자리: 왼쪽, 아래, 위, 오른쪽 순서로 무대 안에 있고 다른 배지와 겹치지 않는 첫 칸. 없으면 null */
 function dodgeSpot(o: BadgeId, dragged: BadgeId) {
   const home = rest.value[o]
@@ -331,6 +332,7 @@ function onBadgeClick(e: MouseEvent, id: BadgeId) {
   if (id === 'pill') swap()
   if (id === 'log') toggleLogs()
   if (id === 'rel') relatedOpen.value = !relatedOpen.value
+  if (id === 'file') filesOpen.value = true
   if (id === 'react') commentsOpen.value = !commentsOpen.value
 }
 function onBadgeKey(e: KeyboardEvent, id: BadgeId) {
@@ -534,7 +536,7 @@ function onRowWheel(e: WheelEvent) {
       aria-labelledby="readme-title"
     >
       <div class="pf-pane__body pf-readme" :style="isMainLike('readme') ? undefined : frozenStyle" :inert="!isMainLike('readme') || undefined">
-        <ReadmePanel :project="project" />
+        <ReadmePanel :project="project" @files="filesOpen = true" />
       </div>
     </section>
 
@@ -582,6 +584,17 @@ function onRowWheel(e: WheelEvent) {
     >
       <Icon name="link" /><span>{{ t('related') }}</span>
     </button>
+
+    <!-- 파일 배지: 누르면 받을지 묻는다 -->
+    <button
+      v-if="files.length" type="button" class="pf-stage__badge pf-badge pf-badge--file" :class="{ 'is-dragging': dragging === 'file' }" :style="styleOf('file')"
+      aria-haspopup="dialog" :title="t('tipFiles')"
+      @pointerdown="onDown($event, 'file')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
+      @click="onBadgeClick($event, 'file')" @keydown="onBadgeKey($event, 'file')"
+    >
+      <Icon name="clip" /><span>{{ t('file') }}</span>
+    </button>
+    <FileDownload v-if="filesOpen" :files="files" @close="filesOpen = false" />
 
     <!-- 좋아요와 댓글: 배지 한 칸을 반씩 나눠 쓴다. 어느 쪽을 끌어도 둘이 함께 움직인다 -->
     <div v-if="canLike || canComment" class="pf-stage__badge pf-minis" :class="{ 'is-dragging': dragging === 'react' }" :style="styleOf('react')">

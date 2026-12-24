@@ -43,7 +43,11 @@ export interface Project {
   logs: ProjectLog[]
   /** 묶인 그룹. 없으면 null */
   group: ProjectGroup | null
+  /** 첨부파일 (올린 순서). 예전 정적 스냅샷에는 없다 */
+  files?: ProjectFile[]
 }
+/** 첨부파일 한 개. size 는 바이트, url 은 내려받는 주소 */
+export interface ProjectFile { id: number; name: string; size: number; url: string }
 
 /** 프로젝트 그룹 (portfolio_groups 표). summary 는 sub_title */
 export interface ProjectGroup { id: number; title: string; summary: string }

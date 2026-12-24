@@ -39,6 +39,8 @@ export function useRowDrag<T extends { id: number }>(o: { list: () => HTMLElemen
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
+    scroller = findScroller()
+    if (scroller) raf = requestAnimationFrame(autoScroll)
   }
   function onMove(e: PointerEvent) {
     if (e.pointerId !== start.pointer) return
@@ -48,6 +50,10 @@ export function useRowDrag<T extends { id: number }>(o: { list: () => HTMLElemen
     }
     e.preventDefault()
     lastY = e.clientY
+    place()
+  }
+  /** 끄는 줄을 포인터에 맞추고, 다른 줄을 넘어갔으면 순서를 바꾼다 */
+  function place() {
     follow()
     const rows = rowEls()
     const from = o.items.value.findIndex((p) => p.id === drag.id)
@@ -66,7 +72,26 @@ export function useRowDrag<T extends { id: number }>(o: { list: () => HTMLElemen
     }
     if (to !== from) reorder(from, to)
   }
+  // 목록이 스크롤되는 상자 안에 있으면(댓글 창), 끄는 채로 위아래 끝에 대고 있을 때 저절로 넘긴다
+  const EDGE = 36
+  let scroller: HTMLElement | null = null
+  let raf = 0
+  function findScroller() {
+    for (let el = o.list()?.parentElement ?? null; el && el !== document.body; el = el.parentElement) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) return el
+    return null
+  }
+  function autoScroll() {
+    raf = requestAnimationFrame(autoScroll)
+    if (!drag.active || !scroller) return
+    const r = scroller.getBoundingClientRect()
+    const over = lastY < r.top + EDGE ? lastY - r.top - EDGE : lastY > r.bottom - EDGE ? lastY - r.bottom + EDGE : 0
+    if (!over) return
+    const before = scroller.scrollTop
+    scroller.scrollTop += Math.sign(over) * Math.min(Math.max(Math.abs(over) / 4, 1), 10)
+    if (scroller.scrollTop !== before) place()
+  }
   function stop() {
+    cancelAnimationFrame(raf)
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onUp)

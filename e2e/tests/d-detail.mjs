@@ -83,7 +83,7 @@ export default { key: 'D', name: '상세 화면', tests: [
     eq(await p.locator('.pf-viewport__frame').count(), 0, 'iframe')
     await t.shot(p, '썸네일')
   } },
-  { id: 'D07', prod: true, title: '배지의 기본 자리', expect: '오른쪽 위에서 GitHub, 사이트(썸네일)/블로그, 작업일지, 연관, 좋아요와 댓글 순서로 12px 간격의 세로 한 줄. 없는 배지의 칸은 당긴다', async run(t) {
+  { id: 'D07', prod: true, title: '배지의 기본 자리', expect: '오른쪽 위에서 GitHub, 사이트(썸네일)/블로그, 작업일지, 연관, 파일, 좋아요와 댓글 순서로 12px 간격의 세로 한 줄. 없는 배지의 칸은 당긴다', async run(t) {
     const x = t.projects.find((y) => y.links.github && y.logs.length) ?? t.projects[0]
     const p = await open(t, x), l = await badgesOf(p), s = await box(p.locator('.pf-stage'))
     ok(l.length > 0, '배지가 없음')

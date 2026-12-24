@@ -15,9 +15,10 @@ import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
 import { systemStatus } from './system.ts'
+import { MAX_FILE, MAX_FILES, addFile, filesOf, loadFile, removeFile } from './files.ts'
 import { MAX_NOTE_CONTENT, MAX_NOTE_TITLE, NOTE_COLORS, addNote, canAttach, deleteNote, editNote, listNotes, moveNote, parseLayout } from './notes.ts'
 import { MAX_BODY, TR_LANGS, loadTranslations, localize, parseTranslations, saveTranslations, toLang } from './translations.ts'
-import type { HomeView, Lang, NoteColor, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReactionShow, ReadmeType, TrLang } from './types.ts'
+import type { HomeView, Lang, NoteColor, Option, Options, Project, ProjectFile, ProjectGroup, ProjectLog, Profile, ReactionShow, ReadmeType, TrLang } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4000)
@@ -32,6 +33,9 @@ const SIGNUP_EMAILS = new Set((process.env.SIGNUP_ALLOWED_EMAILS ?? '').split(',
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, trustProxy: true, bodyLimit: 1024 * 1024 })
 await app.register(cookie)
 await app.register(multipart, { limits: { fileSize: MAX_IMAGE, files: 2, fields: 20, fieldSize: MAX_FORM } })
+
+/** 로그인한 사람의 id. 아니면 null */
+async function myId(req: FastifyRequest) { const me = await currentUser(req).catch(() => null); return me && me !== 'kicked' ? me.id : null }
 
 // ---------- 공개 데이터 ----------
 
@@ -59,7 +63,7 @@ function toLog(r: LogRow): ProjectLog {
   return { id: Number(r.id), title: r.title, summary: r.sub_title, date: r.target_date, ...renderReadme(r.content, r.readme_type) }
 }
 
-function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: ProjectGroup | null = null): Project {
+function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: ProjectGroup | null = null, files: ProjectFile[] = []): Project {
   const id = Number(r.id)
   const thumbnail = `/media/${id}/thumbnail?v=${r.updated_at.getTime()}`
   const links: Project['links'] = {}
@@ -73,7 +77,7 @@ function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: Proj
     // 사이트 주소가 있으면 그 사이트를 띄우고, 없으면 썸네일을 화면으로 보여준다
     embed: links.demo ? 'iframe' : 'screenshot',
     thumbnail, screenshot: thumbnail, video: null,
-    ...renderReadme(r.readme, r.readme_type), logs, group,
+    ...renderReadme(r.readme, r.readme_type), logs, group, files,
   }
 }
 
@@ -92,7 +96,7 @@ async function loadSite(name: string, lang: Lang): Promise<Site | null> {
     pool.query<LogRow>(`SELECT ${LOG_COLUMNS} FROM processes WHERE NOT deleted AND active AND portfolio_id IN (SELECT id FROM portfolios WHERE created_by = $1) ORDER BY processes.target_date, id`, [u.id]),
     groupsByPortfolio(u.id, lang),
   ])
-  const picked = await pickedOptions(rows.map((r) => r.id), lang)
+  const [picked, files] = await Promise.all([pickedOptions(rows.map((r) => r.id), lang), filesOf(rows.map((r) => r.id))])
   const [trP, trL, trS] = lang === 'ko' ? [] : await Promise.all([
     loadTranslations('portfolio', rows.map((r) => r.id)), loadTranslations('log', logRows.map((l) => l.id)), loadTranslations('site', [u.id])])
   const head = localize('site', u, trS?.get(Number(u.id)), lang)
@@ -102,7 +106,7 @@ async function loadSite(name: string, lang: Lang): Promise<Site | null> {
     user: u.name,
     site: { title: head.site_title || DEFAULT_SITE_TITLE, subTitle: head.site_sub_title, homeView: u.home_view, show: { views: u.show_views, likes: u.show_likes, comments: u.show_comments } },
     profile: { github: isUrl(u.github) ? u.github : '', instagram: isUrl(u.instagram) ? u.instagram : '', instagramId: u.instagram_id, email: u.contact_email },
-    projects: rows.map((r) => toProject(localize('portfolio', r, trP?.get(Number(r.id)), lang), picked.get(Number(r.id))!, logsOf.get(r.id), groups.get(Number(r.id)))),
+    projects: rows.map((r) => toProject(localize('portfolio', r, trP?.get(Number(r.id)), lang), picked.get(Number(r.id))!, logsOf.get(r.id), groups.get(Number(r.id)), files.get(Number(r.id)))),
   }
   if (epoch === cacheEpoch) cache.set(key, site)
   return site
@@ -140,7 +144,6 @@ app.register(async (open) => {
   const VISITOR = 'pf_visitor' // 좋아요를 눌렀는지 기억하는 익명 쿠키. 좋아요를 누를 때 처음 만든다
   const visitorOf = (req: FastifyRequest) => { const v = req.cookies[VISITOR]; return isVisitor(v) ? v : null }
   const NO_POST = { message: '없는 글이에요' }, NO_COMMENT = { message: '없는 댓글이에요' }
-  const myId = async (req: FastifyRequest) => { const me = await currentUser(req).catch(() => null); return me && me !== 'kicked' ? me.id : null }
 
   open.get<{ Params: { name: string } }>('/api/users/:name/reactions', async (req, reply) => {
     const { rows: [u] } = await pool.query<ReactionShow & { id: string }>('SELECT id, show_views AS views, show_likes AS likes, show_comments AS comments FROM users WHERE lower(name) = lower($1) AND NOT deleted', [req.params.name])
@@ -233,6 +236,14 @@ app.get<{ Params: { file: string } }>('/media/img/:file', async (req, reply) => 
   const img = await loadImage(req.params.file)
   if (!img) return reply.code(404).send()
   return reply.header('content-type', img.mime).header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').send(img.data)
+})
+
+// 첨부파일. 브라우저가 열지 않고 언제나 내려받게 한다 (html 이나 svg 가 이 사이트의 주소로 열리면 안 된다)
+app.get<{ Params: { id: string; name: string } }>('/media/files/:id/:name', async (req, reply) => {
+  const f = /^\d{1,15}$/.test(req.params.id) ? await loadFile(req.params.id, await myId(req)) : null
+  if (!f) return reply.code(404).send({ message: '파일이 없어요' })
+  return reply.header('content-type', 'application/octet-stream').header('content-disposition', f.disposition).header('x-content-type-options', 'nosniff')
+    .header('content-security-policy', 'sandbox').header('cache-control', 'private, no-cache').send(f.data)
 })
 
 // 썸네일은 DB에 base64 로 들어 있고, 화면에는 이미지 주소로 내려준다
@@ -436,7 +447,7 @@ app.register(async (admin) => {
       id: Number(r.id), title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type,
       site_url: r.site_url, repository_url: r.repository_url, options: (await pickedOptions([r.id])).get(Number(r.id))!,
       translations: (await loadTranslations('portfolio', [r.id])).get(Number(r.id))!,
-      thumbnail: `/media/${r.id}/thumbnail?v=${r.updated_at.getTime()}`,
+      thumbnail: `/media/${r.id}/thumbnail?v=${r.updated_at.getTime()}`, files: (await filesOf([r.id])).get(Number(r.id))!,
     }
   })
 
@@ -514,6 +525,26 @@ app.register(async (admin) => {
     if (!saved) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     invalidate()
     return { ok: true, id: Number(saved) }
+  })
+
+  // 첨부파일 하나 올리기. 이름은 name 칸으로 먼저 보낸다 (파일 칸에 딸린 이름은 한글이 깨질 수 있다)
+  admin.post<{ Params: { id: string } }>('/api/admin/projects/:id/files', async (req, reply) => {
+    if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    const part = await req.file({ limits: { fileSize: MAX_FILE, files: 1 }, throwFileSizeLimit: false })
+    if (!part) return reply.code(422).send({ message: '파일을 골라 주세요' })
+    const data = await part.toBuffer(), field = part.fields.name
+    if (part.file.truncated) return reply.code(422).send({ message: '파일은 하나에 20MB까지 올릴 수 있어요' })
+    const name = field && !Array.isArray(field) && field.type === 'field' ? String(field.value) : part.filename
+    const r = await addFile(req.params.id, userOf(req).id, name, data)
+    if (!r) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    if (r === 'full') return reply.code(422).send({ message: `파일은 ${MAX_FILES}개까지 붙일 수 있어요` })
+    invalidate()
+    return r
+  })
+  admin.delete<{ Params: { id: string } }>('/api/admin/files/:id', async (req, reply) => {
+    if (!/^\d{1,15}$/.test(req.params.id) || !await removeFile(req.params.id, userOf(req).id)) return reply.code(404).send({ message: '파일이 없어요' })
+    invalidate()
+    return { ok: true }
   })
 
   // 표시 순서 저장. 보이는 포트폴리오의 id 를 원하는 순서대로 모두 보낸다.
