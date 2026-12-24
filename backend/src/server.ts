@@ -9,7 +9,7 @@ import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts
 import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, optionNames, parsePicks, pickedOptions, saveOptionNames, savePicks } from './options.ts'
 import { type FoundImages, cleanImages, loadImage, pullImages, saveImages } from './images.ts'
 import { canStoreKeys, isClaudeKey, isPowerfulKey, keyInfo, loadSecret, readKey, removeKey, saveKey } from './apikeys.ts'
-import { checkKey, countMissing, explain, jobOf, startJob, stopJob } from './autotranslate.ts'
+import { checkKey, countMissing, explain, jobOf, listParts, saveOff, startJob, stopJob } from './autotranslate.ts'
 import { COMMENTS_PER_HOUR, MAX_AUTHOR, MAX_COMMENT, VISIBLE, addComment, adminComments, canLikeComment, cleanAuthor, cleanContent, editComment, eraseComment, findPost, hideComment, isTakenName, isVisitor, listComments, mayComment, newVisitor, openComment, orderPins, pinComment, reactionsOf, removeComment, saveShow, seenComments, setLike, unlockComment, viewPost } from './reactions.ts'
 import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
@@ -411,6 +411,10 @@ app.register(async (admin) => {
 
     keys.get('/api/admin/auto-translate', async (req) => ({ missing: await countMissing(userOf(req).id), job: jobOf(userOf(req).id) }))
     keys.get('/api/admin/auto-translate/job', async (req) => ({ job: jobOf(userOf(req).id) }))
+    // 자동으로 번역할 항목과 언어. 번역하는 중에 바꾸면 다음 번역부터 쓴다
+    keys.get('/api/admin/auto-translate/parts', async (req) => listParts(userOf(req).id))
+    keys.put<{ Body: { off?: unknown } }>('/api/admin/auto-translate/parts', async (req, reply) =>
+      (await saveOff(userOf(req).id, req.body?.off) ? { ok: true } : reply.code(422).send({ message: '모르는 항목이에요. 새로 고친 뒤 다시 해 주세요' })))
     keys.post('/api/admin/auto-translate', async (req, reply) => {
       const me = userOf(req).id
       if (!await keyInfo(me)) return reply.code(409).send({ message: '먼저 Claude API 키를 등록해 주세요' })

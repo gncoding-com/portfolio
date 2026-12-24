@@ -111,6 +111,8 @@ export interface VisitStats { days: string[]; all: VisitCount; insta: VisitCount
 export interface ApiKeyInfo { hint: string; created_at: string }
 /** 자동 번역의 진행 상태 (칸 수). rest 는 한 번에 하는 한도를 넘어 남은 칸 */
 export interface TranslateJob { running: boolean; total: number; done: number; failed: number; rest: number; error: string }
+/** 자동 번역의 항목('종류:칸') 하나와 언어마다 비어 있는 칸 수 */
+export interface TranslateCount { part: string; empty: Record<TrLang, number> }
 
 /** 공개 화면에 보여 줄 것 (users.show_views, show_likes, show_comments) */
 export interface ReactionShow { views: boolean; likes: boolean; comments: boolean }

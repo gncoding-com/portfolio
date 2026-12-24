@@ -9,6 +9,7 @@ const emit = defineEmits<{ filled: [] }>()
 const URL = '/api/admin/auto-translate'
 const EVERY = 1500
 
+const picker = ref<{ saved: () => Promise<unknown> }>()
 const job = ref<TranslateJob | null>(null)
 const busy = ref(false) // 셀 때와 시작할 때
 const message = ref('')
@@ -52,8 +53,9 @@ onBeforeUnmount(() => { alive = false; clearTimeout(timer) })
 async function start() {
   busy.value = true; say('')
   try {
+    await picker.value?.saved()
     const { missing } = await adminFetch<{ missing: { cells: number; chars: number } }>(URL)
-    if (!missing.cells) return say('번역할 빈 칸이 없어요')
+    if (!missing.cells) return say('번역할 빈 칸이 없어요. 옆의 ? 에서 꺼 둔 항목이나 언어가 있는지도 확인해 주세요')
     if (!window.confirm(`저장된 글에서 비어 있는 번역 ${missing.cells}칸(원문 약 ${missing.chars.toLocaleString('ko-KR')}자)을 Claude로 채울까요?\n\n이미 넣은 번역은 바꾸지 않아요. 원문은 Anthropic으로 보내지고, 요금은 등록한 API 키의 계정에 청구돼요.`)) return
     seen = 0
     show((await adminFetch<{ job: TranslateJob }>(URL, { method: 'POST' })).job)
@@ -66,13 +68,17 @@ async function stop() {
 </script>
 
 <template>
-  <button v-if="job?.running" type="button" class="pf-btn at-btn" @click="stop"><Icon name="close" />번역 멈추기</button>
-  <button v-else type="button" class="pf-btn at-btn" :disabled="busy" @click="start"><Icon name="globe" />자동 번역</button>
+  <div class="at-wrap">
+    <button v-if="job?.running" type="button" class="pf-btn at-btn" @click="stop"><Icon name="close" />번역 멈추기</button>
+    <button v-else type="button" class="pf-btn at-btn" :disabled="busy" @click="start"><Icon name="globe" />자동 번역</button>
+    <TranslateParts ref="picker" :handle-auth="handleAuth" />
+  </div>
   <p v-if="message" class="at-status" :class="{ 'is-failed': failed }" role="status">{{ message }}</p>
 </template>
 
 <style>
-.at-btn { margin-left: auto; }
+.at-wrap { display: flex; align-items: center; margin-left: auto; }
+@media (max-width: 480px) { .at-wrap > .pf-btn { padding-inline: 8px; } }
 .at-status { order: 1; flex-basis: 100%; margin: 4px 0 0; color: var(--ink-2); font-size: 0.8125rem; font-weight: 500; font-variant-numeric: tabular-nums; }
 .at-status.is-failed { color: var(--red-500); }
 </style>

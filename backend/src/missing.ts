@@ -83,6 +83,10 @@ export async function findOwner(name: string) {
   return rows[0].id
 }
 const columns = (k: Kind) => [...Object.keys(k.fields), ...(k.body ? ['readme_type'] : [])]
+/** 번역하는 항목 전부 ('종류:칸') */
+export const PARTS = Object.entries(KINDS).flatMap(([kind, k]) => Object.keys(k.fields).map((f) => `${kind}:${f}`))
+export const partOf = (i: Item) => i.id.replace(/:\d+:/, ':')
+
 const typeOf = (k: Kind, field: string, row: Row) => (field === k.body ? row.readme_type as ReadmeType : null)
 
 export async function findMissing(owner: number | string): Promise<MissingItem[]> {

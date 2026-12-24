@@ -1,9 +1,10 @@
 // 자동 번역: 등록한 Claude API 키로 빈 번역 칸을 채운다. 오래 걸리므로 뒤에서 돌리고, 화면은 진행 상태를 물어본다.
 // 모델의 답은 믿지 않는다: 조각마다 태그와 주소를 원문과 비교하고(checkPiece), 저장할 때 한 번 더 검사하며(fillMissing), 보여 줄 때 걸러 낸다(renderReadme).
 import Anthropic from '@anthropic-ai/sdk'
-import { type Answers, type MissingItem, checkPiece, fillMissing, findMissing, glossary } from './missing.ts'
+import { pool } from './db.ts'
+import { type Answers, type MissingItem, PARTS, checkPiece, fillMissing, findMissing, glossary, partOf } from './missing.ts'
 import { TR_LANGS } from './translations.ts'
-import type { TrLang } from './types.ts'
+import type { TranslateCount, TrLang } from './types.ts'
 
 const MODEL = 'claude-opus-5-6'
 // 주소는 여기서 정한다. 사용자가 바꿀 수 있으면 키가 다른 곳으로 샐 수 있다. CLAUDE_API_URL 은 회귀 테스트의 가짜 서버용
@@ -37,8 +38,29 @@ export const jobOf = (userId: number): Job | null => jobs.get(userId)?.job ?? nu
 export function stopJob(userId: number) { jobs.get(userId)?.stop.abort() }
 
 const sizeOf = (i: MissingItem) => i.source.reduce((n, s) => n + s.length, 0)
+/** 자동 번역에서 끈 항목과 언어 */
+async function loadOff(userId: number) {
+  const { rows: [u] } = await pool.query<{ translate_off: string[] }>('SELECT translate_off FROM users WHERE id = $1', [userId])
+  return u?.translate_off ?? []
+}
+/** 끈 항목과 언어를 저장한다. 모르는 이름이 있으면 저장하지 않고 false */
+export async function saveOff(userId: number, off: unknown) {
+  const known = [...PARTS, ...TR_LANGS]
+  if (!Array.isArray(off) || off.some((v) => !known.includes(v))) return false
+  await pool.query('UPDATE users SET translate_off = $2, updated_by = $1, updated_at = now() WHERE id = $1', [userId, known.filter((v) => off.includes(v))])
+  return true
+}
+/** 켜 둔 항목과 언어만 남긴다 */
+const onlyOn = (items: MissingItem[], off: string[]) => items.filter((i) => !off.includes(partOf(i)))
+  .map((i) => ({ ...i, langs: i.langs.filter((l) => !off.includes(l)) })).filter((i) => i.langs.length)
+/** 항목마다, 언어마다 비어 있는 칸 수. 끈 것도 센다 */
+export async function listParts(userId: number): Promise<{ parts: TranslateCount[]; off: string[] }> {
+  const [items, off] = await Promise.all([findMissing(userId), loadOff(userId)])
+  const count = (part: string, lang: TrLang) => items.filter((i) => partOf(i) === part && i.langs.includes(lang)).length
+  return { parts: PARTS.map((part) => ({ part, empty: Object.fromEntries(TR_LANGS.map((l) => [l, count(part, l)])) as Record<TrLang, number> })), off }
+}
 export async function countMissing(userId: number) {
-  const items = await findMissing(userId)
+  const items = onlyOn(await findMissing(userId), await loadOff(userId))
   return { cells: items.reduce((n, i) => n + i.langs.length, 0), chars: items.reduce((n, i) => n + sizeOf(i) * i.langs.length, 0) }
 }
 
@@ -62,7 +84,7 @@ async function run(userId: number, client: Anthropic, job: Job, stop: AbortContr
   // 짧은 것(제목, 이름)부터 한다. 한도를 넘는 것은 다음에 한다 (첫 칸은 아무리 길어도 한다)
   const work: Record<TrLang, MissingItem[]> = { en: [], de: [], ja: [], zh: [] }
   let chars = 0
-  for (const item of (await findMissing(userId)).sort((a, b) => sizeOf(a) - sizeOf(b))) for (const lang of item.langs) {
+  for (const item of onlyOn(await findMissing(userId), await loadOff(userId)).sort((a, b) => sizeOf(a) - sizeOf(b))) for (const lang of item.langs) {
     if (chars && chars + sizeOf(item) > MAX_RUN) { job.rest++; continue }
     chars += sizeOf(item); job.total++
     work[lang].push(item)

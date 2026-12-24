@@ -97,4 +97,20 @@ export default { key: 'J', name: '관리 화면: API 키와 자동 번역', test
     reset(); mkdirSync(RUN, { recursive: true }); stack('/dev/null/none')
     try { const c = await login('other@example.com'); eq([(await c.get('/api/admin/api-key')).data, (await put(c, KEY)).status, (await fetch(`${t.origin}/Tester`)).status], [{ available: false, key: null }, 503, 200], '상태'); const p = await t.admin(await t.page({ login: c.cookie }), 'keys'); await p.getByText('등록할 수 없어요').waitFor(); await t.shot(p, '꺼진 등록') } finally { stack() }
   } },
+  { id: 'J06', writes: true, title: '자동 번역할 항목과 언어 고르기', expect: '자동 번역 옆의 ? 를 누르면 번역하는 항목과 언어가 체크박스 목록으로 나오고 항목마다 빈 칸 수가 보인다. 끄면 바로 저장되어 새로 고쳐도 남고, 끈 항목과 언어는 Claude 로 보내지도 채우지도 않는다. 다시 켜면 채운다. 다른 사용자의 설정과 섞이지 않는다', async run(t) {
+    reset(); sql("UPDATE users SET translate_off = '{}'"); await fakeClaude(async (s) => {
+      const c = await login('other@example.com'), d = await login('login@example.com'), url = '/api/admin/auto-translate/parts'; await must(put(c, KEY)); const o = (await must(c.get('/api/admin/options'))).category[0].id
+      const id = (await must(c.post('/api/admin/projects', await projectForm({ title: '고를 글', sub_title: '고를 부제', readme: '고를 본문', options: { category: [o] }, thumb: await picture('ai', '#2272eb') })))).id, tr = async () => (await must(c.get(`/api/admin/projects/${id}`))).translations
+      const p = await t.admin(await t.page({ login: c.cookie })), q = p.getByRole('button', { name: '번역할 항목과 언어 고르기' }), box = (n) => p.locator('.tp__panel').getByRole('checkbox', { name: n }), off = () => sql(`SELECT array_to_string(translate_off, ',') FROM users WHERE id = ${uid('other')}`)
+      await q.click(); await box('포트폴리오 본문').waitFor(); eq([await p.locator('.tp__panel li').count(), await p.locator('.tp__langs input').count(), await p.locator('.tp__panel input:not(:checked)').count()], [11, 4, 0], '항목, 언어, 꺼진 것'); await t.shot(p, '항목 목록')
+      const n = async () => Number(/(\d+)칸/.exec(await p.locator('.tp__sum').innerText())?.[1] ?? 0), all = await n(); eq(all, (await must(c.get('/api/admin/auto-translate'))).missing.cells, '모두 켰을 때 칸 수')
+      await box('포트폴리오 본문').uncheck(); await box('독일어').uncheck(); await box('일본어').uncheck(); await until(() => off() === 'portfolio:readme,de,ja', '저장'); ok(await n() < all, '칸 수가 줄지 않음'); eq(await n(), (await must(c.get('/api/admin/auto-translate'))).missing.cells, '끈 뒤 칸 수'); await t.shot(p, '끈 뒤')
+      await p.keyboard.press('Escape'); eq(await p.locator('.tp__panel').count(), 0, 'Esc 로 닫기'); await p.reload(); await q.click(); await box('독일어').waitFor(); eq([await box('독일어').isChecked(), await box('포트폴리오 본문').isChecked(), await box('영어').isChecked()], [false, false, true], '새로 고친 뒤'); await p.mouse.click(20, 500); await until(async () => !await p.locator('.tp__panel').count(), '바깥을 눌러 닫기')
+      await auto(p).click(); await until(() => p.dialogs.length, '확인 창'); await done(c); const a = await tr(); eq([a.en.title, a.zh.sub_title, a.en.readme, a.de?.title ?? '', a.ja?.title ?? ''], ['[English] 고를 글', '[Simplified Chinese] 고를 부제', '', '', ''], '켠 것만 채움')
+      eq([...new Set(s.asked.map((x) => x.lang))].sort(), ['English', 'Simplified Chinese'], '보낸 언어'); ok(!JSON.stringify(s.asked).includes('고를 본문'), '끈 본문을 보냄')
+      eq([(await d.get(url)).data.off, (await c.put(url, { off: ['ko'] })).status, (await c.put(url, { off: 'de' })).status, (await client(LOCAL.api).get(url)).status, (await client(LOCAL.api).put(url, { off: [] })).status], [[], 422, 422, 401, 401], '다른 사용자와 잘못된 값'); eq(off(), 'portfolio:readme,de,ja', '잘못된 값이 저장됨')
+      await must(c.put(url, { off: [] })); await must(c.post('/api/admin/auto-translate')); await done(c); const b = await tr(); eq([b.de.title, b.ja.readme, b.en.title], ['[German] 고를 글', '[Japanese] 고를 본문', '[English] 고를 글'], '다시 켠 뒤')
+      await p.setViewportSize({ width: 375, height: 800 }); await p.reload(); await q.click(); await box('독일어').waitFor(); await noSideScroll(p, '375px'); await t.shot(p, '휴대폰'); await c.delete(`/api/admin/projects/${id}`); await c.delete(`/api/admin/trash/projects/${id}`)
+    }); reset()
+  } },
 ] }

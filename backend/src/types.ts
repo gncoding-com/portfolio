@@ -108,3 +108,6 @@ export type Reactions = Record<string, PostCounts>
 export interface PostComment { id: number; parent_id: number | null; author: string; owner: boolean; content: string; created_at: string; edited: boolean; deleted: boolean; secret: boolean; locked: boolean; pinned: boolean; likes: number; liked: boolean }
 /** 관리 화면의 댓글. active 가 false 면 숨긴 것, fresh 는 아직 읽지 않은 것 */
 export interface AdminComment extends PostComment { active: boolean; fresh: boolean; portfolio: { id: number; title: string } }
+
+/** 자동 번역의 항목('종류:칸') 하나와 언어마다 비어 있는 칸 수 */
+export interface TranslateCount { part: string; empty: Record<TrLang, number> }
