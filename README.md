@@ -46,7 +46,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 
 ## DB 구조
 
-`portfolio_options`, `portfolio_group_items`, `images`, `site_visits` 와 번역 표(`*_translations`)를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
+`portfolio_options`, `portfolio_group_items`, `images`, `site_visits`, `site_visit_sources` 와 번역 표(`*_translations`)를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
 
 | 표 | 컬럼 |
 | --- | --- |
@@ -65,6 +65,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 | `user_translations` | `user_id`, `lang`, `site_title`, `site_sub_title` |
 | `images` | `hash`(내용의 해시), `type`(png/jpg/gif/webp/avif), `data`. 본문에 붙여 넣은 그림 |
 | `site_visits` | `user_id`, `day`(한국 날짜), `visitors` |
+| `site_visit_sources` | `user_id`, `day`, `source`(지금은 insta 만), `visitors` |
 
 - 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 화면 설정"에서 바꿔요.
 - 예전 컬럼 `portfolios.category`, `skills` 와 `profile` 표는 남아 있지만 더는 쓰지 않아요 (009 에서 옮김).
@@ -73,6 +74,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 - 본문(README, 일지, 번역)에 base64 로 붙여 넣은 그림은 저장할 때 `images` 로 옮기고 본문에는 `/media/img/<hash>.<확장자>` 주소를 남겨요. 같은 그림은 한 번만 저장돼요. svg 는 본문에 그대로 둬요. 어느 글에도 없는 그림은 하루가 지나면 지워요.
 - 본문 한도는 언어마다 5MB(그림을 뺀 크기), 저장 한 번에 보내는 크기는 32MB 예요.
 - 방문자는 사이트마다 하루에 한 번만 세요. 봇과 로그인한 주인은 빼요. IP 는 저장하지 않고, 날마다 바뀌는 비밀값과 섞은 해시만 Redis 에 이틀 둬요.
+- 인스타그램에는 `/<닉네임>/insta` 주소를 붙여요. 메인과 같은 화면이고, 이 주소로 온 사람은 전체와 별도로 한 번 더 세요. 숫자는 관리 화면의 "방문자"에서 봐요.
 - 상세 주소는 `/<닉네임>/<id>` 예요.
 - 예전 표는 `legacy_users`, `legacy_projects`, `legacy_project_assets` 로 남아 있고, 예전 프로젝트는 처음 시작할 때 `portfolios` 로 옮겨요.
 

@@ -8,9 +8,9 @@ export const temp = async (t, title, v = {}) => (await must(t.api.post('/api/adm
 export const wipe = async (t, id) => { await t.api.delete(`/api/admin/projects/${id}`); await t.api.delete(`/api/admin/trash/projects/${id}`) }
 
 export default { key: 'F', name: '관리 화면: 목록과 휴지통', tests: [
-  { id: 'F01', writes: true, title: '관리 화면 전체', expect: '서버 상태, 등록된 포트폴리오, 입력 폼, 프로젝트 그룹, 이름 번역, 메인 화면 설정, 휴지통 순서로 나오고 넘치지 않는다. 휴대폰에서 상단 이메일은 한 줄이다', async run(t) {
+  { id: 'F01', writes: true, title: '관리 화면 전체', expect: '서버 상태, 방문자, 등록된 포트폴리오, 입력 폼, 프로젝트 그룹, 이름 번역, 메인 화면 설정, 휴지통 순서로 나오고 넘치지 않는다. 휴대폰에서 상단 이메일은 한 줄이다', async run(t) {
     const p = await t.admin(await t.page({ login: t.cookie }))
-    eq((await p.locator('.ad-main h2').allTextContents()).map((s) => s.replace(/\s*\d+$/, '').trim()), ['서버 상태', '등록된 포트폴리오', '새 포트폴리오 추가', '프로젝트 그룹', '분류·기술 이름 번역', '메인 화면 설정', '휴지통'], '구역 순서')
+    eq((await p.locator('.ad-main h2').allTextContents()).map((s) => s.replace(/\s*\d+$/, '').trim()), ['서버 상태', '방문자', '등록된 포트폴리오', '새 포트폴리오 추가', '프로젝트 그룹', '분류·기술 이름 번역', '메인 화면 설정', '휴지통'], '구역 순서')
     await noSideScroll(p, '1440px'); await t.shot(p, '관리 화면')
     await p.setViewportSize({ width: 375, height: 800 }); await p.waitForTimeout(400); await noSideScroll(p, '375px'); ok((await box(p.locator('.ad-top__me > span'))).h < 30, '이메일이 두 줄로 꺾임'); await t.shot(p, '휴대폰')
   } },

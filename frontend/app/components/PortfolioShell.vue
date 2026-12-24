@@ -17,9 +17,11 @@ const router = useRouter()
 const { data } = await usePortfolio(props.user)
 const projects = computed(() => data.value?.projects ?? [])
 // 방문자 수: 화면이 열리면 한 번 알리고, 돌아온 숫자를 이메일 위에 보여 준다. 백엔드가 없는 정적 사이트에는 없다
+// 인스타그램에 붙인 주소(/<닉네임>/insta)로 왔으면 함께 알린다. 주소는 곧 메인 주소로 바뀌므로 먼저 적어 둔다 (pages/[user]/index.vue)
+const source = /\/insta\/?$/i.test(route.path) ? 'insta' : undefined
 const visits = ref<{ today: number; total: number } | null>(null)
 onMounted(async () => {
-  if (!fixed && data.value) visits.value = await $fetch<{ today: number; total: number }>(`/api/users/${encodeURIComponent(props.user)}/visits`, { method: 'POST' }).catch(() => null)
+  if (!fixed && data.value) visits.value = await $fetch<{ today: number; total: number }>(`/api/users/${encodeURIComponent(props.user)}/visits`, { method: 'POST', query: { from: source } }).catch(() => null)
 })
 const profile = computed(() => data.value?.profile)
 const siteTitles = computed(() => data.value?.site)
@@ -441,7 +443,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <p v-if="!fixed" class="pf-visits" :class="{ 'is-ready': visits }">{{ t('visitors') }} <template v-if="visits">{{ t('today') }} - <b>{{ visits.today }}</b> / {{ t('total') }} - <b>{{ visits.total }}</b></template></p>
       <nav class="pf-intro__links" :class="{ 'is-pair': profile?.github && profile?.email, 'is-list': homeMode === 'list' || homeFlipping }" :aria-label="t('contact')">
         <a v-if="profile?.instagram" class="pf-intro__insta" :aria-label="profile.instagramId ? `Instagram @${profile.instagramId}` : undefined" :href="profile.instagram" target="_blank" rel="noopener noreferrer"><Icon name="instagram" />{{ profile.instagramId ? `@${profile.instagramId}` : 'Instagram' }}</a>
-        <CopyMail v-if="profile?.email" :email="profile.email" />
+        <CopyText v-if="profile?.email" :text="profile.email" icon="mail" />
         <a v-if="profile?.github" class="pf-intro__github" :href="profile.github" target="_blank" rel="noopener noreferrer"><Icon name="github" />GitHub</a>
       </nav>
     </div>

@@ -8,7 +8,7 @@ import { addSample, seed } from './seed.ts'
 import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts'
 import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, optionNames, parsePicks, pickedOptions, saveOptionNames, savePicks } from './options.ts'
 import { type FoundImages, cleanImages, loadImage, pullImages, saveImages } from './images.ts'
-import { visit } from './visits.ts'
+import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
 import { systemStatus } from './system.ts'
@@ -116,12 +116,12 @@ app.get<{ Params: { name: string }; Querystring: { lang?: string } }>('/api/user
   (await loadSite(req.params.name, toLang(req.query.lang))) ?? reply.code(404).send({ message: '없는 주소예요' }))
 
 // 방문을 세고 방문자 수를 돌려준다. 화면이 열린 뒤 브라우저가 부른다. 로그인한 주인의 방문은 세지 않는다
-app.post<{ Params: { name: string } }>('/api/users/:name/visits', async (req, reply) => {
+app.post<{ Params: { name: string }; Querystring: { from?: string } }>('/api/users/:name/visits', async (req, reply) => {
   const { rows: [u] } = await pool.query<{ id: string }>('SELECT id FROM users WHERE lower(name) = lower($1) AND NOT deleted', [req.params.name])
   if (!u) return reply.code(404).send({ message: '없는 주소예요' })
   const me = await currentUser(req).catch(() => null)
   const mine = !!me && me !== 'kicked' && me.id === Number(u.id)
-  return reply.header('cache-control', 'no-store').send(await visit(u.id, !mine, req.ip, String(req.headers['user-agent'] ?? '')))
+  return reply.header('cache-control', 'no-store').send(await visit(u.id, !mine, req.ip, String(req.headers['user-agent'] ?? ''), toSource(req.query.from)))
 })
 
 // 본문에 붙여 넣은 그림. 이름이 내용의 해시라 바뀌지 않는다
@@ -668,6 +668,9 @@ app.register(async (admin) => {
     if (!isRowId(req.params.id) || !(await deleteNote(userOf(req).id, req.params.id))) return reply.code(404).send(NO_NOTE)
     return { ok: true }
   })
+
+  // 내 사이트의 방문자: 전체와 인스타그램에서 온 사람
+  admin.get('/api/admin/visits', (req) => visitStats(userOf(req).id))
 
   // 서버 상태 (CPU, RAM, 디스크)
   admin.get('/api/admin/system', () => systemStatus())

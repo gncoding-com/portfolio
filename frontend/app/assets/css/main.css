@@ -186,7 +186,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 }
 @media (prefers-reduced-motion: reduce) { .pf-intro__links.is-pair .pf-intro__github, .pf-intro__links.is-pair.is-list .pf-intro__github { transition: none; } }
 
-/* 메일을 누르면 뜨는 말풍선 (components/CopyMail.vue): 메일 아래에서 꼬리가 메일을 가리킨다 */
+/* 메일을 누르면 뜨는 말풍선 (components/CopyText.vue): 메일 아래에서 꼬리가 메일을 가리킨다 */
 .pf-mail { position: relative; display: inline-flex; }
 .pf-copied { position: absolute; top: calc(100% + 2px); right: 0; z-index: 2; padding: 8px 12px; border-radius: var(--r-md); background: var(--gray-800); color: #fff; font-size: 0.8125rem; font-weight: 600; line-height: 1.4; white-space: nowrap; box-shadow: var(--shadow-2); pointer-events: none; transform-origin: calc(100% - 24px) -6px; }
 .pf-copied::before { content: ""; position: absolute; top: -5px; right: 20px; width: 10px; height: 10px; border-radius: 2px 0 0; background: inherit; transform: rotate(45deg); }

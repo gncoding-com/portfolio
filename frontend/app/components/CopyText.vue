@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// 메일 주소: 누르면 복사하고, 디지털 폭죽과 함께 "복사되었습니다." 말풍선을 잠깐 띄운다.
-const props = defineProps<{ email: string }>()
+// 메일이나 주소: 누르면 복사하고, 디지털 폭죽과 함께 "복사되었습니다." 말풍선을 잠깐 띄운다.
+const props = defineProps<{ text: string; icon: 'mail' | 'link' }>()
 const { lang } = useLang()
 const t = useT()
 const SHOW_MS = 1800
@@ -26,7 +26,7 @@ async function copy(text: string) {
 
 async function onClick(e: MouseEvent) {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-  const done = await copy(props.email)
+  const done = await copy(props.text)
   note.value = done ? t('copied') : t('copyFailed')
   clearTimeout(timer)
   timer = setTimeout(() => { note.value = '' }, SHOW_MS)
@@ -41,7 +41,7 @@ async function onClick(e: MouseEvent) {
 
 <template>
   <span class="pf-mail">
-    <button type="button" :aria-label="`${email}, ${t('copyMail')}`" @click="onClick"><Icon name="mail" />{{ email }}</button>
+    <button type="button" :aria-label="`${text}, ${t('copyMail')}`" @click="onClick"><Icon :name="icon" />{{ text }}</button>
     <span role="status"><Transition name="pf-copied"><span v-if="note" class="pf-copied">{{ note }}</span></Transition></span>
   </span>
 </template>

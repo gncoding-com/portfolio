@@ -17,6 +17,18 @@ export default { key: 'I', name: '방문자, 번역 도구, 서버', tests: [
   { id: 'I03', writes: true, title: '실제 화면에서 방문자 수 올라가기', expect: '처음 온 브라우저로 열면 숫자가 1 늘고, 새로 고쳐도 더 늘지 않는다', async run(t) {
     const n = () => Number(sql("SELECT COALESCE(SUM(visitors), 0) FROM site_visits WHERE user_id = (SELECT id FROM users WHERE name = 'Tester')")), a = n(), p = await t.go(await t.page({ ua: UA(`${Date.now()}`) })); await until(() => n() === a + 1, '1 늘어남'); await p.reload(); await p.waitForTimeout(900); eq(n(), a + 1, '새로 고친 뒤')
   } },
+  { id: 'I13', writes: true, title: '인스타그램에서 온 방문자', expect: '/닉네임/insta 로 오면 메인이 그대로 보이고 주소가 /닉네임 으로 바뀐다. 전체와 인스타그램에 1씩 세고, 새로 고치거나 다시 와도 하루 한 번이다. 이미 다른 길로 온 사람은 인스타그램에만 센다', async run(t) {
+    const n = async () => { const v = await must(t.api.get('/api/admin/visits')); return [v.all.total, v.insta.total, v.all.daily[0], v.insta.daily[0]] }, up = (a, x, y) => [a[0] + x, a[1] + y, a[2] + x, a[3] + y], same = async (want, what) => { await until(async () => JSON.stringify(await n()) === JSON.stringify(want), what) }
+    const a = await n(), p = await t.page({ ua: `${UA(`${Date.now()}`)} Instagram 300.0` }), r = await p.goto(`${t.origin}/Tester/insta?igsh=abc&fbclid=x`); eq(r.status(), 200, '상태'); await same(up(a, 1, 1), '전체와 인스타그램에 1씩'); await p.waitForURL(`${t.origin}/Tester`); await p.locator('.pf-reel__item').first().waitFor(); await t.shot(p, '인스타 주소로 열기')
+    await p.reload(); await p.goto(`${t.origin}/Tester/insta?lang=en`); await p.waitForURL(`${t.origin}/Tester?lang=en`); await p.waitForTimeout(900); eq(await n(), up(a, 1, 1), '다시 온 뒤')
+    const c = client(LOCAL.api, `10.8.${Date.now() % 250}.${Math.floor(Math.random() * 250)}`), go = (q, ua = UA(7), cookie) => c.post(`/api/users/Tester/visits${q}`, undefined, { 'user-agent': ua, ...(cookie ? { cookie } : {}) })
+    await go(''); eq(await n(), up(a, 2, 1), '그냥 온 사람'); await go('?from=insta'); eq(await n(), up(a, 2, 2), '같은 사람이 인스타그램으로 다시'); await go('?from=other', UA(8)); eq(await n(), up(a, 3, 2), '모르는 출처'); await go('?from=insta', 'Googlebot/2.1'); await go('?from=insta', UA(9), t.cookie); eq(await n(), up(a, 3, 2), '봇과 주인')
+    eq((await client(LOCAL.api).get('/api/admin/visits')).status, 401, '로그인하지 않은 사람')
+  } },
+  { id: 'I14', prod: true, title: '인스타그램에 붙이는 주소', expect: '/닉네임/insta 가 메인과 같은 화면과 미리보기 카드로 열리고 주소가 메인으로 바뀐다', async run(t) {
+    const html = async (path) => { const r = await fetch(`${t.origin}/${t.site.user}${path}`); eq(r.status, 200, path); return (await r.text()).match(/<meta property="og:[^>]+>/g).sort() }; eq(await html('/insta?lang=ko'), await html('?lang=ko'), '미리보기 카드')
+    const p = await t.page(); await p.goto(`${t.origin}/${t.site.user}/insta`); await p.waitForURL(`${t.origin}/${t.site.user}`); await p.locator('.pf-reel__item').first().click(); await p.locator('.pf-detail').waitFor()
+  } },
   { id: 'I04', writes: true, title: '빠진 번역 뽑기와 채우기', expect: '빈 칸만 뽑고, 검사만 할 때는 저장하지 않는다. 저장해도 이미 있는 번역은 그대로이고 공개 화면에 바로 나온다', async run(t) {
     const id = await temp(t, '번역 도구', { sub_title: '', readme: '안녕하세요', translations: { en: { title: 'Kept', sub_title: '', readme: '', readme_type: 'md' } } }), all = JSON.parse(tr(['export', 'Tester'])), items = Object.fromEntries((Array.isArray(all.items) ? all.items.map((x) => [x.key ?? x.id, x]) : Object.entries(all.items)).filter(([k]) => k.startsWith(`portfolio:${id}:`)))
     ok(items[`portfolio:${id}:title`] && !items[`portfolio:${id}:title`].langs.includes('en'), '이미 있는 번역까지 뽑힘')

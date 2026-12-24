@@ -536,6 +536,7 @@ async function saveProfile() {
       </div>
 
       <ServerStatus :handle-auth="handleAuth" />
+      <VisitStats v-if="me" :user="me.name" :handle-auth="handleAuth" />
 
       <section class="ad-section" aria-labelledby="list-title">
         <div class="ad-section__head">

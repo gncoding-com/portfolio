@@ -98,3 +98,7 @@ export interface Site { user: string; site: SiteTitles; profile: Profile; projec
 
 /** 첫 주소(/)의 목록 한 줄. user 는 닉네임(주소) */
 export interface UserLink { user: string; email: string }
+
+/** 관리 화면의 방문자. days 는 오늘부터 거꾸로, daily 는 그 순서의 수 */
+export interface VisitCount { total: number; daily: number[] }
+export interface VisitStats { days: string[]; all: VisitCount; insta: VisitCount }
