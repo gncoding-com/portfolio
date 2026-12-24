@@ -102,3 +102,8 @@ export interface UserLink { user: string; email: string }
 /** 관리 화면의 방문자. days 는 오늘부터 거꾸로, daily 는 그 순서의 수 */
 export interface VisitCount { total: number; daily: number[] }
 export interface VisitStats { days: string[]; all: VisitCount; insta: VisitCount }
+
+/** 등록한 Claude API 키에서 화면에 보여 줄 것. 키 자체는 서버 밖으로 나오지 않는다 */
+export interface ApiKeyInfo { hint: string; created_at: string }
+/** 자동 번역의 진행 상태 (칸 수). rest 는 한 번에 하는 한도를 넘어 남은 칸 */
+export interface TranslateJob { running: boolean; total: number; done: number; failed: number; rest: number; error: string }

@@ -14,6 +14,15 @@ export function editableBodyTr<F extends string, B extends F>(fields: readonly F
   return Object.fromEntries(TR_LANGS.map((l) => [l, { ...tr[l], readme_type: (tr[l][body] && saved[l]?.readme_type) || type }])) as Record<TrLang, Record<F, string> & { readme_type: ReadmeType }>
 }
 
+/** 열어 둔 폼의 빈 번역 칸만 새로 저장된 번역으로 채운다. 쓰던 글은 그대로 둔다 */
+export function fillBlank<T extends Record<string, string>>(tr: Record<TrLang, T>, fresh: Record<TrLang, T>, body?: keyof T & string) {
+  for (const l of TR_LANGS) for (const k of Object.keys(tr[l]) as (keyof T & string)[]) {
+    if (k === 'readme_type' || String(tr[l][k]).trim() || !fresh[l][k]) continue
+    tr[l][k] = fresh[l][k]
+    if (k === body) Object.assign(tr[l], { readme_type: fresh[l].readme_type })
+  }
+}
+
 /** 번역할 글인지. 한글이 없는 원문(Vue, Docker)은 모든 언어에서 그대로 쓴다 */
 export const needsTranslation = (v: string) => /[가-힣]/.test(v)
 

@@ -22,6 +22,7 @@ down() {
 api() {
   cd "$ROOT/backend"
   DATABASE_URL="postgres://portfolio@localhost:$PG_PORT/portfolio" REDIS_URL="redis://localhost:$REDIS_PORT" PORT=$API_PORT LOG_LEVEL=warn \
+    SECRETS_DIR="${E2E_SECRETS:-$RUN/secrets}" CLAUDE_API_URL="http://localhost:13098" \
     SIGNUP_ALLOWED_EMAILS="tester@example.com,other@example.com,login@example.com,new@example.com" nohup node src/server.ts >"$RUN/api.log" 2>&1 &
   echo $! >"$RUN/api.pid"
   wait_for "http://localhost:$API_PORT/api/health" "$RUN/api.log"

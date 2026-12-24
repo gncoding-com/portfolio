@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { HomeView, Lang, Option, OptionKind, Options, Project, ReadmeType, Translations } from '~~/shared/types'
+import type { ApiKeyInfo, HomeView, Lang, Option, OptionKind, Options, Project, ReadmeType, Translations } from '~~/shared/types'
 import type { PreviewPost } from '~/components/PreviewModal.vue'
 
 useSeoMeta({ title: '포트폴리오 관리', robots: 'noindex, nofollow' })
@@ -74,6 +74,7 @@ function loadAll() {
   loadOptions()
   loadTrash()
   loadSiteTr()
+  loadKey()
 }
 // ---------- 언어별 입력 ----------
 // 폼의 글 칸은 고른 언어의 글을 보여 준다. ko 는 원문이고 나머지는 번역(tr)이다. 썸네일, 주소, 기술 같은 칸은 언어와 상관없이 하나다.
@@ -502,6 +503,31 @@ async function saveProfile() {
   } catch (e) { if (!handleAuth(e)) profileState.errors = errorList(e) } finally { profileState.busy = false }
 }
 
+// ---------- Claude API 키와 자동 번역 ----------
+const claude = reactive({ available: true, key: null as ApiKeyInfo | null })
+async function loadKey() {
+  claude.key = null // 다른 계정으로 로그인했을 수 있다
+  try { Object.assign(claude, await adminFetch<{ available: boolean; key: ApiKeyInfo | null }>('/api/admin/api-key')) } catch (e) { handleAuth(e) }
+}
+const groupsEl = ref<{ refill: () => Promise<void> }>()
+const namesEl = ref<{ refill: () => Promise<void> }>()
+/** 자동 번역이 저장한 칸을, 열어 둔 폼의 빈 칸에도 채운다. 그러지 않으면 폼을 저장할 때 빈 칸으로 도로 덮인다 */
+async function onFilled() {
+  groupsEl.value?.refill(); namesEl.value?.refill()
+  refreshSite().catch(handleAuth)
+  try {
+    const id = form.id, log = logState.editing
+    const [post, site] = await Promise.all([
+      id ? adminFetch<{ readme_type: ReadmeType; translations: Translations }>(`/api/admin/projects/${id}`) : null,
+      adminFetch<{ translations: Translations }>('/api/admin/site'), loadLogs(),
+    ])
+    if (post && form.id === id) fillBlank(form.tr, editableBodyTr(POST_FIELDS, 'readme', post.readme_type, post.translations), 'readme')
+    fillBlank(titles.tr, editableTr(SITE_FIELDS, site.translations))
+    const item = logItems.value.find((l) => l.id === log)
+    if (item && logState.editing === log) fillBlank(logForm.tr, editableBodyTr(LOG_FIELDS, 'content', item.readme_type, item.translations), 'content')
+  } catch (e) { handleAuth(e) }
+}
+
 // ---------- 탭 ----------
 // 고른 탭은 주소(?tab=)에 남겨 새로 고침과 뒤로 가기에도 그대로다. 내용은 숨기기만 해서 입력하던 것이 남는다.
 const tabs = computed(() => [
@@ -510,6 +536,7 @@ const tabs = computed(() => [
   { value: 'names', label: '이름 번역' },
   { value: 'site', label: '메인 화면' },
   { value: 'stats', label: '방문자·서버' },
+  { value: 'keys', label: 'API 키' },
   { value: 'trash', label: '휴지통', count: trashCount.value },
 ])
 const route = useRoute()
@@ -565,6 +592,7 @@ async function selectTab(value: string, keyboard: boolean) {
     <main v-else class="ad-main">
       <div class="ad-head">
         <h1>포트폴리오 관리</h1>
+        <AutoTranslate v-if="claude.key" :handle-auth="handleAuth" @filled="onFilled" />
         <StickyNotes :projects="projects" :handle-auth="handleAuth" />
       </div>
 
@@ -712,11 +740,11 @@ async function selectTab(value: string, keyboard: boolean) {
       </div>
 
       <div v-show="tab === 'groups'" id="ad-panel-groups" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-groups">
-        <GroupManager :projects="projects" :handle-auth="handleAuth" @changed="refreshSite" />
+        <GroupManager ref="groupsEl" :projects="projects" :handle-auth="handleAuth" @changed="refreshSite" />
       </div>
 
       <div v-show="tab === 'names'" id="ad-panel-names" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-names">
-        <OptionNames :options="options" :handle-auth="handleAuth" @changed="refreshSite" />
+        <OptionNames ref="namesEl" :options="options" :handle-auth="handleAuth" @changed="refreshSite" />
       </div>
 
       <div v-show="tab === 'site'" id="ad-panel-site" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-site">
@@ -751,6 +779,10 @@ async function selectTab(value: string, keyboard: boolean) {
           <VisitStats :user="me.name" :handle-auth="handleAuth" />
           <ServerStatus :handle-auth="handleAuth" />
         </template>
+      </div>
+
+      <div v-show="tab === 'keys'" id="ad-panel-keys" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-keys">
+        <ApiKeys :info="claude.key" :available="claude.available" :handle-auth="handleAuth" @changed="claude.key = $event" />
       </div>
 
       <div v-show="tab === 'trash'" id="ad-panel-trash" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-trash">
@@ -832,6 +864,7 @@ async function selectTab(value: string, keyboard: boolean) {
 .ad-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px 24px; }
 .ad-full { grid-column: 1 / -1; }
 @media (max-width: 767px) { .ad-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .ad-head { gap: 0; } .ad-head > .pf-btn { padding-inline: 8px; } }
 .ad-field { display: grid; align-content: start; gap: 6px; }
 .ad-field > span, .ad-readme-head > span { font-weight: 600; font-size: 0.8125rem; color: var(--ink-2); }
 .ad-field em { font-style: normal; color: var(--blue-700); font-weight: 600; font-size: 0.75rem; margin-left: 6px; }

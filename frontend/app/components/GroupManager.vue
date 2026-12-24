@@ -26,6 +26,13 @@ async function load() {
   try { groups.value = (await adminFetch<{ groups: AdminGroup[] }>('/api/admin/groups')).groups } catch (e) { fail(e) }
 }
 onMounted(load)
+/** 자동 번역이 저장한 것을 목록과 열어 둔 폼의 빈 칸에 채운다 */
+async function refill() {
+  await load()
+  const g = groups.value.find((v) => v.id === editing.value)
+  if (g) fillBlank(form.tr, editableTr(FIELDS, g.translations))
+}
+defineExpose({ refill })
 // 포트폴리오를 지우거나 복구하면 묶인 목록도 달라진다
 watch(() => props.projects.map((p) => p.id).sort().join(), (_, old) => { if (old) load() })
 

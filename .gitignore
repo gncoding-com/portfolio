@@ -7,3 +7,4 @@ node_modules
 dist
 dump.rdb
 e2e/out
+.secrets

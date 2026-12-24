@@ -22,12 +22,21 @@ const states = computed(() => Object.fromEntries(TR_LANGS.map((l) => {
 })) as Record<TrLang, FillState>)
 
 function fail(e: unknown) { if (!props.handleAuth(e)) state.errors = errorList(e) }
+const read = async (): Promise<Names> => ({ ...blank(), ...await adminFetch<Partial<Names>>('/api/admin/options/names') })
 onMounted(async () => {
   try {
-    saved = { ...blank(), ...await adminFetch<Partial<Names>>('/api/admin/options/names') }
+    saved = await read()
     Object.assign(names, structuredClone(saved))
   } catch (e) { fail(e) }
 })
+/** 자동 번역이 저장한 이름을 빈 칸에 채운다. 쓰던 이름은 그대로 둔다 */
+async function refill() {
+  try {
+    saved = await read()
+    for (const l of TR_LANGS) for (const [id, name] of Object.entries(saved[l])) if (!names[l][Number(id)]?.trim()) names[l][Number(id)] = name
+  } catch (e) { fail(e) }
+}
+defineExpose({ refill })
 async function save() {
   state.busy = true; state.saved = false; state.errors = []
   try {

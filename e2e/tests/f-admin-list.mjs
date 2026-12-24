@@ -8,10 +8,10 @@ export const temp = async (t, title, v = {}) => (await must(t.api.post('/api/adm
 export const wipe = async (t, id) => { await t.api.delete(`/api/admin/projects/${id}`); await t.api.delete(`/api/admin/trash/projects/${id}`) }
 
 export default { key: 'F', name: '관리 화면: 목록과 휴지통', tests: [
-  { id: 'F01', writes: true, title: '관리 화면의 탭', expect: '포트폴리오, 그룹, 이름 번역, 메인 화면, 방문자·서버, 휴지통 탭으로 나뉘고 고른 탭의 내용만 보인다. 어느 탭에서도 넘치지 않는다. 휴대폰에서 상단 이메일은 한 줄이고, 가려진 탭은 고르면 보이게 밀린다', async run(t) {
+  { id: 'F01', writes: true, title: '관리 화면의 탭', expect: '포트폴리오, 그룹, 이름 번역, 메인 화면, 방문자·서버, API 키, 휴지통 탭으로 나뉘고 고른 탭의 내용만 보인다. 어느 탭에서도 넘치지 않는다. 휴대폰에서 상단 이메일은 한 줄이고, 가려진 탭은 고르면 보이게 밀린다', async run(t) {
     const p = await t.admin(await t.page({ login: t.cookie })), shown = async () => (await p.locator('.ad-main h2:visible').allTextContents()).map((s) => s.replace(/\s*\d+$/, '').trim())
-    const want = { projects: ['등록된 포트폴리오', '새 포트폴리오 추가'], groups: ['프로젝트 그룹'], names: ['분류·기술 이름 번역'], site: ['메인 화면 설정'], stats: ['방문자', '서버 상태'], trash: ['휴지통'] }
-    eq((await p.getByRole('tab').allTextContents()).map((s) => s.replace(/\d+$/, '').trim()), ['포트폴리오', '그룹', '이름 번역', '메인 화면', '방문자·서버', '휴지통'], '탭 이름')
+    const want = { projects: ['등록된 포트폴리오', '새 포트폴리오 추가'], groups: ['프로젝트 그룹'], names: ['분류·기술 이름 번역'], site: ['메인 화면 설정'], stats: ['방문자', '서버 상태'], keys: ['Claude API 키'], trash: ['휴지통'] }
+    eq((await p.getByRole('tab').allTextContents()).map((s) => s.replace(/\d+$/, '').trim()), ['포트폴리오', '그룹', '이름 번역', '메인 화면', '방문자·서버', 'API 키', '휴지통'], '탭 이름')
     for (const w of [1440, 375]) {
       await p.setViewportSize({ width: w, height: 800 })
       for (const [k, v] of Object.entries(want)) {

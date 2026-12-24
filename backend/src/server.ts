@@ -8,6 +8,8 @@ import { addSample, seed } from './seed.ts'
 import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts'
 import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, optionNames, parsePicks, pickedOptions, saveOptionNames, savePicks } from './options.ts'
 import { type FoundImages, cleanImages, loadImage, pullImages, saveImages } from './images.ts'
+import { canStoreKeys, isClaudeKey, keyInfo, loadSecret, readKey, removeKey, saveKey } from './apikeys.ts'
+import { checkKey, countMissing, explain, jobOf, startJob, stopJob } from './autotranslate.ts'
 import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
@@ -265,6 +267,47 @@ app.register(async (admin) => {
   // 작업일지는 속한 포트폴리오의 주인 것이다
   const TEXT_LIMITS = { title: { label: '제목', max: 120 }, sub_title: { label: '부제', max: 200 }, readme: { label: 'README', max: MAX_BODY }, content: { label: '내용', max: MAX_BODY } }
   const MY_LOG = (me: string) => `portfolio_id IN (SELECT id FROM portfolios WHERE created_by = ${me})`
+
+  // ---------- Claude API 키와 자동 번역 ----------
+  // 누구의 키인지는 요청이 아니라 로그인한 세션에서만 정한다. 키를 돌려주는 주소는 없다.
+  admin.register(async (keys) => {
+    keys.addHook('onSend', async (_req, reply) => { reply.header('cache-control', 'no-store') })
+
+    keys.get('/api/admin/api-key', async (req) => ({ available: canStoreKeys(), key: await keyInfo(userOf(req).id) }))
+
+    // 등록과 교체는 비밀번호를 다시 확인한다 (열어 둔 화면에서 남이 바꾸지 못하게)
+    keys.put<{ Body: { key?: unknown; password?: unknown } }>('/api/admin/api-key', async (req, reply) => {
+      if (!canStoreKeys()) return reply.code(503).send({ message: '서버에 암호화 열쇠가 없어 API 키를 등록할 수 없어요' })
+      if (await tooManyFailures(req.ip)) return reply.code(429).send({ message: '시도가 많아요. 10분 뒤에 다시 해 주세요' })
+      const key = String(req.body?.key ?? '').trim(), me = userOf(req).id
+      const { rowCount } = await pool.query('SELECT 1 FROM users WHERE id = $1 AND password = crypt($2, password)', [me, String(req.body?.password ?? '')])
+      if (!rowCount) { await recordFailure(req.ip); return reply.code(403).send({ message: '비밀번호가 맞지 않아요' }) }
+      if (/^sk-ant-(admin|oat)/.test(key)) return reply.code(422).send({ message: '관리자 키나 로그인 토큰은 권한이 커서 받지 않아요. 일반 API 키(sk-ant-api...)를 넣어 주세요' })
+      if (!isClaudeKey(key)) return reply.code(422).send({ message: 'Claude API 키 모양이 아니에요 (sk-ant-api 로 시작해요)' })
+      try { await checkKey(key) } catch (e) { await recordFailure(req.ip); return reply.code(422).send({ message: explain(e) }) }
+      stopJob(me)
+      await saveKey(me, key)
+      return { key: await keyInfo(me) }
+    })
+
+    keys.delete('/api/admin/api-key', async (req) => {
+      stopJob(userOf(req).id)
+      await removeKey(userOf(req).id)
+      return { key: null }
+    })
+
+    keys.get('/api/admin/auto-translate', async (req) => ({ missing: await countMissing(userOf(req).id), job: jobOf(userOf(req).id) }))
+    keys.get('/api/admin/auto-translate/job', async (req) => ({ job: jobOf(userOf(req).id) }))
+    keys.post('/api/admin/auto-translate', async (req, reply) => {
+      const me = userOf(req).id
+      if (!await keyInfo(me)) return reply.code(409).send({ message: '먼저 Claude API 키를 등록해 주세요' })
+      const key = await readKey(me)
+      if (!key) return reply.code(409).send({ message: '저장해 둔 API 키를 읽을 수 없어요. 키를 다시 등록해 주세요' })
+      const job = startJob(me, key, invalidate)
+      return job ? { job } : reply.code(409).send({ message: '이미 번역하고 있어요' })
+    })
+    keys.delete('/api/admin/auto-translate', async (req) => { stopJob(userOf(req).id); return { ok: true } })
+  })
 
   admin.get('/api/admin/projects', async (req) => {
     // 관리 화면 목록: 비활성화한 것도 자리 그대로 보여 준다
@@ -698,6 +741,7 @@ app.setErrorHandler((err, _req, reply) => {
 })
 
 await migrate(`${ROOT}/migrations`)
+await loadSecret()
 await seed(`${ROOT}/seed`)
 await app.listen({ host: '0.0.0.0', port: PORT })
 

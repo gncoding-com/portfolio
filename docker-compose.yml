@@ -44,6 +44,9 @@ services:
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       REDIS_URL: redis://redis:6379
       SIGNUP_ALLOWED_EMAILS: ${SIGNUP_ALLOWED_EMAILS:-}
+    volumes:
+      # 사용자가 등록한 API 키의 암호화 열쇠. 처음 뜰 때 만들어진다. DB 와 떼어 두고, 지우면 등록한 키를 다시 넣어야 한다
+      - secrets:/app/.secrets
     depends_on:
       db:
         condition: service_healthy
@@ -62,5 +65,6 @@ services:
         condition: service_healthy
 
 volumes:
+  secrets:
   db-data:
   redis-data:
