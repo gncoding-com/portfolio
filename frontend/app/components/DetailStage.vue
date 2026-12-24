@@ -3,11 +3,12 @@
 // 배지(또는 왼쪽 목록의 토글)를 누르면 메인 창이 지니처럼 배지 자리로 빨려 들어가고, 배지였던 쪽이 거꾸로 흘러나와 메인이 된다.
 // 배지(GitHub, README/화면, 작업일지, 연관)는 모두 배지 자체를 끌어서 옮길 수 있고, 서로 겹치지 않는다. 끌지 않고 누르면 원래 동작(링크 열기, 전환)을 한다.
 // 작업일지 배지를 누르면 무대 위에 가로로 긴 카드 줄이 열리고, 카드를 누르면 그 일지가 메인 자리에 뜬다.
-// 좋아요와 댓글은 배지 반쪽 크기의 아이콘 두 개가 한 칸에 나란히 서고, 함께 끌린다. 댓글을 누르면 화면 오른쪽에 댓글 창이 열린다 (PortfolioShell).
+// 좋아요와 댓글은 배지 반쪽 크기의 아이콘 두 개가 한 칸에 나란히 서고, 함께 끌린다. 댓글을 누르면 댓글 창이 뜨고 (PortfolioShell), 창과 겹치는 배지는 창 밖으로 비켜난다.
 // 연관 배지를 누르면 같은 그룹에 묶인 프로젝트가 (작업일지 줄 아래에) 가로로 나열되고, 누르면 그 프로젝트의 상세로 간다.
 import { gsap } from 'gsap'
 import type { RouteLocationRaw } from 'vue-router'
 import type { Project } from '~~/shared/types'
+import type { PanelBox } from './CommentsPanel.vue'
 
 type Pane = 'readme' | 'site'
 const props = defineProps<{
@@ -16,6 +17,8 @@ const props = defineProps<{
   /** 같은 그룹의 프로젝트 (지금 프로젝트 포함, 나열 순서대로). 함께 볼 것이 없으면 빈 배열 */
   related: Project[]
   linkTo: (slug: string) => RouteLocationRaw
+  /** 떠 있는 댓글 창의 자리 (화면 기준). 닫혀 있으면 null */
+  avoid: PanelBox | null
 }>()
 const emit = defineEmits<{ swap: [] }>()
 const t = useT()
@@ -42,29 +45,29 @@ const siteEl = ref<HTMLElement>()
 const paneEl = (p: Pane) => (p === 'readme' ? readmeEl.value : siteEl.value)
 
 // ---------- 배지 자리 ----------
+// 배지는 오른쪽 끝의 세로 줄에 서거나(docked), 끌어다 놓은 자리에 떠 있다(custom).
+// 줄은 순서만 기억하고 언제나 맨 위부터 빈칸 없이 채운다. 좋아요와 댓글은 늘 줄의 맨 아래다.
 type BadgeId = 'gh' | 'pill' | 'log' | 'rel' | 'react'
+type Spot = { right: number; top: number } // 무대의 오른쪽 위 기준
 const BADGES: BadgeId[] = ['gh', 'pill', 'log', 'rel', 'react']
-// 저장 키의 숫자는 기본 배치가 바뀔 때 올린다 (예전 배치에서 저장된 자리를 버리기 위해)
-const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos:3', pill: 'pf:pill-pos:3', log: 'pf:log-pos:3', rel: 'pf:rel-pos:3', react: 'pf:react-pos:3' }
+// 저장 키의 숫자는 배치 방식이 바뀔 때 올린다 (예전 방식으로 저장된 자리를 버리기 위해)
+const posKey = (id: BadgeId) => `pf:${id}-pos:4`
+const ORDER_KEY = 'pf:badge-order'
 const GAP = 12
 const PILL_W = 116 // 배지는 모두 같은 크기
 const PILL_H = 40
-const stageSize = reactive({ w: 0, h: 0 })
-// 우측 상단 기준. 기본값: 오른쪽 끝에 세로 한 줄 (GitHub, README/화면, 작업일지, 연관, 좋아요와 댓글 순서. 없는 배지의 칸은 비우지 않고 당긴다)
-const pos = reactive<Record<BadgeId, { right: number; top: number }>>({
-  gh: { right: GAP, top: GAP },
-  pill: { right: GAP, top: GAP * 2 + PILL_H },
-  log: { right: GAP, top: GAP * 3 + PILL_H * 2 },
-  rel: { right: GAP, top: GAP * 4 + PILL_H * 3 },
-  react: { right: GAP, top: GAP * 5 + PILL_H * 4 },
-})
-// 끌어서 자리를 정한 배지. 나머지는 기본 줄에 선다
-const custom = reactive<Record<BadgeId, boolean>>({ gh: false, pill: false, log: false, rel: false, react: false })
+const ROW = PILL_H + GAP
+const stageSize = reactive({ w: 0, h: 0, x: 0, y: 0 })
+/** 떠 있는 배지와 끄는 중인 배지의 자리 */
+const pos = reactive(Object.fromEntries(BADGES.map((id) => [id, { right: GAP, top: GAP }])) as Record<BadgeId, Spot>)
+const custom = reactive(Object.fromEntries(BADGES.map((id) => [id, false])) as Record<BadgeId, boolean>)
+const order = ref<BadgeId[]>([...BADGES])
+const setOrder = (list: BadgeId[]) => { order.value = [...list.filter((id) => id !== 'react'), 'react'] }
 const placed = ref(false)
 const logs = computed(() => props.project.logs ?? [])
 const exists = (id: BadgeId) => ({ gh: !!props.project.links.github, pill: !!pillOf.value, log: logs.value.length > 0, rel: props.related.length > 0, react: canLike.value || canComment.value })[id]
 
-/** 무대 안에 두고, 다른 배지와 겹치면 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
+/** 무대 안에 두고, 떠 있는 다른 배지와 겹치면 (줄에 선 배지는 스스로 비킨다) 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
 function constrain(id: BadgeId, right: number, top: number) {
   const W = stageSize.w, H = stageSize.h
   let left = Math.min(Math.max(W - right - PILL_W, GAP), Math.max(GAP, W - PILL_W - GAP))
@@ -72,7 +75,7 @@ function constrain(id: BadgeId, right: number, top: number) {
   // 다른 배지를 하나씩 피한다. 한 번 밀린 자리가 또 다른 배지와 겹칠 수 있어 두 번 돈다
   for (let pass = 0; pass < 2; pass++) {
     for (const o of BADGES) {
-      if (o === id || !exists(o)) continue
+      if (o === id || !exists(o) || !custom[o]) continue
       const ol = W - pos[o].right - PILL_W
       const bb = { left: ol - GAP, top: pos[o].top - GAP, right: ol + PILL_W + GAP, bottom: pos[o].top + PILL_H + GAP }
       const E = 0.5 // 소수점 폭 때문에 딱 붙어 있는 배지를 겹친 것으로 보지 않게
@@ -89,14 +92,16 @@ function constrain(id: BadgeId, right: number, top: number) {
   }
   return { right: W - left - PILL_W, top }
 }
-/** 자리를 정하지 않은 배지를 기본 줄에 차례로 세운다 */
-function layoutDefaults() {
-  let row = 0
-  for (const id of BADGES) {
-    if (!exists(id)) continue
-    if (!custom[id]) Object.assign(pos[id], { right: GAP, top: GAP + row * (PILL_H + GAP) })
-    row++
-  }
+/** 배지를 줄의 k번째 칸(보이는 것 기준)에 넣는다 */
+function insertAt(id: BadgeId, k: number) {
+  const rest = order.value.filter((b) => b !== id), next = rest.filter((b) => exists(b) && !custom[b])[k]
+  rest.splice(next ? rest.indexOf(next) : rest.length, 0, id)
+  setOrder(rest)
+}
+function dock(id: BadgeId) {
+  custom[id] = false
+  localStorage.removeItem(posKey(id))
+  localStorage.setItem(ORDER_KEY, JSON.stringify(order.value))
 }
 /**
  * 놓은 자리에 들어갈 수 없으면(다른 배지나 일지 닫기 버튼과 겹치거나 간격보다 가까우면) 거기서 가장 가까운 빈자리를 돌려준다.
@@ -110,6 +115,8 @@ function nearestFree(id: BadgeId, right: number, top: number) {
   const spots = BADGES.filter((o) => o !== id && exists(o)).map((o) => rest.value[o])
   if (activeLog.value) spots.push(CLOSE_SLOT)
   const boxes = spots.map((q) => { const l = W - q.right - PILL_W; return { l: l - GAP, t: q.top - GAP, r: l + PILL_W + GAP, b: q.top + PILL_H + GAP } })
+  const a = panel.value
+  if (a) boxes.push({ l: a.l - GAP, t: a.t - GAP, r: a.r + GAP, b: a.b + GAP })
   const free = (x: number, y: number) => x >= GAP && x <= maxL && y >= GAP && y <= maxT && !boxes.some((o) => x < o.r - 0.5 && x + PILL_W > o.l + 0.5 && y < o.b - 0.5 && y + PILL_H > o.t + 0.5)
   if (free(x0, y0)) return { right: W - x0 - PILL_W, top: y0 }
   const xs = [x0, GAP, maxL, ...boxes.flatMap((o) => [o.l - PILL_W, o.r])]
@@ -123,16 +130,15 @@ function nearestFree(id: BadgeId, right: number, top: number) {
   return best ? { right: W - best.x - PILL_W, top: best.y } : constrain(id, right, top)
 }
 const slotRect = () => {
-  const l = stageSize.w - pos.pill.right - PILL_W
-  return { l, t: pos.pill.top, r: l + PILL_W, b: pos.pill.top + PILL_H, w: PILL_W, h: PILL_H }
+  const { right, top } = rest.value.pill, l = stageSize.w - right - PILL_W
+  return { l, t: top, r: l + PILL_W, b: top + PILL_H, w: PILL_W, h: PILL_H }
 }
 
 function measure() {
   if (!stage.value) return
   const r = stage.value.getBoundingClientRect()
-  stageSize.w = r.width
-  stageSize.h = r.height
-  for (const id of BADGES) Object.assign(pos[id], constrain(id, pos[id].right, pos[id].top))
+  Object.assign(stageSize, { w: r.width, h: r.height, x: r.left, y: r.top })
+  for (const id of BADGES) if (custom[id]) Object.assign(pos[id], constrain(id, pos[id].right, pos[id].top))
 }
 
 let ro: ResizeObserver | null = null
@@ -140,49 +146,94 @@ onMounted(() => {
   setupMotion()
   for (const id of BADGES) {
     try {
-      const saved = JSON.parse(localStorage.getItem(POS_KEY[id]) ?? 'null')
+      const saved = JSON.parse(localStorage.getItem(posKey(id)) ?? 'null')
       if (saved && typeof saved.right === 'number' && typeof saved.top === 'number') { Object.assign(pos[id], { right: saved.right, top: saved.top }); custom[id] = true }
     } catch { /* 무시 */ }
   }
-  layoutDefaults()
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null')
+    if (Array.isArray(saved)) setOrder([...new Set([...saved.filter((b) => BADGES.includes(b)), ...BADGES])])
+  } catch { /* 무시 */ }
   measure()
   placed.value = true
   ro = new ResizeObserver(measure)
   if (stage.value) ro.observe(stage.value)
 })
 onBeforeUnmount(() => { ro?.disconnect(); tl?.kill() })
-// 프로젝트가 바뀌어 배지 구성이 달라지면 기본 줄을 다시 세운다
-watch(() => BADGES.map(exists).join(), () => { layoutDefaults(); measure() }, { flush: 'post' })
+watch(() => BADGES.map(exists).join(), measure, { flush: 'post' })
+// 댓글 창이 열리거나 움직이면 무대의 자리도 다시 잰다 (둘 다 화면 기준이라 어긋나지 않게)
+watch(() => props.avoid, measure, { flush: 'post' })
 
 // ---------- 일지 닫기 버튼 자리 ----------
 // 일지를 보는 동안 닫기 버튼이 맨 오른쪽 위 구석(기본 줄의 첫 칸)에 놓인다. 그 자리가 비어 있으면 아무것도 움직이지 않는다. 그 자리와 겹치는 배지는
 // 아래로 내려 보이고(내려간 자리가 다른 배지와 겹치면 더 아래로), 일지를 닫으면 제자리로 돌아온다.
 // pos(끌어서 정한 자리)는 그대로 두고 보이는 자리만 바꾼다.
 const CLOSE_SLOT = { right: GAP, top: GAP }
-const hits = (a: { right: number; top: number }, b: { right: number; top: number }) =>
-  Math.abs(a.right - b.right) < PILL_W - 0.5 && Math.abs(a.top - b.top) < PILL_H - 0.5
-/** 끌지 않을 때의 제자리 (일지 닫기 버튼에 밀린 것까지 반영). 끄는 중인 배지는 밀지 않는다 */
-const rest = computed<Record<BadgeId, { right: number; top: number }>>(() => {
-  const out = { gh: { ...pos.gh }, pill: { ...pos.pill }, log: { ...pos.log }, rel: { ...pos.rel }, react: { ...pos.react } }
-  if (!activeLog.value) return out
-  const done: { right: number; top: number }[] = [CLOSE_SLOT]
-  // 위에 있는 배지부터 자리를 잡아야 밀려 내려온 배지가 아래 배지를 다시 밀 수 있다
-  for (const id of BADGES.filter((b) => exists(b) && b !== dragging.value).sort((a, b) => pos[a].top - pos[b].top)) {
+const hits = (a: Spot, b: Spot, gap = 0) =>
+  Math.abs(a.right - b.right) < PILL_W + gap - 0.5 && Math.abs(a.top - b.top) < PILL_H + gap - 0.5
+const inStage = (q: Spot) => q.right >= GAP && q.right <= stageSize.w - PILL_W - GAP && q.top >= GAP && q.top <= stageSize.h - PILL_H - GAP
+/** 댓글 창의 자리 (무대 기준) */
+const panel = computed(() => {
+  const a = props.avoid
+  return a && stageSize.w ? { l: a.left - stageSize.x, t: a.top - stageSize.y, r: a.left + a.width - stageSize.x, b: a.top + a.height - stageSize.y } : null
+})
+const underPanel = (p: Spot) => {
+  const a = panel.value, l = stageSize.w - p.right - PILL_W
+  return !!a && l < a.r + GAP - 0.5 && l + PILL_W > a.l - GAP + 0.5 && p.top < a.b + GAP - 0.5 && p.top + PILL_H > a.t - GAP + 0.5
+}
+/** 댓글 창에 가려진 배지가 튕겨 나갈 자리: 같은 높이의 가까운 옆, 막혔으면 한 줄씩 위아래, 옆에 자리가 없으면 창의 위나 아래. 없으면 null */
+function besidePanel(p: Spot, taken: Spot[]) {
+  const a = panel.value!, W = stageSize.w
+  const fits = (q: Spot) => inStage(q) && !underPanel(q) && !taken.some((o) => hits(q, o, GAP))
+  const sides = [W - a.l + GAP, W - a.r - GAP - PILL_W].sort((x, y) => Math.abs(x - p.right) - Math.abs(y - p.right))
+  for (let n = 0; n < 12; n++) for (const right of sides) for (const top of [p.top + n * ROW, p.top - n * ROW]) if (fits({ right, top })) return { right, top }
+  for (let n = 0; n < 8; n++) for (const top of [a.b + GAP, a.t - GAP - PILL_H]) for (const d of [n, -n]) {
+    const q = { right: p.right + d * (PILL_W + GAP), top }
+    if (fits(q)) return q
+  }
+  return null
+}
+/** 끌지 않을 때의 제자리 (줄 세우기, 일지 닫기 버튼과 댓글 창에 밀린 것까지 반영). 끄는 중인 배지는 밀지 않는다 */
+const rest = computed<Record<BadgeId, Spot>>(() => {
+  const out = Object.fromEntries(BADGES.map((id) => [id, { ...pos[id] }])) as Record<BadgeId, Spot>
+  const others = order.value.filter((b) => exists(b) && b !== dragging.value)
+  const done: Spot[] = activeLog.value ? [CLOSE_SLOT] : []
+  // 떠 있는 배지: 위에 있는 것부터 자리를 잡아야 밀려 내려온 배지가 아래 배지를 다시 밀 수 있다
+  for (const id of activeLog.value ? others.filter((b) => custom[b]).sort((a, b) => pos[a].top - pos[b].top) : []) {
     const p = out[id]
     for (let guard = 0; guard < 6; guard++) {
       const o = done.find((d) => hits(p, d))
       if (!o) break
-      p.top = o.top + PILL_H + GAP
+      p.top = o.top + ROW
     }
     done.push(p)
+  }
+  if (!activeLog.value) done.push(...others.filter((b) => custom[b]).map((b) => out[b]))
+  // 줄: 맨 위부터 채운다. 끄는 배지가 줄 위에 있으면 들어갈 칸을 비워 둔다. 아래가 모자라면 왼쪽에 한 줄 더 세운다
+  for (const id of order.value) {
+    if (!exists(id) || !(id === dragging.value ? docking.value : !custom[id])) continue
+    const p = { right: GAP, top: GAP }
+    for (let guard = 0; guard < 30; guard++) {
+      if (stageSize.h && p.top > GAP && p.top + PILL_H + GAP > stageSize.h) Object.assign(p, { right: p.right + PILL_W + GAP, top: GAP })
+      const o = done.find((d) => hits(p, d, GAP))
+      if (!o) break
+      p.top = o.top + ROW
+    }
+    done.push(p)
+    if (id !== dragging.value) out[id] = p
+  }
+  if (panel.value) for (const id of others.filter((b) => underPanel(out[b]))) {
+    const taken = others.filter((b) => b !== id && !underPanel(out[b])).map((b) => out[b])
+    if (activeLog.value) taken.push(CLOSE_SLOT)
+    out[id] = besidePanel(out[id], taken) ?? out[id]
   }
   return out
 })
 // 끄는 동안 커서가 들어와서 잠깐 비켜난 배지의 자리
-const dodge = reactive<Partial<Record<BadgeId, { right: number; top: number }>>>({})
+const dodge = reactive<Partial<Record<BadgeId, Spot>>>({})
 // 비켜난 배지가 원래 있던 자리 (그 자리에 놓으면 끌던 배지가 들어갈 곳)
-const dodgeHome: Partial<Record<BadgeId, { right: number; top: number }>> = {}
-const shown = computed<Record<BadgeId, { right: number; top: number }>>(() => ({
+const dodgeHome: Partial<Record<BadgeId, Spot>> = {}
+const shown = computed<Record<BadgeId, Spot>>(() => ({
   gh: dodge.gh ?? rest.value.gh, pill: dodge.pill ?? rest.value.pill, log: dodge.log ?? rest.value.log, rel: dodge.rel ?? rest.value.rel, react: dodge.react ?? rest.value.react,
 }))
 /** 배지 o 가 비켜날 자리: 왼쪽, 아래, 위, 오른쪽 순서로 무대 안에 있고 다른 배지와 겹치지 않는 첫 칸. 없으면 null */
@@ -196,8 +247,7 @@ function dodgeSpot(o: BadgeId, dragged: BadgeId) {
     { right: home.right, top: home.top - PILL_H - GAP },
     { right: home.right - PILL_W - GAP, top: home.top },
   ]
-  const fits = (q: { right: number; top: number }) =>
-    q.right >= GAP && q.right <= stageSize.w - PILL_W - GAP && q.top >= GAP && q.top <= stageSize.h - PILL_H - GAP && !taken.some((t) => hits(q, t))
+  const fits = (q: Spot) => inStage(q) && !underPanel(q) && !taken.some((t) => hits(q, t))
   return options.find(fits) ?? null
 }
 const styleOf = (id: BadgeId) => ({ right: `${shown.value[id].right}px`, top: `${shown.value[id].top}px` })
@@ -209,7 +259,9 @@ const DRAG_START = 5 // 이만큼(px) 움직여야 끌기로 본다. 그보다 �
 let drag: { id: BadgeId; pointer: number; x: number; y: number; right: number; top: number; moved: boolean } | null = null
 let suppressClick = false
 const dragging = ref<BadgeId | null>(null)
-const save = (id: BadgeId) => { custom[id] = true; localStorage.setItem(POS_KEY[id], JSON.stringify(pos[id])) }
+/** 끄는 배지가 오른쪽 줄 위에 있는지. 여기서 놓으면 줄에 들어간다 */
+const docking = ref(false)
+const save = (id: BadgeId) => { custom[id] = true; localStorage.setItem(posKey(id), JSON.stringify(pos[id])) }
 function onDown(e: PointerEvent, id: BadgeId) {
   if (e.button !== 0) return
   suppressClick = false
@@ -230,12 +282,15 @@ function onMove(e: PointerEvent) {
     right: Math.min(Math.max(drag.right - dx, GAP), Math.max(GAP, W - PILL_W - GAP)),
     top: Math.min(Math.max(drag.top + dy, GAP), Math.max(GAP, H - PILL_H - GAP)),
   })
-  // 비켜 주는 판단은 커서 위치로 한다: 커서가 다른 배지의 제자리 안에 들어가면 그 배지가 옆 빈칸으로 비켜나고, 나오면 돌아온다
+  // 비켜 주는 판단은 커서 위치로 한다: 커서가 떠 있는 다른 배지의 제자리 안에 들어가면 그 배지가 옆 빈칸으로 비켜나고, 나오면 돌아온다
   const box = stage.value?.getBoundingClientRect()
   if (!box) return
   const cx = e.clientX - box.left, cy = e.clientY - box.top
+  // 오른쪽 줄 위에 있으면 커서가 있는 칸에 끼어든다. 줄의 다른 배지들이 그 칸을 비워 준다
+  docking.value = cx >= W - GAP - PILL_W
+  if (docking.value) insertAt(drag.id, Math.max(0, Math.floor((cy - GAP / 2) / ROW) - (activeLog.value ? 1 : 0)))
   for (const o of BADGES) {
-    if (o === drag.id || !exists(o)) continue
+    if (o === drag.id || !exists(o) || !custom[o]) continue
     const home = rest.value[o], left = W - home.right - PILL_W
     const inside = cx >= left && cx <= left + PILL_W && cy >= home.top && cy <= home.top + PILL_H
     if (inside && !dodge[o]) {
@@ -258,11 +313,15 @@ function onUp(e: PointerEvent) {
       delete dodge[o]; delete dodgeHome[o]
     }
     // 비켜 주지 못한 자리(빈칸이 없었거나 걸쳐서 놓은 경우)면 끌던 배지가 가장 가까운 빈자리로 튕겨 간다
-    Object.assign(pos[drag.id], nearestFree(drag.id, pos[drag.id].right, pos[drag.id].top))
-    save(drag.id)
+    if (docking.value) dock(drag.id)
+    else {
+      Object.assign(pos[drag.id], nearestFree(drag.id, pos[drag.id].right, pos[drag.id].top))
+      save(drag.id)
+    }
   }
   drag = null
   dragging.value = null
+  docking.value = false
 }
 /** 끌고 난 직후의 클릭이 아닌지 */
 function takeClick() { const ok = !suppressClick; suppressClick = false; return ok }
@@ -280,8 +339,15 @@ function onBadgeKey(e: KeyboardEvent, id: BadgeId) {
   const m = d[e.key]
   if (!m) return
   e.preventDefault()
-  Object.assign(pos[id], constrain(id, pos[id].right + m[0], pos[id].top + m[1]))
-  save(id)
+  // 줄에 선 배지는 위아래로 한 칸씩 순서를 바꾸고, 왼쪽으로 옮기면 줄에서 나온다. 오른쪽 끝에 닿으면 다시 줄에 선다
+  if (!custom[id] && !m[0]) {
+    insertAt(id, Math.max(0, order.value.filter((b) => exists(b) && !custom[b]).indexOf(id) + Math.sign(m[1])))
+    dock(id)
+    return
+  }
+  const at = custom[id] ? pos[id] : rest.value[id]
+  Object.assign(pos[id], constrain(id, at.right + m[0], at.top + m[1]))
+  if (pos[id].right <= GAP + 0.5) { insertAt(id, Math.max(0, Math.round((pos[id].top - GAP) / ROW))); dock(id) } else save(id)
 }
 
 // ---------- 지니 전환 ----------
@@ -450,7 +516,7 @@ function onRowWheel(e: WheelEvent) {
       <button type="button" class="pf-rowclose" :aria-label="`${t('related')}: ${t('close')}`" :title="t('close')" @click="closeRow('rel')"><Icon name="close" /></button>
     </nav>
   </Transition>
-  <div ref="stage" class="pf-stage" :class="{ 'is-dragging': !!dragging, 'is-placed': placed, 'is-swapping': !!leaving }">
+  <div ref="stage" class="pf-stage" :class="{ 'is-dragging': !!dragging, 'is-placed': placed, 'is-swapping': !!leaving, 'is-avoiding': !!avoid }">
     <a
       v-if="project.links.github" :href="project.links.github" target="_blank" rel="noopener noreferrer" draggable="false"
       class="pf-badge pf-badge--github pf-stage__badge" :class="{ 'is-dragging': dragging === 'gh' }" :style="styleOf('gh')"

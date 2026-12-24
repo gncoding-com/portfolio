@@ -750,7 +750,7 @@ async function selectTab(value: string, keyboard: boolean) {
     </main>
 
     <Transition name="pf-cmspanel">
-      <CommentsPanel v-if="commentsPost" :id="commentsPost.id" :title="commentsPost.title" likes @close="commentsFor = 0" @count="onCommentCount(commentsPost.id, $event)" />
+      <CommentsPanel v-if="commentsPost" :id="commentsPost.id" :title="commentsPost.title" place="admin" likes @close="commentsFor = 0" @count="onCommentCount(commentsPost.id, $event)" />
     </Transition>
     <PreviewModal v-if="preview.open" :kind="preview.kind" :post="preview.post" :draft="preview.draft" :error="preview.error" :lang="preview.lang" @close="closePreview" />
   </div>

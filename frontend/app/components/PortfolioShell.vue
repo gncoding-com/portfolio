@@ -4,6 +4,7 @@
 // 상세 → 메인: 상세가 사라지고 메인의 세 열(이름 / 썸네일 / 설명)이 떠오른다.
 import { gsap } from 'gsap'
 import type { HomeView, Project } from '~~/shared/types'
+import type { PanelBox } from './CommentsPanel.vue'
 
 if (import.meta.client) setupMotion()
 
@@ -61,6 +62,8 @@ const relatedOpen = computed({
 })
 // 상세 오른쪽의 댓글 창. 프로젝트를 옮겨도 열린 채로 새 글의 댓글을 보여 주고, 메인으로 가면 닫는다
 const commentsOpen = ref(false)
+const commentsBox = ref<PanelBox | null>(null)
+watch(commentsOpen, () => { commentsBox.value = null })
 watch(view, (v) => { if (v === 'gallery') commentsOpen.value = false })
 watch([() => current.value?.group?.id, view], ([id, v]) => { if (v === 'gallery' || id !== relatedFor.value) relatedFor.value = 0 })
 
@@ -512,12 +515,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
     <main v-if="view === 'detail' && current" ref="detailEl" class="pf-detail">
       <div :key="current.slug" class="pf-detail__inner">
-        <DetailStage :project="current" :main="readmeClosed ? 'site' : 'readme'" @swap="setReadme(!readmeClosed)" :related="related" :link-to="linkTo" v-model:related-open="relatedOpen" v-model:comments-open="commentsOpen" />
+        <DetailStage :project="current" :main="readmeClosed ? 'site' : 'readme'" @swap="setReadme(!readmeClosed)" :related="related" :link-to="linkTo" v-model:related-open="relatedOpen" v-model:comments-open="commentsOpen" :avoid="commentsOpen ? commentsBox : null" />
       </div>
     </main>
     <Transition name="pf-cmspanel">
       <CommentsPanel
-        v-if="commentsOpen && view === 'detail' && current && reactions" :id="current.id" :title="current.title" :likes="reactions.show.value.likes"
+        v-if="commentsOpen && view === 'detail' && current && reactions" :id="current.id" :title="current.title" :likes="reactions.show.value.likes" place="detail" @box="commentsBox = $event"
         @close="commentsOpen = false" @count="reactions.setComments(current.id, $event)"
       />
     </Transition>

@@ -206,7 +206,7 @@ const canRemove = (c: PostComment) => owner.value || !c.owner
     </div>
 
     <form v-if="ready" class="pf-cmform pf-cmform--new" @submit.prevent="send(fresh, null)">
-        <CommentField v-model="fresh.content" up :rows="3" :people="taggable(list, null)" />
+        <CommentField v-model="fresh.content" up :rows="2" :people="taggable(list, null)" />
         <div class="pf-cmform__row">
           <template v-if="!owner">
             <input v-model="fresh.author" maxlength="20" required autocomplete="off" aria-label="ID" placeholder="ID">

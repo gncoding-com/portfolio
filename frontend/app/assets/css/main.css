@@ -388,6 +388,11 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-minis .icon { width: 18px; height: 18px; }
 .pf-minis.is-dragging { z-index: 11; }
 .pf-stage.is-placed .pf-minis:not(.is-dragging) { transition: top 0.3s var(--quint), right 0.3s var(--quint); }
+/* 댓글 창에 밀려날 때는 살짝 지나쳤다 돌아오며 튕겨 나간다 */
+@media (prefers-reduced-motion: no-preference) {
+  .pf-stage.is-placed.is-avoiding .pf-badge:not(.is-dragging) { transition: box-shadow 0.2s ease, color 0.2s ease, transform 0.16s var(--quint), top 0.45s cubic-bezier(0.34, 1.4, 0.64, 1), right 0.45s cubic-bezier(0.34, 1.4, 0.64, 1); }
+  .pf-stage.is-placed.is-avoiding .pf-minis:not(.is-dragging) { transition: top 0.45s cubic-bezier(0.34, 1.4, 0.64, 1), right 0.45s cubic-bezier(0.34, 1.4, 0.64, 1); }
+}
 /* 마우스를 올리면 살짝 흔들린다 (끄는 중에는 멈춘다). transform 과 겹치지 않게 rotate 속성을 쓴다 */
 @keyframes pf-wiggle { 0%, 100% { rotate: 0deg; } 20% { rotate: -5deg; } 45% { rotate: 4deg; } 70% { rotate: -2.5deg; } 88% { rotate: 1deg; } }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {

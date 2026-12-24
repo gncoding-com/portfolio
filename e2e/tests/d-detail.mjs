@@ -83,7 +83,7 @@ export default { key: 'D', name: '상세 화면', tests: [
     eq(await p.locator('.pf-viewport__frame').count(), 0, 'iframe')
     await t.shot(p, '썸네일')
   } },
-  { id: 'D07', prod: true, title: '배지의 기본 자리', expect: '오른쪽 위에서 GitHub, 사이트(썸네일)/블로그, 작업일지, 연관 순서로 12px 간격의 세로 한 줄. 없는 배지의 칸은 당긴다', async run(t) {
+  { id: 'D07', prod: true, title: '배지의 기본 자리', expect: '오른쪽 위에서 GitHub, 사이트(썸네일)/블로그, 작업일지, 연관, 좋아요와 댓글 순서로 12px 간격의 세로 한 줄. 없는 배지의 칸은 당긴다', async run(t) {
     const x = t.projects.find((y) => y.links.github && y.logs.length) ?? t.projects[0]
     const p = await open(t, x), l = await badgesOf(p), s = await box(p.locator('.pf-stage'))
     ok(l.length > 0, '배지가 없음')
@@ -92,6 +92,17 @@ export default { key: 'D', name: '상세 화면', tests: [
     const st = await p.locator('.pf-badge').first().evaluate((e) => { const c = getComputedStyle(e); return [c.borderRadius, c.backgroundColor] })
     eq(st, ['12px', 'rgb(255, 255, 255)'], '배지 모양')
     await t.shot(p, '배지')
+  } },
+  { id: 'D36', prod: true, title: '배지 줄에 빈칸이 없기', expect: '오른쪽 줄은 언제나 맨 위부터 빈칸 없이 채운다. 배지를 줄 밖으로 끌어내면 아래 것이 올라오고, 줄의 아래쪽 빈 곳에 놓아도 줄 끝에 붙는다. 순서는 바꿀 수 있지만 좋아요와 댓글은 늘 맨 아래다. 다른 글에서도 맨 위가 비지 않는다', async run(t) {
+    const x = t.find((y) => y.links.github && y.logs.length, 'GitHub 과 일지가 있는 글'), p = await open(t, x), s = await box(p.locator('.pf-stage')), id = '.pf-stage > :is(.pf-badge, .pf-minis)'
+    const col = async (what) => { await p.waitForTimeout(500); const l = []; for (const e of await p.locator(id).all()) { const b = await box(e); if (s.x + s.w - b.x - b.w < 14) l.push({ y: b.y, c: await e.getAttribute('class') }) } l.sort((a, b) => a.y - b.y); l.forEach((b, i) => near(b.y - s.y, 12 + i * 52, 1.5, `${what}: ${i + 1}번째 칸`)); if (await p.locator('.pf-minis').count()) ok(l.at(-1).c.includes('pf-minis'), `${what}: 좋아요와 댓글이 맨 아래가 아님`); return l }
+    const n = (await col('처음')).length
+    await t.burst(p, '줄에서 끌어내기', async () => dragTo(p, await box(p.locator(badge.gh)), { x: 700, y: 600 }, 20), { ms: 900, every: 70 }); eq((await col('끌어낸 뒤')).length, n - 1, '줄의 배지 수')
+    await dragTo(p, await box(p.locator(badge.gh)), { x: s.x + s.w - 60, y: s.y + s.h - 60 }, 20); const l = await col('줄 아래쪽에 놓은 뒤'); eq(l.length, n, '다시 줄에 선 수'); ok(!l[0].c.includes('github'), '맨 끝에 놓았는데 맨 위로 감')
+    await p.reload(); await p.locator('.pf-stage.is-placed').waitFor(); eq((await col('새로 고친 뒤')).map((b) => b.c), l.map((b) => b.c), '기억한 순서')
+    if (await p.locator('.pf-minis').count()) { await dragTo(p, await box(p.locator('.pf-badge--comments')), { x: s.x + s.w - 60, y: s.y + 30 }, 20); await col('좋아요와 댓글을 맨 위에 놓은 뒤') }
+    await p.locator(badge.log).focus(); await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp'); ok((await col('키보드로 올린 뒤'))[0].c.includes('--log'), '키보드로 순서를 바꾸지 못함'); await t.shot(p, '순서를 바꾼 줄')
+    const y = t.projects.find((v) => !v.links.github && !v.logs.length); if (y) { await t.go(p, y.slug, { wait: 700 }); await col('다른 글') }
   } },
   { id: 'D08', prod: true, title: '배지 끌어서 옮기기', expect: '배지 자체를 끌면 따라오고, 놓은 뒤 새로 고쳐도 그 자리다. 끌고 난 뒤에 눌린 것으로 되지 않는다', async run(t) {
     const p = await open(t, t.projects[0]), pill = p.locator('.pf-pill')
