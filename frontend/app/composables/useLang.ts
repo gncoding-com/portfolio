@@ -27,8 +27,11 @@ export function useLang() {
   // 서버가 정한 값을 브라우저가 그대로 이어받아 처음 그린 화면이 바뀌지 않게 한다
   const guessed = useState<Lang>('lang-guess', () => guess(import.meta.server ? useRequestHeaders(['accept-language'])['accept-language'] ?? '' : navigator.languages.join(',')))
   const lang = computed<Lang>(() => forced?.value ?? (fixed ? 'ko' : asLang(route.query.lang) ?? asLang(picked.value) ?? guessed.value))
+  // 지금 보이는 언어를 그대로 골라도 고른 것으로 기억한다 (다음에 띠가 다시 나오지 않게)
   const setLang = (l: Lang) => {
+    const same = l === lang.value
     picked.value = l
+    if (same) return
     return navigateTo({ query: { ...route.query, lang: l }, hash: route.hash }, { replace: true })
   }
   const withLang = (query: Record<string, string> = {}) => (asLang(route.query.lang) ? { ...query, lang: lang.value } : query)

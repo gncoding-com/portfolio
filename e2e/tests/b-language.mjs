@@ -55,6 +55,14 @@ export default { key: 'B', name: '언어 띠와 국기, 다국어', tests: [
     await p.reload(); await p.waitForTimeout(600)
     eq([await p.locator('.pf-langbar').count(), await p.locator(flag).count()], [0, 1], '새로 고친 뒤')
   } },
+  { id: 'B17', prod: true, title: '지금 언어와 같은 국기 고르기', expect: '이미 그 언어로 보고 있어도 고른 것으로 기억해서, 새로 고치거나 다시 와도 띠가 나오지 않는다', async run(t) {
+    for (const path of ['', '?lang=ko']) {
+      const p = await t.go(await t.page({ lang: null }), `/${t.site.user}${path}`), url = p.url()
+      await p.locator('.pf-langbar__call').click(); await p.locator('.pf-langbar__flag[lang=ko]').click(); await p.locator('.pf-langbar').waitFor({ state: 'detached' })
+      eq((await p.context().cookies(t.origin)).find((c) => c.name === 'pf_lang')?.value, 'ko', '기억한 언어'); eq(p.url(), url, '주소')
+      await p.reload(); await p.waitForTimeout(600); eq(await p.locator('.pf-langbar').count(), 0, '새로 고친 뒤 띠'); await p.locator('.pf-langflag img').waitFor()
+    }
+  } },
   { id: 'B06', prod: true, title: '선택된 국기를 누르면 국기 목록부터', expect: '문구를 거치지 않고 국기 5개가 바로 나온다. 다시 누르거나 Esc, 띠의 빈 곳을 누르면 닫힌다', async run(t) {
     const p = await t.go(await t.page())
     await t.burst(p, '국기 목록 바로 열기', () => p.locator(flag).click(), { ms: 1600 })

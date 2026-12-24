@@ -38,7 +38,7 @@ function pick(l: Lang, e: MouseEvent) {
   const img = (e.currentTarget as HTMLElement).querySelector('img')!
   const r = img.getBoundingClientRect()
   const from = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
-  if (l !== lang.value) setLang(l) // 새 글을 받아 오는 것을 기다리지 않는다
+  setLang(l) // 새 글을 받아 오는 것을 기다리지 않는다
   picked.value = l
   close()
   if (prefersReducedMotion()) { seat.value = 'taken'; nextTick(() => flagSeat()?.focus({ preventScroll: true })); return }
