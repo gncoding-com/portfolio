@@ -38,8 +38,10 @@ function unseal(userId: number, v: Buffer) {
   return Buffer.concat([d.update(v.subarray(IV + TAG)), d.final()]).toString('utf8')
 }
 
-/** 일반 API 키 모양인지. 조직을 관리하는 키(sk-ant-admin)와 로그인 토큰(sk-ant-oat)은 권한이 너무 커서 받지 않는다 */
-export const isClaudeKey = (v: string) => /^sk-ant-api\d{2}-[\w-]{20,250}$/.test(v)
+/** 조직을 관리하는 키(sk-ant-admin)와 로그인 토큰(oat, ort)은 권한이 너무 커서 받지 않는다 */
+export const isPowerfulKey = (v: string) => /^sk-ant-(admin|oat|ort)/.test(v)
+/** API 키 모양인지. 종류(개인 키 usr, 예전 워크스페이스 키 api 등)는 늘 수 있어서 앞부분만 보고, 진짜인지는 Claude 에 물어본다 */
+export const isClaudeKey = (v: string) => /^sk-ant-[a-z]+\d*-[\w-]{20,280}$/.test(v) && !isPowerfulKey(v)
 
 /** 화면에 보여 줄 것: 끝 4자리와 등록한 때뿐 */
 export async function keyInfo(userId: number): Promise<{ hint: string; created_at: Date } | null> {

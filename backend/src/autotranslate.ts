@@ -18,8 +18,9 @@ const connect = (key: string) => new Anthropic({ apiKey: key, authToken: null, b
 
 /** Claude 의 오류를 정해 둔 문구로 바꾼다. 원래 오류는 화면에도 기록에도 내보내지 않는다 */
 export function explain(e: unknown): string {
-  if (e instanceof Anthropic.AuthenticationError) return 'API 키가 맞지 않아요. 키가 지워졌거나 잘못 넣었는지 확인해 주세요'
+  if (e instanceof Anthropic.AuthenticationError) return 'API 키가 맞지 않아요. 키가 만료됐거나 지워졌는지, 잘못 넣었는지 확인해 주세요'
   if (e instanceof Anthropic.APIError && (e.status === 402 || /credit balance/i.test(e.message))) return 'Claude 계정의 잔액이 부족해요. Anthropic 콘솔에서 충전해 주세요'
+  if (e instanceof Anthropic.BadRequestError && /not scoped to a workspace/i.test(e.message)) return '조직 전체용 키라서 쓸 수 없어요. 키를 만들 때 Scope 에서 워크스페이스 하나를 골라 주세요'
   if (e instanceof Anthropic.PermissionDeniedError || e instanceof Anthropic.NotFoundError) return `이 API 키로는 번역에 쓰는 모델(${MODEL})을 쓸 수 없어요`
   if (e instanceof Anthropic.RateLimitError) return 'Claude 사용 한도에 걸렸어요. 잠시 뒤에 다시 해 주세요'
   if (e instanceof Anthropic.APIConnectionError) return 'Claude 에 연결하지 못했어요. 잠시 뒤에 다시 해 주세요'

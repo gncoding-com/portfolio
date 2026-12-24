@@ -38,9 +38,9 @@ async function remove() {
         <button type="button" class="pf-btn ad-danger" :disabled="state.busy" @click="remove"><Icon name="trash" />키 삭제</button>
       </div>
       <!-- type=password 로 두면 브라우저가 로그인 비밀번호로 저장하려고 하므로, 글자 칸을 가려서 쓴다 -->
-      <label class="ad-field"><span>{{ info ? '바꿀 API 키' : 'API 키' }} <em>필수</em></span><input v-model="form.key" class="ad-key__input" type="text" name="claude-api-key" maxlength="300" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="sk-ant-api..." required></label>
+      <label class="ad-field"><span>{{ info ? '바꿀 API 키' : 'API 키' }} <em>필수</em></span><input v-model="form.key" class="ad-key__input" type="text" name="claude-api-key" maxlength="300" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="sk-ant-..." required></label>
       <label class="ad-field"><span>내 로그인 비밀번호 <em>필수</em></span><input v-model="form.password" type="password" autocomplete="current-password" maxlength="72" required><small class="ad-muted">본인인지 한 번 더 확인해요.</small></label>
-      <p class="ad-muted ad-small ad-full">키를 등록하면 위에 "자동 번역" 버튼이 생겨요. 키는 암호화해서 저장하고 나만 쓸 수 있어요. 저장한 뒤에는 끝 4자리만 보여요. <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">키 만들기</a> (월 사용 한도를 함께 정해 두면 안전해요)</p>
+      <p class="ad-muted ad-small ad-full">키를 등록하면 위에 "자동 번역" 버튼이 생겨요. 키는 암호화해서 저장하고 나만 쓸 수 있어요. 저장한 뒤에는 끝 4자리만 보여요. <a href="https://platform.claude.com/keys/api-keys" target="_blank" rel="noopener noreferrer">키 만들기</a> (Linked account 는 나, Scope 는 워크스페이스 하나로 골라요. 월 사용 한도를 정해 두면 안전해요)</p>
       <ul v-if="state.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in state.errors" :key="e">{{ e }}</li></ul>
       <div class="ad-full ad-actions">
         <span v-if="state.saved" class="ad-ok" role="status">등록했어요</span>
