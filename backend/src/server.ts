@@ -8,7 +8,7 @@ import { addSample, seed } from './seed.ts'
 import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts'
 import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, optionNames, parsePicks, pickedOptions, saveOptionNames, savePicks } from './options.ts'
 import { type FoundImages, cleanImages, loadImage, pullImages, saveImages } from './images.ts'
-import { canStoreKeys, isClaudeKey, keyInfo, loadSecret, readKey, removeKey, saveKey } from './apikeys.ts'
+import { canStoreKeys, isClaudeKey, isPowerfulKey, keyInfo, loadSecret, readKey, removeKey, saveKey } from './apikeys.ts'
 import { checkKey, countMissing, explain, jobOf, startJob, stopJob } from './autotranslate.ts'
 import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
@@ -282,8 +282,8 @@ app.register(async (admin) => {
       const key = String(req.body?.key ?? '').trim(), me = userOf(req).id
       const { rowCount } = await pool.query('SELECT 1 FROM users WHERE id = $1 AND password = crypt($2, password)', [me, String(req.body?.password ?? '')])
       if (!rowCount) { await recordFailure(req.ip); return reply.code(403).send({ message: '비밀번호가 맞지 않아요' }) }
-      if (/^sk-ant-(admin|oat)/.test(key)) return reply.code(422).send({ message: '관리자 키나 로그인 토큰은 권한이 커서 받지 않아요. 일반 API 키(sk-ant-api...)를 넣어 주세요' })
-      if (!isClaudeKey(key)) return reply.code(422).send({ message: 'Claude API 키 모양이 아니에요 (sk-ant-api 로 시작해요)' })
+      if (isPowerfulKey(key)) return reply.code(422).send({ message: '관리자 키나 로그인 토큰은 권한이 커서 받지 않아요. 개인 API 키(sk-ant-usr-...)를 넣어 주세요' })
+      if (!isClaudeKey(key)) return reply.code(422).send({ message: 'Claude API 키 모양이 아니에요. sk-ant- 로 시작하는 키 전체를 붙여 넣어 주세요' })
       try { await checkKey(key) } catch (e) { await recordFailure(req.ip); return reply.code(422).send({ message: explain(e) }) }
       stopJob(me)
       await saveKey(me, key)

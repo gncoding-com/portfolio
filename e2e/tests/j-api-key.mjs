@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import { LOCAL, PASSWORD, client, eq, must, noSideScroll, ok, picture, projectForm, redisCli, sleep, sql, until } from '../lib.mjs'
 
 // 진짜 Claude 는 부르지 않는다. 임시 사이트의 백엔드가 여기(13098)로 요청을 보낸다 (e2e/stack.sh 의 CLAUDE_API_URL)
-const KEY = `sk-ant-api03-${'e2eGoodKey_'.repeat(8)}Wxyz`, BAD = `sk-ant-api03-${'e2eWrongKey-'.repeat(8)}Abcd`
+const KEY = `sk-ant-usr-${'e2eGoodKey_'.repeat(8)}Wxyz`, ORG = `sk-ant-usr-${'e2eOrgKey__'.repeat(8)}Efgh`, OLD = `sk-ant-api03-${'e2eGoodKey_'.repeat(8)}Ijkl`, BAD = `sk-ant-api03-${'e2eWrongKey-'.repeat(8)}Abcd`
 const RUN = process.env.E2E_DIR ?? '/tmp/pf-e2e'
 /** 가짜 Claude. 한글을 "[언어] 원문" 으로 돌려준다. s.wait 은 답을 늦추는 시간, s.spoil 이 든 조각은 태그를 빼먹는다 */
 async function fakeClaude(run) {
@@ -13,7 +13,8 @@ async function fakeClaude(run) {
     for await (const c of req) body += c
     const sent = req.headers['x-api-key'] ?? req.headers.authorization?.replace('Bearer ', ''); s.keys.add(sent)
     const json = (code, v) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v))
-    if (sent !== KEY) return json(401, { type: 'error', error: { type: 'authentication_error', message: `invalid x-api-key ${sent}` } })
+    if (sent === ORG) return json(400, { type: 'error', error: { type: 'invalid_request_error', message: 'This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use.' } })
+    if (sent !== KEY && sent !== OLD) return json(401, { type: 'error', error: { type: 'authentication_error', message: `invalid x-api-key ${sent}` } })
     if (req.method === 'GET') return json(200, { type: 'model', id: 'claude-opus-5-6', display_name: 'x', created_at: '2026-01-01T00:00:00Z' })
     if (s.fail) return json(s.fail, { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low' } })
     const q = JSON.parse(body), lang = /into ([A-Z]\w+( Chinese)?)/.exec(q.system)[1], input = JSON.parse(q.messages[0].content)
@@ -36,23 +37,23 @@ const auto = (p) => p.getByRole('button', { name: '자동 번역' })
 const done = (c) => until(async () => { const { job } = await must(c.get('/api/admin/auto-translate/job')); return job && !job.running && job }, '번역이 끝남', 15000)
 
 export default { key: 'J', name: '관리 화면: API 키와 자동 번역', tests: [
-  { id: 'J01', writes: true, title: 'Claude API 키 등록', expect: '등록하기 전에는 자동 번역 버튼이 아예 없다. 비밀번호와 키를 확인한 뒤 저장하고, 저장하면 버튼이 생기며 끝 4자리만 보인다. 삭제하면 버튼이 사라진다', async run(t) {
+  { id: 'J01', writes: true, title: 'Claude API 키 등록', expect: '등록하기 전에는 자동 번역 버튼이 아예 없다. 비밀번호와 키를 확인한 뒤 저장하고(개인 키 sk-ant-usr-, 예전 키 sk-ant-api 모두), 저장하면 버튼이 생기며 끝 4자리만 보인다. 삭제하면 버튼이 사라진다', async run(t) {
     reset(); await fakeClaude(async () => {
       const c = await login('other@example.com'), p = await t.admin(await t.page({ login: c.cookie }), 'keys'), s = p.locator('section[aria-labelledby=keys-title]'), leaks = []
-      p.on('response', async (r) => { if ((await r.text().catch(() => '')).includes(KEY.slice(13, 60))) leaks.push(r.url()) })
+      p.on('response', async (r) => { if ((await r.text().catch(() => '')).includes(KEY.slice(11, 60))) leaks.push(r.url()) })
       const submit = async (key, pw) => { await s.locator('.ad-key__input').fill(key); await s.locator('input[type=password]').fill(pw); await s.locator('.ad-submit').click() }
       eq(await auto(p).count(), 0, '키가 없을 때 버튼'); await t.shot(p, '등록 전')
       await submit(KEY, 'wrong-password'); await s.getByText('비밀번호가 맞지 않아요').waitFor(); await submit('sk-ant-admin01-aaaaaaaaaaaaaaaaaaaaaaaa', PASSWORD); await s.getByText('권한이 커서').waitFor(); await submit('hello', PASSWORD); await s.getByText('모양이 아니에요').waitFor()
-      await submit(BAD, PASSWORD); await s.getByText('API 키가 맞지 않아요').waitFor(); await t.shot(p, '틀린 키'); eq([sql('SELECT count(*) FROM api_keys'), await auto(p).count()], ['0', 0], '틀린 키가 저장됨')
+      await submit(ORG, PASSWORD); await s.getByText('조직 전체용 키').waitFor(); await submit(BAD, PASSWORD); await s.getByText('API 키가 맞지 않아요').waitFor(); await t.shot(p, '틀린 키'); eq([sql('SELECT count(*) FROM api_keys'), await auto(p).count()], ['0', 0], '틀린 키가 저장됨')
       await submit(KEY, PASSWORD); await auto(p).waitFor(); await s.getByText('sk-ant-…Wxyz').waitFor(); eq([await s.locator('.ad-key__input').inputValue(), await s.locator('input[type=password]').inputValue()], ['', ''], '비운 칸'); await t.shot(p, '등록 뒤')
-      await p.reload(); await auto(p).waitFor(); ok(!(await p.content()).includes(KEY.slice(13, 60)), '화면에 키가 있음'); await p.setViewportSize({ width: 375, height: 800 }); await p.waitForTimeout(300); await noSideScroll(p, '375px'); await t.shot(p, '휴대폰'); eq(leaks, [], '키가 든 응답')
+      await p.reload(); await auto(p).waitFor(); ok(!(await p.content()).includes(KEY.slice(11, 60)), '화면에 키가 있음'); await p.setViewportSize({ width: 375, height: 800 }); await p.waitForTimeout(300); await noSideScroll(p, '375px'); await t.shot(p, '휴대폰'); eq(leaks, [], '키가 든 응답')
       await s.getByRole('button', { name: '키 삭제' }).click(); await until(async () => !await auto(p).count(), '버튼이 사라짐'); eq(sql('SELECT count(*) FROM api_keys'), '0', '남은 줄')
     })
   } },
   { id: 'J02', writes: true, title: 'API 키 보안', expect: 'DB 에는 암호문만 있고, 열쇠 파일은 DB 밖에 본인만 읽게 있다. 다른 사용자는 키를 보거나 쓸 수 없고, 암호문을 다른 사용자 줄로 옮겨도 풀리지 않는다. 기록(log)에 키가 남지 않는다', async run(t) {
     reset(); await fakeClaude(async (s) => {
       const c = await login('other@example.com'), d = await login('login@example.com'), no = client(LOCAL.api)
-      const r = await put(c, KEY); eq([r.status, Object.keys(r.data.key).sort(), r.headers.get('cache-control')], [200, ['created_at', 'hint'], 'no-store'], '등록 응답'); await put(c, BAD); await c.call('PUT', '/api/admin/api-key', undefined, { 'content-type': 'application/json' })
+      const r = await put(c, KEY); eq([r.status, Object.keys(r.data.key).sort(), r.headers.get('cache-control')], [200, ['created_at', 'hint'], 'no-store'], '등록 응답'); eq([(await put(c, OLD)).status, (await put(c, KEY)).status], [200, 200], '예전 키와 개인 키'); await put(c, BAD); await c.call('PUT', '/api/admin/api-key', undefined, { 'content-type': 'application/json' })
       await fetch(`${LOCAL.api}/api/admin/api-key`, { method: 'PUT', headers: { 'x-pf-admin': '1', cookie: c.cookie, 'content-type': 'application/json' }, body: `{"password": "x", "key": "${KEY}` })
       const raw = sql("SELECT encode(sealed, 'escape') || hint || encode(sealed, 'hex') FROM api_keys"); ok(!raw.includes('sk-ant') && !raw.includes('e2eGood') && !raw.includes(Buffer.from('sk-ant').toString('hex')), 'DB 에 평문이 있음')
       const f = `${process.env.E2E_SECRETS ?? `${RUN}/secrets`}/api-keys.key`; eq([statSync(f).mode & 0o777, Buffer.from(readFileSync(f, 'utf8'), 'base64').length], [0o600, 32], '열쇠 파일'); const first = sql("SELECT encode(sealed, 'hex') FROM api_keys"); await must(put(c, KEY)); ok(first !== sql("SELECT encode(sealed, 'hex') FROM api_keys"), '같은 암호문이 나옴')
