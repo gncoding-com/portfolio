@@ -5,6 +5,7 @@ import type { AdminGroup, Lang } from '~~/shared/types'
 interface Item { id: number; title: string; thumbnail: string; active: boolean }
 const props = defineProps<{ projects: Item[]; handleAuth: (e: unknown) => boolean }>()
 const emit = defineEmits<{ changed: [] }>()
+const { lockOf } = useTranslating()
 
 const NEW = -1
 const groups = ref<AdminGroup[]>([])
@@ -78,7 +79,7 @@ async function remove(g: AdminGroup) {
 
     <ul v-else class="ad-list">
       <li v-for="g in (editing === NEW ? [null, ...groups] : groups)" :key="g?.id ?? NEW" :class="{ 'is-editing': editing === (g?.id ?? NEW) }">
-        <form v-if="editing === (g?.id ?? NEW)" class="ad-group__form ad-stack" @submit.prevent="save">
+        <form v-if="editing === (g?.id ?? NEW)" class="ad-group__form ad-stack" v-bind="g ? lockOf('group', g.id) : {}" @submit.prevent="save">
           <div class="ad-langbar"><LangTabs v-model="lang" :states="fillStates(FIELDS, form, form.tr)" /></div>
           <div class="ad-group__names">
             <label class="ad-field"><span>그룹 제목 <em v-if="lang === 'ko'">필수</em></span><input :ref="(el) => { titleEl = (el as HTMLInputElement | null) ?? undefined }" v-model="text.title" maxlength="60" :required="lang === 'ko'" :placeholder="lang === 'ko' ? undefined : form.title"></label>
@@ -98,7 +99,7 @@ async function remove(g: AdminGroup) {
             <button class="pf-btn pf-btn--primary ad-submit" :disabled="state.busy">{{ state.busy ? '저장하는 중…' : g ? '수정 저장' : '그룹 추가' }}</button>
           </div>
         </form>
-        <div v-else-if="g" class="ad-row ad-group__row">
+        <div v-else-if="g" class="ad-row ad-group__row" v-bind="lockOf('group', g.id)">
           <div class="ad-list__text">
             <strong class="ad-list__title">{{ g.title }}</strong>
             <span v-if="g.sub_title" class="ad-muted">{{ g.sub_title }}</span>

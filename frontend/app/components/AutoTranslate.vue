@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 관리 화면 제목 옆의 자동 번역: 빈 번역 칸을 등록한 Claude API 키로 채운다. 키가 없으면 부모가 이 컴포넌트를 아예 그리지 않는다.
 // 번역은 서버가 뒤에서 하므로 화면을 닫아도 이어지고, 다시 열면 진행 상태가 보인다.
+// 번역하고 있는 글, 그룹, 이름은 끝날 때까지 잠긴다 (useTranslating).
 import type { TranslateJob } from '~~/shared/types'
 
 const props = defineProps<{ handleAuth: (e: unknown) => boolean }>()
@@ -17,11 +18,13 @@ const failed = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 let alive = true
 let seen = 0
+const { locked } = useTranslating()
 
 function say(text: string, bad = false) { message.value = text; failed.value = bad }
 function fail(e: unknown) { if (!props.handleAuth(e)) say(errorList(e)[0]!, true) }
 function show(j: TranslateJob) {
   job.value = j
+  locked.value = j.running ? j.locked ?? [] : []
   if (j.done > seen) { seen = j.done; emit('filled') }
   if (j.running) return say(j.total ? `번역하는 중이에요 (${j.done + j.failed} / ${j.total}칸)` : '번역할 칸을 찾는 중이에요')
   const parts = [`${j.done}칸을 번역했어요`]
@@ -36,7 +39,7 @@ async function poll() {
     if (!alive) return
     // 서버가 다시 켜지면 하던 일을 잊는다. 저장한 칸은 남아 있다
     if (j) show(j)
-    else { job.value = null; say('번역이 중간에 멈췄어요. 다시 누르면 남은 칸을 이어서 해요', true) }
+    else { job.value = null; locked.value = []; say('번역이 중간에 멈췄어요. 다시 누르면 남은 칸을 이어서 해요', true) }
   } catch (e) {
     if (!alive || props.handleAuth(e)) return
   }
@@ -48,7 +51,7 @@ onMounted(async () => {
     if (alive && j?.running) { show(j); timer = setTimeout(poll, EVERY) }
   } catch (e) { fail(e) }
 })
-onBeforeUnmount(() => { alive = false; clearTimeout(timer) })
+onBeforeUnmount(() => { alive = false; clearTimeout(timer); locked.value = [] })
 
 async function start() {
   busy.value = true; say('')

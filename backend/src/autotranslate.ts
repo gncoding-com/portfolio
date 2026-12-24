@@ -32,10 +32,18 @@ export function explain(e: unknown): string {
 /** 키가 진짜인지 모델 정보를 읽어 확인한다 (요금이 들지 않는다). 쓸 수 없으면 오류를 던진다 */
 export const checkKey = (key: string) => connect(key).models.retrieve(MODEL, {}, { timeout: 15_000, maxRetries: 1 })
 
-export interface Job { running: boolean; total: number; done: number; failed: number; rest: number; error: string }
+/** locked: 지금 번역하고 있어 고칠 수 없는 것 ('종류:id'). 칸이 모두 끝나면 빠진다 */
+export interface Job { running: boolean; total: number; done: number; failed: number; rest: number; error: string; locked: string[] }
 const jobs = new Map<number, { job: Job; stop: AbortController }>()
 export const jobOf = (userId: number): Job | null => jobs.get(userId)?.job ?? null
 export function stopJob(userId: number) { jobs.get(userId)?.stop.abort() }
+const targetOf = (i: MissingItem) => i.id.slice(0, i.id.lastIndexOf(':'))
+/** 번역하는 동안에는 그 대상을 고치거나 지울 수 없다. id 를 주지 않으면 그 종류 가운데 하나라도 번역 중인지 본다 */
+export function isTranslating(userId: number, kind: string, id?: number | string) {
+  const job = jobs.get(userId)?.job
+  return !!job?.running && job.locked.some((t) => (id === undefined ? t.startsWith(`${kind}:`) : t === `${kind}:${id}`))
+}
+export const LOCKED = '번역하는 중이라 지금은 바꿀 수 없어요. 번역이 끝나거나 멈춘 뒤에 다시 해 주세요'
 
 const sizeOf = (i: MissingItem) => i.source.reduce((n, s) => n + s.length, 0)
 /** 자동 번역에서 끈 항목과 언어 */
@@ -67,7 +75,7 @@ export async function countMissing(userId: number) {
 /** 번역을 시작하고 바로 돌아온다. 이미 돌고 있으면 null. onSaved 는 한 칸을 저장할 때마다 부른다 */
 export function startJob(userId: number, key: string, onSaved: () => void): Job | null {
   if (jobs.get(userId)?.job.running) return null
-  const job: Job = { running: true, total: 0, done: 0, failed: 0, rest: 0, error: '' }
+  const job: Job = { running: true, total: 0, done: 0, failed: 0, rest: 0, error: '', locked: [] }
   const stop = new AbortController()
   jobs.set(userId, { job, stop })
   void run(userId, connect(key), job, stop, onSaved)
@@ -76,7 +84,7 @@ export function startJob(userId: number, key: string, onSaved: () => void): Job 
       job.error ||= explain(e)
       console.error(`[auto-translate] 멈춤: ${e instanceof Anthropic.APIError ? `API ${e.status ?? '연결 오류'}` : (e as Error).name}`)
     })
-    .finally(() => { job.running = false })
+    .finally(() => { job.running = false; job.locked = [] })
   return job
 }
 
@@ -84,12 +92,21 @@ async function run(userId: number, client: Anthropic, job: Job, stop: AbortContr
   // 짧은 것(제목, 이름)부터 한다. 한도를 넘는 것은 다음에 한다 (첫 칸은 아무리 길어도 한다)
   const work: Record<TrLang, MissingItem[]> = { en: [], de: [], ja: [], zh: [] }
   let chars = 0
+  const cells = new Map<string, number>()
   for (const item of onlyOn(await findMissing(userId), await loadOff(userId)).sort((a, b) => sizeOf(a) - sizeOf(b))) for (const lang of item.langs) {
     if (chars && chars + sizeOf(item) > MAX_RUN) { job.rest++; continue }
     chars += sizeOf(item); job.total++
     work[lang].push(item)
+    cells.set(targetOf(item), (cells.get(targetOf(item)) ?? 0) + 1)
   }
-  await Promise.all(TR_LANGS.map((lang) => translateAll(userId, client, lang, work[lang], job, stop.signal, onSaved).catch((e) => {
+  job.locked = [...cells.keys()]
+  // 한 칸이 끝날 때마다 센다. 그 대상의 칸이 다 끝나면 잠금을 푼다
+  const settled = (item: MissingItem) => {
+    const t = targetOf(item), n = cells.get(t)! - 1
+    cells.set(t, n)
+    if (!n) job.locked = job.locked.filter((v) => v !== t)
+  }
+  await Promise.all(TR_LANGS.map((lang) => translateAll(userId, client, lang, work[lang], job, stop.signal, onSaved, settled).catch((e) => {
     if (!stop.signal.aborted) job.error ||= explain(e)
     stop.abort() // 한 언어가 멈추면(키, 잔액 등) 나머지도 멈춘다
     throw e
@@ -97,7 +114,7 @@ async function run(userId: number, client: Anthropic, job: Job, stop: AbortContr
 }
 
 interface Piece { item: MissingItem; at: number; text: string }
-async function translateAll(userId: number, client: Anthropic, lang: TrLang, items: MissingItem[], job: Job, signal: AbortSignal, onSaved: () => void) {
+async function translateAll(userId: number, client: Anthropic, lang: TrLang, items: MissingItem[], job: Job, signal: AbortSignal, onSaved: () => void, settled: (item: MissingItem) => void) {
   if (!items.length) return
   const words = await glossary(userId, lang)
   const out = new Map(items.map((i) => [i, new Array<string | undefined>(i.source.length)]))
@@ -127,6 +144,7 @@ async function translateAll(userId: number, client: Anthropic, lang: TrLang, ite
       signal.throwIfAborted()
       const saved = !list.includes(undefined) && (await fillMissing({ [item.id]: { hash: item.hash, [lang]: list as string[] } } as Answers, true, userId)).saved
       if (saved) { job.done++; onSaved() } else job.failed++
+      settled(item)
     }
   }
 }

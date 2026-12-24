@@ -9,7 +9,7 @@ import { README_TYPES, isEmail, isName, isUrl, renderReadme } from './content.ts
 import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOptions, optionNames, parsePicks, pickedOptions, saveOptionNames, savePicks } from './options.ts'
 import { type FoundImages, cleanImages, loadImage, pullImages, saveImages } from './images.ts'
 import { canStoreKeys, isClaudeKey, isPowerfulKey, keyInfo, loadSecret, readKey, removeKey, saveKey } from './apikeys.ts'
-import { checkKey, countMissing, explain, jobOf, listParts, saveOff, startJob, stopJob } from './autotranslate.ts'
+import { LOCKED, checkKey, countMissing, explain, isTranslating, jobOf, listParts, saveOff, startJob, stopJob } from './autotranslate.ts'
 import { COMMENTS_PER_HOUR, MAX_AUTHOR, MAX_COMMENT, VISIBLE, addComment, adminComments, canLikeComment, cleanAuthor, cleanContent, editComment, eraseComment, findPost, hideComment, isTakenName, isVisitor, listComments, mayComment, newVisitor, openComment, orderPins, pinComment, reactionsOf, removeComment, saveShow, seenComments, setLike, unlockComment, viewPost } from './reactions.ts'
 import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
@@ -471,6 +471,7 @@ app.register(async (admin) => {
     }
 
     const id = (fields.id ?? '').trim()
+    if (isTranslating(userOf(req).id, 'portfolio', id)) return reply.code(409).send({ message: LOCKED })
     const title = (fields.title ?? '').trim()
     const subTitle = (fields.sub_title ?? '').trim()
     // base64 그림은 파일로 빼고 주소만 남긴다. 본문의 한도는 그림을 뺀 뒤에 본다
@@ -574,6 +575,7 @@ app.register(async (admin) => {
   // 삭제는 표시만 한다 (deleted, deleted_at, deleted_by). DB에서 지우지 않아 되돌릴 수 있다.
   admin.delete<{ Params: { id: string } }>('/api/admin/projects/:id', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    if (isTranslating(userOf(req).id, 'portfolio', req.params.id)) return reply.code(409).send({ message: LOCKED })
     const r = await pool.query('UPDATE portfolios SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND created_by = $2 AND NOT deleted', [req.params.id, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     invalidate()
@@ -670,6 +672,7 @@ app.register(async (admin) => {
   admin.post<{ Body: { id?: number; portfolio_id?: number; title?: string; sub_title?: string; content?: string; readme_type?: string; target_date?: string; translations?: unknown } }>('/api/admin/logs', { bodyLimit: MAX_FORM }, async (req, reply) => {
     const b = req.body ?? {}
     const id = Number(b.id ?? 0), portfolioId = Number(b.portfolio_id ?? 0)
+    if (isTranslating(userOf(req).id, 'log', id)) return reply.code(409).send({ message: LOCKED })
     const title = String(b.title ?? '').trim(), sub = String(b.sub_title ?? '').trim()
     const images: FoundImages = new Map()
     const content = pullImages(String(b.content ?? ''), images), type = String(b.readme_type ?? 'md'), date = String(b.target_date ?? '').trim()
@@ -704,6 +707,7 @@ app.register(async (admin) => {
 
   admin.delete<{ Params: { id: string } }>('/api/admin/logs/:id', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '작업일지가 없어요' })
+    if (isTranslating(userOf(req).id, 'log', req.params.id)) return reply.code(409).send({ message: LOCKED })
     const r = await pool.query(`UPDATE processes SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND ${MY_LOG('$2')} AND NOT deleted`, [req.params.id, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '작업일지가 없어요' })
     invalidate()
@@ -714,6 +718,7 @@ app.register(async (admin) => {
   const SITE_LIMITS = { site_title: { label: '제목', max: 40 }, site_sub_title: { label: '부제', max: 120 } }
   admin.get('/api/admin/site', async (req) => ({ translations: (await loadTranslations('site', [userOf(req).id])).get(userOf(req).id)! }))
   admin.put<{ Body: { site_title?: string; site_sub_title?: string; home_view?: string; translations?: unknown } }>('/api/admin/site', async (req, reply) => {
+    if (isTranslating(userOf(req).id, 'site')) return reply.code(409).send({ message: LOCKED })
     const title = String(req.body?.site_title ?? '').trim()
     const sub = String(req.body?.site_sub_title ?? '').trim()
     const view = String(req.body?.home_view ?? '')
@@ -753,6 +758,7 @@ app.register(async (admin) => {
   // 분류·기술 이름의 번역. 저장은 한 언어씩: {lang, names: {선택지 id: 이름}} (빈 이름이면 그 번역을 지운다)
   admin.get('/api/admin/options/names', async (req) => optionNames(userOf(req).id))
   admin.put<{ Body: { lang?: unknown; names?: unknown } }>('/api/admin/options/names', async (req, reply) => {
+    if (isTranslating(userOf(req).id, 'option')) return reply.code(409).send({ message: LOCKED })
     const lang = req.body?.lang as TrLang, raw = req.body?.names
     if (!TR_LANGS.includes(lang) || !raw || typeof raw !== 'object') return reply.code(400).send({ message: '번역을 읽을 수 없어요' })
     const list = Object.entries(raw).map(([id, name]) => ({ id: Number(id), name: String(name ?? '').trim() }))
@@ -776,6 +782,7 @@ app.register(async (admin) => {
   // 목록에서만 지운다. 이미 고른 포트폴리오에는 그대로 남고, 같은 이름을 다시 추가하면 되살아난다
   admin.delete<{ Params: { id: string } }>('/api/admin/options/:id', async (req, reply) => {
     if (!/^\d{1,15}$/.test(req.params.id)) return reply.code(404).send({ message: '선택지가 없어요' })
+    if (isTranslating(userOf(req).id, 'option', req.params.id)) return reply.code(409).send({ message: LOCKED })
     const r = await pool.query('UPDATE options SET deleted = true, deleted_at = now(), deleted_by = $2 WHERE id = $1 AND created_by = $2 AND NOT deleted', [req.params.id, userOf(req).id])
     if (!r.rowCount) return reply.code(404).send({ message: '선택지가 없어요' })
     return { ok: true }
@@ -789,6 +796,7 @@ app.register(async (admin) => {
   admin.post<{ Body: { id?: unknown; title?: unknown; sub_title?: unknown; project_ids?: unknown; translations?: unknown } }>('/api/admin/groups', async (req, reply) => {
     const b = req.body ?? {}
     const id = Number(b.id ?? 0)
+    if (isTranslating(userOf(req).id, 'group', id)) return reply.code(409).send({ message: LOCKED })
     const title = String(b.title ?? '').trim(), sub = String(b.sub_title ?? '').trim()
     const ids: unknown[] = Array.isArray(b.project_ids) ? b.project_ids : []
     const isId = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0
@@ -809,6 +817,7 @@ app.register(async (admin) => {
 
   // 그룹만 지운다. 묶여 있던 포트폴리오는 그대로 남는다
   admin.delete<{ Params: { id: string } }>('/api/admin/groups/:id', async (req, reply) => {
+    if (isTranslating(userOf(req).id, 'group', req.params.id)) return reply.code(409).send({ message: LOCKED })
     if (!/^\d{1,15}$/.test(req.params.id) || !(await deleteGroup(userOf(req).id, req.params.id))) return reply.code(404).send({ message: '그룹이 없어요' })
     invalidate()
     return { ok: true }

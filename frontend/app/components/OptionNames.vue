@@ -5,6 +5,7 @@ import type { OptionKind, Options, TrLang } from '~~/shared/types'
 
 const props = defineProps<{ options: Options; handleAuth: (e: unknown) => boolean }>()
 const emit = defineEmits<{ changed: [] }>()
+const { lockOf } = useTranslating()
 
 type Names = Record<TrLang, Record<number, string>>
 const blank = (): Names => ({ en: {}, de: {}, ja: {}, zh: {} })
@@ -57,7 +58,7 @@ async function save() {
   <section class="ad-section" aria-labelledby="names-title">
     <h2 id="names-title">분류·기술 이름 번역</h2>
     <p v-if="!all.length" class="ad-trash__empty">포트폴리오 폼에서 분류나 기술을 추가하면 여기에서 번역할 수 있어요.</p>
-    <form v-else class="ad-card ad-stack" @submit.prevent="save" @input="state.saved = false">
+    <form v-else class="ad-card ad-stack" v-bind="lockOf('option')" @submit.prevent="save" @input="state.saved = false">
       <div class="ad-langbar"><LangTabs v-model="lang" :langs="TR_LANGS" :states="states" label="번역할 언어" /><small class="ad-muted">비워 두면 영어, 그것도 없으면 원래 이름으로 보여요.</small></div>
       <fieldset v-for="k in kinds" :key="k.kind" class="ad-names">
         <legend>{{ k.label }}</legend>

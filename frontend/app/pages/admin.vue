@@ -109,6 +109,7 @@ const ordered = ref<Item[]>([])
 const listRef = ref<{ $el: HTMLElement } | null>(null)
 const listEl = computed(() => listRef.value?.$el ?? null)
 const saved = reactive({ saving: false, message: '' })
+const { lockOf } = useTranslating()
 const { drag, onDown, onKey: onRowKey, onClick: onRowClick } = useRowDrag({ list: () => listEl.value, items: ordered, busy: () => saved.saving, save: () => saveOrder() })
 watch(projects, (v) => { if (!drag.id) ordered.value = [...v] }, { immediate: true })
 function onRowDown(e: PointerEvent, id: number) {
@@ -551,7 +552,7 @@ async function selectTab(value: string, keyboard: boolean) {
               :aria-label="ordered.length > 1 ? `${p.title}. 위아래 화살표로 순서를 바꿀 수 있어요` : undefined"
               @pointerdown="onRowDown($event, p.id)" @keydown="onRowKey($event, p.id)" @click.capture="onRowClick" @dragstart.prevent"
             >
-              <div class="ad-row">
+              <div class="ad-row" v-bind="lockOf('portfolio', p.id)">
                 <img :src="p.thumbnail" alt="" width="96" height="60" draggable="false">
                 <div class="ad-list__text">
                   <NuxtLink v-if="p.active" :to="`${home}/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
@@ -575,7 +576,7 @@ async function selectTab(value: string, keyboard: boolean) {
                     <TransitionGroup name="ad-move" tag="div" class="ad-logs__list">
                       <div v-for="l in logCards" :key="l.id" class="ad-log" :class="{ 'is-open': logState.editing === l.id, 'ad-log--new': l.id === NEW_LOG, 'is-off': (l as LogItem).active === false }">
                         <Transition name="ad-unfold" mode="out-in">
-                          <form v-if="logState.editing === l.id" class="ad-log__form" @submit.prevent="saveLog">
+                          <form v-if="logState.editing === l.id" class="ad-log__form" v-bind="lockOf('log', l.id)" @submit.prevent="saveLog">
                             <div class="ad-log__formin ad-grid">
                               <div class="ad-full ad-langbar"><LangTabs v-model="logLang" :states="fillStates(LOG_FIELDS, logForm, logForm.tr)" /></div>
                               <label class="ad-field"><span>제목 <em v-if="logLang === 'ko'">필수</em></span><input v-model="logText.title" maxlength="120" :required="logLang === 'ko'" :placeholder="logLang === 'ko' ? undefined : logForm.title"></label>
@@ -590,7 +591,7 @@ async function selectTab(value: string, keyboard: boolean) {
                             </div>
                           </form>
                           <button v-else-if="l.id === NEW_LOG" type="button" class="ad-log__add" @click="openLogForm()"><Icon name="plus" /><span class="sr-only">작업 일지 추가</span></button>
-                          <div v-else class="ad-log__row">
+                          <div v-else class="ad-log__row" v-bind="lockOf('log', l.id)">
                             <div class="ad-log__text">
                               <time :datetime="l.target_date">{{ logDate(l.target_date ?? '') }}</time>
                               <strong>{{ l.title }}<span v-if="!(l as LogItem).active" class="ad-off">비활성</span></strong>
@@ -622,7 +623,7 @@ async function selectTab(value: string, keyboard: boolean) {
           <p v-if="formState.saved" class="ad-ok" role="status">
             저장했어요. <NuxtLink :to="`${home}/${formState.saved}`">사이트에서 보기</NuxtLink>
           </p>
-          <form class="ad-card ad-grid" @submit.prevent="save">
+          <form class="ad-card ad-grid" v-bind="form.id ? lockOf('portfolio', form.id) : {}" @submit.prevent="save">
             <div class="ad-full ad-langbar"><LangTabs v-model="formLang" :states="fillStates(POST_FIELDS, form, form.tr)" /><small class="ad-muted">제목, 부제, README를 언어마다 넣어요. 비운 칸은 영어, 그것도 없으면 한국어로 보여요.</small></div>
             <div class="ad-field ad-thumb">
               <span>썸네일 <em v-if="!thumbSaved">필수</em></span>
@@ -706,7 +707,7 @@ async function selectTab(value: string, keyboard: boolean) {
       <div v-show="tab === 'site'" id="ad-panel-site" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-site">
         <section class="ad-section" aria-labelledby="profile-title">
           <h2 id="profile-title">메인 화면 설정</h2>
-          <form class="ad-card ad-grid" @submit.prevent="saveProfile">
+          <form class="ad-card ad-grid" v-bind="lockOf('site')" @submit.prevent="saveProfile">
             <div class="ad-full ad-langbar"><LangTabs v-model="siteLang" :states="fillStates(SITE_FIELDS, titles, titles.tr)" /></div>
             <label class="ad-field"><span>제목</span><input v-model="siteText.site_title" maxlength="40" :placeholder="siteLang !== 'ko' && titles.site_title || '포트폴리오'" :required="siteLang === 'ko'"></label>
             <label class="ad-field"><span>부제</span><input v-model="siteText.site_sub_title" maxlength="120" :placeholder="siteLang !== 'ko' && titles.site_sub_title || `${me.name}의 작업물`"></label>
@@ -946,6 +947,13 @@ a.ad-list__title:hover { color: var(--blue-700); }
 .ad-list__text .ad-muted { font-size: 0.875rem; }
 .ad-list__actions { display: flex; gap: 2px; flex: none; }
 /* 비활성 항목: 자리는 그대로 두고 흐리게, 제목 옆에 회색 표시 */
+/* 자동 번역이 번역하는 동안: 흐리게 하고 가운데에 알림을 띄운다. 누르지 못하게 inert 와 함께 붙인다 (useTranslating) */
+.ad-locked { position: relative; }
+.ad-locked > * { filter: blur(2px); opacity: 0.5; transition: filter 0.2s, opacity 0.2s; }
+.ad-locked::after { content: '번역하는 중이라 잠겨 있어요'; position: absolute; inset: 0; z-index: 1; width: max-content; max-width: calc(100% - 24px); height: max-content; margin: auto; padding: 6px 14px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 0.8125rem; font-weight: 600; text-align: center; }
+/* 폼은 길어서 가운데가 화면 밖일 수 있다. 알림을 위쪽에 둔다 */
+form.ad-locked::after { inset: 40px 0 auto; margin: 0 auto; }
+@media (prefers-reduced-motion: reduce) { .ad-locked > * { transition: none; } }
 .ad-off { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--gray-200); color: var(--gray-700); font-size: 0.75rem; font-weight: 600; vertical-align: 1px; }
 .ad-list li.is-off > .ad-row img, .ad-list li.is-off > .ad-row .ad-list__text { opacity: 0.5; }
 .ad-log.is-off .ad-log__text { opacity: 0.55; }

@@ -109,8 +109,8 @@ export interface VisitStats { days: string[]; all: VisitCount; insta: VisitCount
 
 /** 등록한 Claude API 키에서 화면에 보여 줄 것. 키 자체는 서버 밖으로 나오지 않는다 */
 export interface ApiKeyInfo { hint: string; created_at: string }
-/** 자동 번역의 진행 상태 (칸 수). rest 는 한 번에 하는 한도를 넘어 남은 칸 */
-export interface TranslateJob { running: boolean; total: number; done: number; failed: number; rest: number; error: string }
+/** 자동 번역의 진행 상태 (칸 수). rest 는 한 번에 하는 한도를 넘어 남은 칸. locked 는 지금 번역하고 있어 잠긴 것 ('종류:id') */
+export interface TranslateJob { running: boolean; total: number; done: number; failed: number; rest: number; error: string; locked: string[] }
 /** 자동 번역의 항목('종류:칸') 하나와 언어마다 비어 있는 칸 수 */
 export interface TranslateCount { part: string; empty: Record<TrLang, number> }
 

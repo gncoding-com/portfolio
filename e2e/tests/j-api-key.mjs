@@ -113,4 +113,36 @@ export default { key: 'J', name: '관리 화면: API 키와 자동 번역', test
       await p.setViewportSize({ width: 375, height: 800 }); await p.reload(); await q.click(); await box('독일어').waitFor(); await noSideScroll(p, '375px'); await t.shot(p, '휴대폰'); await c.delete(`/api/admin/projects/${id}`); await c.delete(`/api/admin/trash/projects/${id}`)
     }); reset()
   } },
+  { id: 'J07', writes: true, title: '번역하는 동안 잠그기', expect: '자동 번역이 돌고 있는 글은 목록과 수정 폼이 흐려지고 "번역하는 중이라 잠겨 있어요"가 뜨며 누를 수 없다. 서버도 그 글을 고치거나 지우는 요청을 거절한다. 번역 대상이 아닌 글은 그대로 고칠 수 있고, 번역이 끝나거나 멈추면 잠금이 풀린다', async run(t) {
+    reset(); sql("UPDATE users SET translate_off = '{}'"); const c = await login('other@example.com'); let id, plain
+    try {
+      await fakeClaude(async (s) => {
+        await must(put(c, KEY)); const o = (await must(c.get('/api/admin/options'))).category[0].id, thumb = await picture('ai', '#2272eb')
+        const body = (title) => projectForm({ title, readme: Array.from({ length: 200 }, (_, i) => `문단 ${i}`).join('\n\n'), options: { category: [o] }, thumb })
+        id = (await must(c.post('/api/admin/projects', await body('잠글 글')))).id; plain = (await must(c.post('/api/admin/projects', await projectForm({ title: 'Plain post', readme: 'plain', options: { category: [o] }, thumb })))).id
+        for (const l of ['en', 'de', 'ja', 'zh']) sql(`INSERT INTO portfolio_translations (portfolio_id, lang, title) VALUES (${plain}, '${l}', 'Plain post') ON CONFLICT DO NOTHING`)
+        const job = async () => (await must(c.get('/api/admin/auto-translate/job'))).job, key = `portfolio:${id}`
+        const p = await t.admin(await t.page({ login: c.cookie })), row = (name) => p.locator('.ad-list > li', { hasText: name }).locator('.ad-row'), form = p.locator('#ad-panel-projects form.ad-card')
+        await row('잠글 글').getByRole('button', { name: '수정' }).click(); await until(async () => (await p.locator('#form-title').innerText()).includes('잠글 글'), '수정 폼이 열림')
+        eq([await row('잠글 글').getAttribute('inert'), await form.getAttribute('inert')], [null, null], '번역하기 전에는 잠겨 있지 않음')
+        s.wait = 700
+        await t.burst(p, '잠기는 모습', async () => { await auto(p).click(); await p.locator('.ad-row.ad-locked').first().waitFor() }, { ms: 1200 })
+        ok((await job()).locked.includes(key), `잠긴 것: ${(await job()).locked}`); ok(!(await job()).locked.includes(`portfolio:${plain}`), '번역할 것이 없는 글도 잠김')
+        ok(await row('잠글 글').evaluate((e) => e.classList.contains('ad-locked') && e.inert && getComputedStyle(e.firstElementChild).filter.includes('blur')), '목록의 글이 흐려지고 잠김')
+        ok(await form.evaluate((e) => e.classList.contains('ad-locked') && e.inert), '열어 둔 수정 폼이 잠김'); eq(await row('Plain post').getAttribute('inert'), null, '다른 글은 그대로')
+        ok(/잠겨 있어요/.test(await row('잠글 글').evaluate((e) => getComputedStyle(e, '::after').content)), '잠금 알림'); await t.shot(p, '잠긴 목록'); await form.scrollIntoViewIfNeeded(); await t.shot(p, '잠긴 수정 폼')
+        // 서버: 번역 중인 글은 고치거나 지울 수 없고, 다른 글은 된다
+        const edit = async () => c.post('/api/admin/projects', await projectForm({ id, title: '잠글 글 고침', readme: '고친 본문', options: { category: [o] } }))
+        let r = await edit(); eq(r.status, 409, '번역 중인 글 고치기'); ok(r.data.message.includes('번역하는 중'), '안내 문구'); eq((await c.delete(`/api/admin/projects/${id}`)).status, 409, '번역 중인 글 지우기')
+        await must(c.post('/api/admin/projects', await projectForm({ id: plain, title: 'Plain post 2', readme: 'plain', options: { category: [o] } }))); eq(sql(`SELECT title FROM portfolios WHERE id = ${id}`), '잠글 글', '거절한 수정이 들어감')
+        // 멈추면 풀린다
+        await p.getByRole('button', { name: '번역 멈추기' }).click(); await auto(p).waitFor(); await until(async () => !await p.locator('.ad-locked').count(), '잠금이 풀림'); eq((await job()).locked, [], '멈춘 뒤 잠긴 것')
+        eq(await row('잠글 글').getAttribute('inert'), null, '멈춘 뒤 목록'); await t.shot(p, '풀린 뒤'); await must(edit()); eq(sql(`SELECT title FROM portfolios WHERE id = ${id}`), '잠글 글 고침', '멈춘 뒤에는 고쳐짐')
+        // 칸이 다 끝난 것은 번역이 도는 중에도 풀린다: 짧은 글은 먼저 끝난다
+        const quick = (await must(c.post('/api/admin/projects', await projectForm({ title: '짧은 글', readme: 'short', options: { category: [o] }, thumb })))).id
+        await must(c.post('/api/admin/projects', await body('긴 글 하나 더'))); s.wait = 300; await must(c.post('/api/admin/auto-translate'))
+        await until(async () => { const j = await job(); return j.running && j.locked.length && !j.locked.includes(`portfolio:${quick}`) && sql(`SELECT count(*) FROM portfolio_translations WHERE portfolio_id = ${quick} AND title <> ''`) === '4' }, '끝난 글은 먼저 풀림'); await must(c.delete('/api/admin/auto-translate')); await done(c)
+      })
+    } finally { for (const { id: x } of (await must(c.get('/api/admin/projects'))).projects ?? []) if (/잠글 글|Plain post|짧은 글|긴 글 하나 더/.test(sql(`SELECT title FROM portfolios WHERE id = ${x}`))) { await c.delete(`/api/admin/projects/${x}`); await c.delete(`/api/admin/trash/projects/${x}`) } reset() }
+  } },
 ] }
