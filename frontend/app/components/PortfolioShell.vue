@@ -11,7 +11,7 @@ const props = defineProps<{ user: string }>() // 닉네임 (/<닉네임>). 사�
 const home = sitePath(props.user)
 const route = useRoute()
 const t = useT()
-const { lang, withLang, fixed } = useLang()
+const { withLang, fixed } = useLang()
 const homeTo = computed(() => ({ path: home, query: withLang() }))
 const router = useRouter()
 const { data } = await usePortfolio(props.user)
@@ -438,7 +438,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </header>
     <!-- 연락처: 그리드에서는 GitHub 과 메일이 한 줄, 리스트로 바뀌면 GitHub 이 메일 아래로 미끄러져 내려간다. 그리드로 돌아갈 때는 다른 요소의 전환이 끝난 뒤(homeFlipping 해제)에 올라간다. 스크롤해도 리스트/그리드 토글과 같은 줄에 붙어 있다 (높이 0인 sticky 줄 안에 띄운다). 인스타그램이 있으면 방문자 수와 메일 사이에 한 줄이 들어가고, 메일과 토글이 같이 그만큼 내려간다 (--row-y) -->
     <div v-if="view === 'gallery'" class="pf-toplinks">
-      <p v-if="!fixed" class="pf-visits" :class="{ 'is-ready': visits }">{{ t('visitors') }} <template v-if="visits">{{ t('today') }} <b>{{ visits.today.toLocaleString(lang) }}</b> · {{ t('total') }} <b>{{ visits.total.toLocaleString(lang) }}</b></template></p>
+      <p v-if="!fixed" class="pf-visits" :class="{ 'is-ready': visits }">{{ t('visitors') }} <template v-if="visits">{{ t('today') }} - <b>{{ visits.today }}</b> / {{ t('total') }} - <b>{{ visits.total }}</b></template></p>
       <nav class="pf-intro__links" :class="{ 'is-pair': profile?.github && profile?.email, 'is-list': homeMode === 'list' || homeFlipping }" :aria-label="t('contact')">
         <a v-if="profile?.instagram" class="pf-intro__insta" :aria-label="profile.instagramId ? `Instagram @${profile.instagramId}` : undefined" :href="profile.instagram" target="_blank" rel="noopener noreferrer"><Icon name="instagram" />{{ profile.instagramId ? `@${profile.instagramId}` : 'Instagram' }}</a>
         <CopyMail v-if="profile?.email" :email="profile.email" />

@@ -7,7 +7,7 @@ const ko = {
   projects: '프로젝트',
   projectNames: '프로젝트 이름',
   copied: '복사되었습니다.', copyFailed: '복사하지 못했어요', copyMail: '눌러서 복사',
-  contact: '연락처', visitors: '방문자', today: '오늘', total: '전체',
+  contact: '연락처', visitors: '방문자', today: '오늘', total: '누적',
   empty: '아직 등록된 프로젝트가 없어요.',
   viewMode: '보기 방식',
   list: '리스트',

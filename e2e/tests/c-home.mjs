@@ -93,10 +93,10 @@ export default { key: 'C', name: '메인 화면', tests: [
     near(a.cy, b.cy, 8, '두 줄의 높이')
     await t.shot(p, '상단 고정')
   } },
-  { id: 'C11', prod: true, title: '방문자 수 자리', expect: '인스타그램(없으면 이메일) 바로 위에 "방문자 오늘 n · 전체 n" 이 작게 나온다', async run(t) {
+  { id: 'C11', prod: true, title: '방문자 수 자리', expect: '인스타그램(없으면 이메일) 바로 위에 "방문자 오늘 - n / 누적 - n" 이 작게 나온다', async run(t) {
     const p = await listView(t)
     const v = p.locator('.pf-visits.is-ready'); await v.waitFor()
-    ok(/^방문자 오늘 [\d,]+ · 전체 [\d,]+$/.test((await v.innerText()).replace(/\s+/g, ' ').trim()), await v.innerText())
+    ok(/^방문자 오늘 - \d+ \/ 누적 - \d+$/.test((await v.innerText()).replace(/\s+/g, ' ').trim()), await v.innerText())
     const a = await box(v), m = await box(p.locator('.pf-intro__links a').first())
     ok(a.cy < m.cy && Math.abs(a.x + a.w - m.x - m.w) < 3, '연락처 위에 없음')
     ok(parseFloat(await css(v, 'fontSize')) <= 12, '글자가 작지 않음')
