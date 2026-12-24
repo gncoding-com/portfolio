@@ -1,32 +1,26 @@
 <script setup lang="ts">
-// 본문 아래의 좋아요 버튼과 댓글. 댓글은 가입 없이 ID 와 비밀번호로 쓰고, 고치거나 지울 때 그 비밀번호를 다시 묻는다.
+// 댓글 목록과 쓰는 칸 (CommentsPanel 안). 댓글은 가입 없이 ID 와 비밀번호로 쓰고, 고치거나 지울 때 그 비밀번호를 다시 묻는다.
 // 비밀 댓글은 서버가 내용을 비워 보내고(locked), 쓴 사람이 비밀번호로 열면 그 내용을 이 화면에서만 기억한다.
 // 글 주인이 로그인해 있으면 ID 와 비밀번호 없이 쓰고, 어떤 댓글이든 지울 수 있다. 루트 댓글을 위에 고정하고 끌어서 순서를 정한다.
 import type { PostComment } from '~~/shared/types'
 import { splitTags, taggable } from '~/utils/tags'
 
-const props = defineProps<{ id: number }>()
+const props = defineProps<{ id: number; /** 댓글의 좋아요를 보일지 */ likes: boolean }>()
+const emit = defineEmits<{ count: [n: number] }>()
 const t = useT()
 const { lang } = useLang()
-const store = useReactions()!
-const counts = computed(() => store.of(props.id))
+const root = ref<HTMLElement>()
 const uid = useId()
 
-// ---------- 좋아요 ----------
-const note = reactive({ id: 0, text: '' }) // id 는 댓글, 0 이면 글
+// ---------- 댓글 좋아요 ----------
+const note = reactive({ id: 0, text: '' })
 let timer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(timer))
-/** 글(id 0)이나 댓글의 하트를 누른다. 켜지면 하트에서 폭죽이 터진다 */
-async function onLike(e: MouseEvent, id: number, like: () => Promise<boolean>) {
-  const r = (e.currentTarget as HTMLElement).querySelector('.icon')!.getBoundingClientRect()
+async function onLike(e: MouseEvent, id: number) {
+  const icon = (e.currentTarget as HTMLElement).querySelector('.icon')!
   clearTimeout(timer)
   note.text = ''
-  try {
-    if (!await like() || prefersReducedMotion()) return
-    const fx = createPixelBurst(['#c9e2ff', '#64a8ff', '#3182f6', '#1b64da'])
-    fx.burst(r.left + r.width / 2, r.top + r.height / 2, id ? 0.4 : 0.6)
-    fx.end()
-  } catch (err) {
+  try { if (await likeComment(id)) likeBurst(icon, 0.4) } catch (err) {
     Object.assign(note, { id, text: t(reasonOf(err) === 'limit' ? 'likeLimit' : 'commentFailed') })
     timer = setTimeout(() => { note.text = '' }, 2400)
   }
@@ -69,10 +63,10 @@ async function load() {
   try {
     const r = await $fetch<{ comments: PostComment[]; owner: boolean }>(`/api/posts/${props.id}/comments`)
     list.value = r.comments.map(reveal); pins.value = list.value.filter((c) => c.pinned).map((c) => ({ id: c.id })); owner.value = r.owner; ready.value = true; failed.value = false
-    store.setComments(props.id, count.value)
+    emit('count', count.value)
   } catch { failed.value = true }
 }
-onMounted(() => { if (store.show.value.comments) load() })
+onMounted(load)
 
 const REASONS: Record<string, MessageKey> = { author: 'badId', password: 'badPassword', content: 'badText', taken: 'takenId', limit: 'commentLimit', wrong: 'wrongPassword', blocked: 'blocked' }
 const explain = (e: unknown) => t(REASONS[reasonOf(e)] ?? 'commentFailed')
@@ -100,8 +94,15 @@ async function run(f: { busy: boolean; error: string }, work: () => Promise<unkn
 const send = (f: typeof fresh, parent: number | null) => run(f, async () => {
   const c = await $fetch<PostComment>(`/api/posts/${props.id}/comments`, { method: 'POST', body: { author: f.author, password: f.password, content: f.content, secret: f.secret, website: f.website, parent_id: parent } })
   seen.set(c.id, c.content)
-  if (parent) { fresh.author ||= f.author; open.id = 0 } else Object.assign(f, { password: '', content: '', secret: false })
+  if (parent) { fresh.author ||= f.author; open.id = 0 } else { Object.assign(f, { password: '', content: '', secret: false }); written.value = c.id }
 })
+// 새 댓글은 목록의 끝에 붙으므로 보이는 데까지 내린다
+const written = ref(0)
+watch(list, () => {
+  if (!written.value) return
+  root.value?.querySelector(`.pf-cm[data-id="${written.value}"]`)?.scrollIntoView({ block: 'nearest' })
+  written.value = 0
+}, { flush: 'post' })
 const saveEdit = () => run(open, async () => { 
   const r = await $fetch<{ content: string }>(`/api/comments/${open.id}`, { method: 'PUT', body: { password: open.password, content: open.content, secret: open.secret } })
   seen.set(open.id, r.content); open.id = 0
@@ -151,14 +152,8 @@ const canRemove = (c: PostComment) => owner.value || !c.owner
 </script>
 
 <template>
-  <footer class="pf-react">
-    <p v-if="store.show.value.likes" class="pf-react__like">
-      <button type="button" class="pf-btn pf-like" :class="{ 'is-on': counts?.liked }" :aria-pressed="!!counts?.liked" :disabled="!counts" @click="onLike($event, 0, () => store.like(props.id))"><Icon name="heart" />{{ t('like') }}<b>{{ counts?.likes.toLocaleString(lang) }}</b></button>
-      <span role="status">{{ note.id ? '' : note.text }}</span>
-    </p>
-
-    <section v-if="store.show.value.comments" class="pf-cms" :aria-labelledby="`${uid}-title`">
-      <h2 :id="`${uid}-title`">{{ t('comments') }} <span v-if="ready">{{ count }}</span></h2>
+  <div ref="root" class="pf-cms">
+    <div class="pf-cms__scroll">
       <p v-if="failed && !ready" class="pf-cms__empty" role="status">{{ t('commentFailed') }}</p>
       <p v-else-if="ready && !list.length" class="pf-cms__empty">{{ t('noComments') }}</p>
       <p v-if="pinError" class="pf-cms__error" role="alert">{{ pinError }}</p>
@@ -179,7 +174,7 @@ const canRemove = (c: PostComment) => owner.value || !c.owner
                 <p v-if="m.locked" class="pf-cm__text pf-cm__gone">{{ t('secretText') }}</p>
                 <p v-else class="pf-cm__text"><template v-for="(s, i) in partsOf(m)" :key="i"><template v-if="typeof s === 'string'">{{ s }}</template><button v-else type="button" class="pf-tag" @click="jump(s.id, $event)">@{{ s.author }}</button></template></p>
                 <div class="pf-cm__acts">
-                  <button v-if="store.show.value.likes && !m.locked" type="button" class="pf-cm__like" :class="{ 'is-on': m.liked }" :aria-pressed="m.liked" :aria-label="`${t('like')} ${m.likes}`" @click="onLike($event, m.id, () => likeComment(m.id))"><Icon name="heart" />{{ m.likes.toLocaleString(lang) }}</button>
+                  <button v-if="likes && !m.locked" type="button" class="pf-cm__like" :class="{ 'is-on': m.liked }" :aria-pressed="m.liked" :aria-label="`${t('like')} ${m.likes}`" @click="onLike($event, m.id)"><Icon name="heart" />{{ m.likes.toLocaleString(lang) }}</button>
                   <button v-if="m.locked" type="button" :aria-expanded="open.id === m.id && open.mode === 'open'" @click="toggle(m, 'open', $event)">{{ t('open') }}</button>
                   <button v-else type="button" :aria-expanded="open.id === m.id && open.mode === 'reply'" @click="toggle(m, 'reply', $event)">{{ t('reply') }}</button>
                   <button v-if="canEdit(m)" type="button" :aria-expanded="open.id === m.id && open.mode === 'edit'" @click="toggle(m, 'edit', $event)">{{ t('edit') }}</button>
@@ -208,9 +203,10 @@ const canRemove = (c: PostComment) => owner.value || !c.owner
           </template>
         </li>
       </TransitionGroup>
+    </div>
 
-      <form v-if="ready" class="pf-cmform pf-cmform--new" @submit.prevent="send(fresh, null)">
-        <CommentField v-model="fresh.content" :rows="4" :people="taggable(list, null)" />
+    <form v-if="ready" class="pf-cmform pf-cmform--new" @submit.prevent="send(fresh, null)">
+        <CommentField v-model="fresh.content" up :rows="3" :people="taggable(list, null)" />
         <div class="pf-cmform__row">
           <template v-if="!owner">
             <input v-model="fresh.author" maxlength="20" required autocomplete="off" aria-label="ID" placeholder="ID">
@@ -223,20 +219,12 @@ const canRemove = (c: PostComment) => owner.value || !c.owner
         </div>
         <p v-if="fresh.error" class="pf-cmform__error" role="alert">{{ fresh.error }}</p>
       </form>
-    </section>
-  </footer>
+  </div>
 </template>
 
 <style>
-.pf-react { max-width: 76ch; margin-top: 56px; }
-.pf-react__like { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 0.8125rem; color: var(--ink-3); }
-.pf-like b { font-weight: 700; font-variant-numeric: tabular-nums; }
-.pf-like .icon { width: 18px; height: 18px; }
-.pf-like.is-on { background: var(--blue-50); color: var(--blue-700); }
-.pf-like.is-on .icon { fill: currentColor; }
-.pf-cms { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); }
-.pf-cms h2 { margin: 0; font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.01em; }
-.pf-cms h2 span { color: var(--ink-3); font-weight: 500; font-variant-numeric: tabular-nums; }
+.pf-cms { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pf-cms__scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 16px; }
 .pf-cms__empty { margin: 12px 0 0; font-size: 0.875rem; color: var(--ink-3); }
 .pf-cms__error { margin: 12px 0 0; font-size: 0.8125rem; font-weight: 500; color: var(--red-500); }
 .pf-cms__list { list-style: none; margin: 4px 0 0; padding: 0; }
@@ -278,7 +266,7 @@ const canRemove = (c: PostComment) => owner.value || !c.owner
 .pf-cm__acts button:hover, .pf-cm__acts button[aria-expanded='true'] { color: var(--blue-700); }
 .pf-cm__acts button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 .pf-cmform { position: relative; display: grid; gap: 8px; margin-top: 10px; }
-.pf-cmform--new { margin-top: 20px; }
+.pf-cmform--new { flex: none; margin: 0; padding: 14px 20px 16px; border-top: 1px solid var(--line); }
 .pf-cmform > p { margin: 0; font-size: 0.875rem; }
 .pf-cm header .icon { width: 14px; height: 14px; }
 .pf-cmform__secret { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 4px; font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); cursor: pointer; }
@@ -291,7 +279,7 @@ const canRemove = (c: PostComment) => owner.value || !c.owner
 .pf-cmform :is(textarea, input:not([type='checkbox'])):hover { border-color: var(--gray-400); }
 .pf-cmform :is(textarea, input:not([type='checkbox'])):focus { outline: none; border-color: var(--blue-500); box-shadow: 0 0 0 3px var(--blue-100); }
 .pf-cmform__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pf-cmform__row input:not(.sr-only, [type='checkbox']) { flex: 0 1 160px; min-width: 0; }
+.pf-cmform__row input:not(.sr-only, [type='checkbox']) { flex: 1 1 120px; width: 0; min-width: 0; }
 .pf-cmform__row small { font-size: 0.75rem; color: var(--ink-3); }
 .pf-cmform__row .pf-btn--primary { margin-left: auto; }
 .pf-cmform__row .pf-btn + .pf-btn--primary { margin-left: 0; }

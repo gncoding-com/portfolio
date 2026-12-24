@@ -16,16 +16,18 @@ const ADMIN_LIST = 200
 
 // 공개된 글만: 지우지 않았고 비활성화하지 않은 것
 const LIVE = 'NOT p.deleted AND p.active'
+// 내 글: 관리 화면에서는 비활성화했거나 댓글을 꺼 둔 글의 댓글도 다룬다
+const OWN = (me: string) => `(NOT p.deleted AND p.created_by = ${me}::bigint)`
 // 화면에 나오는 댓글: 지우거나 숨기지 않은 것. 숨긴 댓글에 달린 답글은 함께 숨는다
-const VISIBLE = `NOT c.deleted AND c.active AND NOT EXISTS (SELECT 1 FROM comments h WHERE h.id = c.parent_id AND NOT h.active)`
+export const VISIBLE = `NOT c.deleted AND c.active AND NOT EXISTS (SELECT 1 FROM comments h WHERE h.id = c.parent_id AND NOT h.active)`
 
 export interface Post { id: string; owner: number; show: ReactionShow }
-/** 공개된 글과 그 주인. 없으면 null */
-export async function findPost(id: string): Promise<Post | null> {
+/** 공개된 글과 그 주인. me 를 주면 그 사람의 글은 비활성화했어도 찾는다. 없으면 null */
+export async function findPost(id: string, me: number | null = null): Promise<Post | null> {
   if (!/^\d{1,15}$/.test(id)) return null
   const { rows: [r] } = await pool.query<{ id: string; owner: string; views: boolean; likes: boolean; comments: boolean }>(
     `SELECT p.id, u.id AS owner, u.show_views AS views, u.show_likes AS likes, u.show_comments AS comments
-       FROM portfolios p JOIN users u ON u.id = p.created_by AND NOT u.deleted WHERE p.id = $1 AND ${LIVE}`, [id])
+       FROM portfolios p JOIN users u ON u.id = p.created_by AND NOT u.deleted WHERE p.id = $1 AND (${LIVE} OR ${OWN('$2')})`, [id, me])
   return r ? { id: r.id, owner: Number(r.owner), show: { views: r.views, likes: r.likes, comments: r.comments } } : null
 }
 
@@ -112,10 +114,10 @@ export async function listComments(postId: string, owner: boolean, likes: boolea
   const liked = new Set(mine?.rows.map((r) => r.id))
   return rows.map((r) => ({ ...toComment(r, owner), ...(likes ? { liked: liked.has(r.id) } : { likes: 0 }) }))
 }
-/** 좋아요를 누를 수 있는 댓글인지: 공개된 글에 보이는 댓글이고, 주인이 댓글과 좋아요를 켜 둔 것 */
-export const canLikeComment = async (id: string) => /^\d{1,15}$/.test(id) && !!(await pool.query(
+/** 좋아요를 누를 수 있는 댓글인지: 공개된 글에 보이는 댓글이고, 주인이 댓글과 좋아요를 켜 둔 것. 주인은 언제나 된다 */
+export const canLikeComment = async (id: string, me: number | null) => /^\d{1,15}$/.test(id) && !!(await pool.query(
   `SELECT 1 FROM comments c JOIN portfolios p ON p.id = c.portfolio_id JOIN users u ON u.id = p.created_by AND NOT u.deleted
-    WHERE c.id = $1 AND ${VISIBLE} AND ${LIVE} AND u.show_comments AND u.show_likes`, [id])).rowCount
+    WHERE c.id = $1 AND ${VISIBLE} AND ((${LIVE} AND u.show_comments AND u.show_likes) OR ${OWN('$2')})`, [id, me])).rowCount
 
 export type Writer = { userId: number } | { author: string; password: string }
 /** 댓글을 쓴다. 답글은 한 단계까지라, 답글에 단 답글은 같은 댓글 아래에 놓인다. 비밀 댓글에 단 답글은 늘 비밀이다. 답글을 달 댓글이 없으면 null */
@@ -136,7 +138,7 @@ export async function unlockComment(id: string, me: number | null, password: str
   if (!/^\d{1,15}$/.test(id)) return 'missing'
   const { rows: [r] } = await pool.query<{ created_by: string | null; owner: string }>(
     `SELECT c.created_by, p.created_by AS owner FROM comments c JOIN portfolios p ON p.id = c.portfolio_id JOIN users u ON u.id = p.created_by
-      WHERE c.id = $1 AND ${VISIBLE} AND ${LIVE} AND u.show_comments`, [id])
+      WHERE c.id = $1 AND ${VISIBLE} AND ((${LIVE} AND u.show_comments) OR ${OWN('$2')})`, [id, me])
   if (!r) return 'missing'
   if (me !== null && me === Number(to === 'delete' ? r.owner : r.created_by)) return 'ok'
   if (Number(await redis.get(wrongKey(ip))) >= WRONG_LIMIT) return 'blocked'

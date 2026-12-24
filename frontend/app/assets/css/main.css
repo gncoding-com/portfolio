@@ -33,6 +33,7 @@
   --accent-tint: var(--blue-50);
   --quint: cubic-bezier(0.22, 1, 0.36, 1);
   --list-w: 240px;
+  --cms-w: 380px;
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
@@ -233,7 +234,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf-reel__cap { display: none; }
 /* 그룹 배지: 썸네일 왼쪽 위. 리스트와 그리드에서 같다 */
 .pf-reel__thumb { position: relative; }
-.pf-reel__group { position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; gap: 5px; max-width: calc(100% - 20px); height: 26px; padding: 0 9px 0 7px; border-radius: var(--r-sm); background: var(--surface); color: var(--gray-800); box-shadow: var(--shadow-1); font-size: 0.75rem; font-weight: 600; line-height: 1; }
+.pf-reel__group { position: absolute; left: 10px; top: 10px; display: inline-flex; align-items: center; gap: 5px; max-width: calc(100% - 62px); height: 26px; padding: 0 9px 0 7px; border-radius: var(--r-sm); background: var(--surface); color: var(--gray-800); box-shadow: var(--shadow-1); font-size: 0.75rem; font-weight: 600; line-height: 1; }
 .pf-reel__group .icon { flex: none; width: 14px; height: 14px; color: var(--blue-500); }
 .pf-reel__group b { font-weight: inherit; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -352,6 +353,8 @@ body:has(.pf--gallery) { background: var(--surface); }
 /* 상세 무대: 메인 창 하나 + 배지(GitHub, README 또는 화면) */
 .pf-stagewrap { display: flex; flex-direction: column; height: 100%; }
 .pf-stage { position: relative; flex: 1; min-height: 0; }
+/* 댓글 창이 열리면 그만큼 자리를 내준다. 좁은 화면에서는 위에 겹친다 */
+@media (min-width: 1100px) { .pf.has-comments .pf-detail { padding-right: calc(var(--cms-w) + 32px); } }
 .pf-stage__badge { position: absolute; z-index: 10; }
 
 /* 배지 공통: 흰 바탕에 파란 아이콘. 색이 아니라 아이콘과 글자로 구분한다 */
@@ -381,6 +384,12 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-stage.is-placed .pf-badge:not(.is-dragging) { transition: box-shadow 0.2s ease, color 0.2s ease, transform 0.16s var(--quint), top 0.3s var(--quint), right 0.3s var(--quint); }
 .pf-stage .pf-badge.is-dragging { z-index: 11; transform: scale(1.04); transition: box-shadow 0.2s ease; color: var(--blue-700); box-shadow: var(--shadow-2), inset 0 0 0 1.5px var(--blue-500); }
 .pf-stage .pf-badge:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 2px; }
+/* 좋아요와 댓글: 배지 한 칸(116px)을 둘로 나눈 아이콘 배지 */
+.pf-minis { display: flex; justify-content: flex-end; gap: 8px; width: 116px; }
+.pf-minis .pf-badge { width: 54px; }
+.pf-minis .icon { width: 18px; height: 18px; }
+.pf-minis.is-dragging { z-index: 11; }
+.pf-stage.is-placed .pf-minis:not(.is-dragging) { transition: top 0.3s var(--quint), right 0.3s var(--quint); }
 /* 마우스를 올리면 살짝 흔들린다 (끄는 중에는 멈춘다). transform 과 겹치지 않게 rotate 속성을 쓴다 */
 @keyframes pf-wiggle { 0%, 100% { rotate: 0deg; } 20% { rotate: -5deg; } 45% { rotate: 4deg; } 70% { rotate: -2.5deg; } 88% { rotate: 1deg; } }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {

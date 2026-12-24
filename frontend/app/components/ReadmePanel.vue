@@ -3,7 +3,6 @@ import type { Project } from '~~/shared/types'
 
 const props = defineProps<{ project: Project }>()
 const t = useT()
-const reactions = useReactions()
 
 const links = computed(() => [
   props.project.links.demo && { key: 'demo', href: props.project.links.demo, label: t('site'), icon: 'external' as const },
@@ -47,7 +46,5 @@ watch(() => props.project.html, () => nextTick(drawMermaid))
     </div>
 
     <HtmlBody :html="project.html" :framed="project.framed" :scripted="project.scripted" :title="project.title" />
-    <!-- 관리 화면의 미리보기와 정적 사이트에는 없다 -->
-    <PostReactions v-if="reactions" :id="project.id" />
   </div>
 </template>

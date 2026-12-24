@@ -59,7 +59,7 @@ async function doLogout() {
 
 // ---------- 목록 ----------
 // 내가 만든 것만 나온다. 공개 화면에서 숨긴 비활성 항목도 자리 그대로 보인다.
-interface AdminItem { id: number; slug: string; title: string; summary: string; categories: string[]; thumbnail: string; active: boolean }
+interface AdminItem { id: number; slug: string; title: string; summary: string; categories: string[]; thumbnail: string; active: boolean; likes: number; comments: number }
 const adminList = ref<AdminItem[]>([])
 const projects = computed(() => adminList.value)
 async function refreshSite() {
@@ -444,6 +444,11 @@ const tabs = computed(() => [
 const route = useRoute()
 const router = useRouter()
 const tab = computed(() => tabs.value.find((t) => t.value === route.query.tab)?.value ?? 'projects')
+// 목록의 '댓글': 상세 화면과 같은 댓글 창을 오른쪽에 띄운다. 다른 탭으로 가면 닫는다
+const commentsFor = ref(0)
+const commentsPost = computed(() => (me.value && tab.value === 'projects' && projects.value.find((p) => p.id === commentsFor.value)) || null)
+watch(() => tab.value, () => { commentsFor.value = 0 })
+function onCommentCount(id: number, n: number) { const p = projects.value.find((x) => x.id === id); if (p) p.comments = n }
 const tabsEl = ref<{ $el: HTMLElement }>()
 async function selectTab(value: string, keyboard: boolean) {
   if (value === tab.value) return
@@ -456,7 +461,7 @@ async function selectTab(value: string, keyboard: boolean) {
 </script>
 
 <template>
-  <div class="ad">
+  <div class="ad" :class="{ 'has-comments': commentsPost }">
     <header class="ad-top">
       <NuxtLink v-if="me" :to="home" class="ad-top__home">← 내 사이트 <span class="ad-muted">/{{ me.name }}</span></NuxtLink>
       <span v-else />
@@ -520,9 +525,11 @@ async function selectTab(value: string, keyboard: boolean) {
                   <NuxtLink v-if="p.active" :to="`${home}/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
                   <span v-else class="ad-list__title">{{ p.title }}<span class="ad-off">비활성</span></span>
                   <span class="ad-muted">{{ p.categories.join(', ') }}<template v-if="p.summary"> · {{ p.summary }}</template></span>
+                  <PostCounts :id="p.id" :counts="p" />
                 </div>
                 <div class="ad-list__actions">
                   <button type="button" class="pf-btn" :aria-label="`${p.title} 미리보기`" @click="previewProject(p.id)"><Icon name="doc" />미리보기</button>
+                  <button type="button" class="pf-btn" :class="{ 'is-on': commentsFor === p.id }" :aria-expanded="commentsFor === p.id" :aria-label="`${p.title} 댓글`" @click="commentsFor = commentsFor === p.id ? 0 : p.id"><Icon name="comment" />댓글</button>
                   <button type="button" class="pf-btn" @click="edit(p.id)"><Icon name="edit" />수정</button>
                   <button type="button" class="pf-btn" :disabled="activeBusy === `projects-${p.id}`" :aria-label="`${p.title} ${p.active ? '비활성화' : '활성화'}`" @click="setActive('projects', p.id, !p.active)"><Icon :name="p.active ? 'eye-off' : 'eye'" />{{ p.active ? '비활성화' : '활성화' }}</button>
                   <button type="button" class="pf-btn ad-danger" :aria-label="`${p.title} 삭제`" @click="remove(p.id, p.title)"><Icon name="trash" />삭제</button>
@@ -742,12 +749,18 @@ async function selectTab(value: string, keyboard: boolean) {
       </div>
     </main>
 
+    <Transition name="pf-cmspanel">
+      <CommentsPanel v-if="commentsPost" :id="commentsPost.id" :title="commentsPost.title" likes @close="commentsFor = 0" @count="onCommentCount(commentsPost.id, $event)" />
+    </Transition>
     <PreviewModal v-if="preview.open" :kind="preview.kind" :post="preview.post" :draft="preview.draft" :error="preview.error" :lang="preview.lang" @close="closePreview" />
   </div>
 </template>
 
 <style>
 .ad { min-height: 100dvh; padding: 0 clamp(16px, 4vw, 48px) 96px; }
+.ad.has-comments { padding-right: calc(var(--cms-w) + 32px); }
+/* 가운데 1040px 의 오른쪽이 댓글 창보다 넓으면 옮기지 않는다 */
+@media (min-width: 1900px), (max-width: 1099px) { .ad.has-comments { padding-right: clamp(16px, 4vw, 48px); } }
 .ad-top { gap: 12px; display: flex; justify-content: space-between; align-items: center; height: 64px; max-width: 1040px; margin: 0 auto; }
 .ad-top__home { color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 0.9375rem; transition: color 0.2s var(--quint); }
 .ad-top__home:hover { color: var(--blue-700); }

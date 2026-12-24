@@ -3,6 +3,7 @@
 // 배지(또는 왼쪽 목록의 토글)를 누르면 메인 창이 지니처럼 배지 자리로 빨려 들어가고, 배지였던 쪽이 거꾸로 흘러나와 메인이 된다.
 // 배지(GitHub, README/화면, 작업일지, 연관)는 모두 배지 자체를 끌어서 옮길 수 있고, 서로 겹치지 않는다. 끌지 않고 누르면 원래 동작(링크 열기, 전환)을 한다.
 // 작업일지 배지를 누르면 무대 위에 가로로 긴 카드 줄이 열리고, 카드를 누르면 그 일지가 메인 자리에 뜬다.
+// 좋아요와 댓글은 배지 반쪽 크기의 아이콘 두 개가 한 칸에 나란히 서고, 함께 끌린다. 댓글을 누르면 화면 오른쪽에 댓글 창이 열린다 (PortfolioShell).
 // 연관 배지를 누르면 같은 그룹에 묶인 프로젝트가 (작업일지 줄 아래에) 가로로 나열되고, 누르면 그 프로젝트의 상세로 간다.
 import { gsap } from 'gsap'
 import type { RouteLocationRaw } from 'vue-router'
@@ -20,6 +21,10 @@ const emit = defineEmits<{ swap: [] }>()
 const t = useT()
 // 프로젝트를 옮기면 이 컴포넌트는 새로 그려지므로, 연관 줄을 펼쳤는지는 부모가 들고 있는다
 const relatedOpen = defineModel<boolean>('relatedOpen', { required: true })
+const commentsOpen = defineModel<boolean>('commentsOpen', { required: true })
+const reactions = useReactions() // 정적 사이트에는 없다
+const canLike = computed(() => !!reactions?.show.value.likes)
+const canComment = computed(() => !!reactions?.show.value.comments)
 
 const hasSite = computed(() => props.project.embed !== 'none')
 const isSite = computed(() => props.project.embed === 'iframe') // 화면 쪽이 사이트인지 썸네일인지
@@ -37,26 +42,27 @@ const siteEl = ref<HTMLElement>()
 const paneEl = (p: Pane) => (p === 'readme' ? readmeEl.value : siteEl.value)
 
 // ---------- 배지 자리 ----------
-type BadgeId = 'gh' | 'pill' | 'log' | 'rel'
-const BADGES: BadgeId[] = ['gh', 'pill', 'log', 'rel']
+type BadgeId = 'gh' | 'pill' | 'log' | 'rel' | 'react'
+const BADGES: BadgeId[] = ['gh', 'pill', 'log', 'rel', 'react']
 // 저장 키의 숫자는 기본 배치가 바뀔 때 올린다 (예전 배치에서 저장된 자리를 버리기 위해)
-const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos:3', pill: 'pf:pill-pos:3', log: 'pf:log-pos:3', rel: 'pf:rel-pos:3' }
+const POS_KEY: Record<BadgeId, string> = { gh: 'pf:gh-pos:3', pill: 'pf:pill-pos:3', log: 'pf:log-pos:3', rel: 'pf:rel-pos:3', react: 'pf:react-pos:3' }
 const GAP = 12
 const PILL_W = 116 // 배지는 모두 같은 크기
 const PILL_H = 40
 const stageSize = reactive({ w: 0, h: 0 })
-// 우측 상단 기준. 기본값: 오른쪽 끝에 세로 한 줄 (GitHub, README/화면, 작업일지, 연관 순서. 없는 배지의 칸은 비우지 않고 당긴다)
+// 우측 상단 기준. 기본값: 오른쪽 끝에 세로 한 줄 (GitHub, README/화면, 작업일지, 연관, 좋아요와 댓글 순서. 없는 배지의 칸은 비우지 않고 당긴다)
 const pos = reactive<Record<BadgeId, { right: number; top: number }>>({
   gh: { right: GAP, top: GAP },
   pill: { right: GAP, top: GAP * 2 + PILL_H },
   log: { right: GAP, top: GAP * 3 + PILL_H * 2 },
   rel: { right: GAP, top: GAP * 4 + PILL_H * 3 },
+  react: { right: GAP, top: GAP * 5 + PILL_H * 4 },
 })
 // 끌어서 자리를 정한 배지. 나머지는 기본 줄에 선다
-const custom = reactive<Record<BadgeId, boolean>>({ gh: false, pill: false, log: false, rel: false })
+const custom = reactive<Record<BadgeId, boolean>>({ gh: false, pill: false, log: false, rel: false, react: false })
 const placed = ref(false)
 const logs = computed(() => props.project.logs ?? [])
-const exists = (id: BadgeId) => ({ gh: !!props.project.links.github, pill: !!pillOf.value, log: logs.value.length > 0, rel: props.related.length > 0 })[id]
+const exists = (id: BadgeId) => ({ gh: !!props.project.links.github, pill: !!pillOf.value, log: logs.value.length > 0, rel: props.related.length > 0, react: canLike.value || canComment.value })[id]
 
 /** 무대 안에 두고, 다른 배지와 겹치면 덜 움직이는 쪽(아래 또는 왼쪽)으로 밀어낸다 */
 function constrain(id: BadgeId, right: number, top: number) {
@@ -157,7 +163,7 @@ const hits = (a: { right: number; top: number }, b: { right: number; top: number
   Math.abs(a.right - b.right) < PILL_W - 0.5 && Math.abs(a.top - b.top) < PILL_H - 0.5
 /** 끌지 않을 때의 제자리 (일지 닫기 버튼에 밀린 것까지 반영). 끄는 중인 배지는 밀지 않는다 */
 const rest = computed<Record<BadgeId, { right: number; top: number }>>(() => {
-  const out = { gh: { ...pos.gh }, pill: { ...pos.pill }, log: { ...pos.log }, rel: { ...pos.rel } }
+  const out = { gh: { ...pos.gh }, pill: { ...pos.pill }, log: { ...pos.log }, rel: { ...pos.rel }, react: { ...pos.react } }
   if (!activeLog.value) return out
   const done: { right: number; top: number }[] = [CLOSE_SLOT]
   // 위에 있는 배지부터 자리를 잡아야 밀려 내려온 배지가 아래 배지를 다시 밀 수 있다
@@ -177,7 +183,7 @@ const dodge = reactive<Partial<Record<BadgeId, { right: number; top: number }>>>
 // 비켜난 배지가 원래 있던 자리 (그 자리에 놓으면 끌던 배지가 들어갈 곳)
 const dodgeHome: Partial<Record<BadgeId, { right: number; top: number }>> = {}
 const shown = computed<Record<BadgeId, { right: number; top: number }>>(() => ({
-  gh: dodge.gh ?? rest.value.gh, pill: dodge.pill ?? rest.value.pill, log: dodge.log ?? rest.value.log, rel: dodge.rel ?? rest.value.rel,
+  gh: dodge.gh ?? rest.value.gh, pill: dodge.pill ?? rest.value.pill, log: dodge.log ?? rest.value.log, rel: dodge.rel ?? rest.value.rel, react: dodge.react ?? rest.value.react,
 }))
 /** 배지 o 가 비켜날 자리: 왼쪽, 아래, 위, 오른쪽 순서로 무대 안에 있고 다른 배지와 겹치지 않는 첫 칸. 없으면 null */
 function dodgeSpot(o: BadgeId, dragged: BadgeId) {
@@ -258,12 +264,15 @@ function onUp(e: PointerEvent) {
   drag = null
   dragging.value = null
 }
+/** 끌고 난 직후의 클릭이 아닌지 */
+function takeClick() { const ok = !suppressClick; suppressClick = false; return ok }
 /** 끌고 난 직후의 클릭은 막는다 (링크가 열리거나 전환되지 않게) */
 function onBadgeClick(e: MouseEvent, id: BadgeId) {
-  if (suppressClick) { suppressClick = false; e.preventDefault(); return }
+  if (!takeClick()) { e.preventDefault(); return }
   if (id === 'pill') swap()
   if (id === 'log') toggleLogs()
   if (id === 'rel') relatedOpen.value = !relatedOpen.value
+  if (id === 'react') commentsOpen.value = !commentsOpen.value
 }
 function onBadgeKey(e: KeyboardEvent, id: BadgeId) {
   const step = e.shiftKey ? 48 : 16
@@ -507,6 +516,22 @@ function onRowWheel(e: WheelEvent) {
     >
       <Icon name="link" /><span>{{ t('related') }}</span>
     </button>
+
+    <!-- 좋아요와 댓글: 배지 한 칸을 반씩 나눠 쓴다. 어느 쪽을 끌어도 둘이 함께 움직인다 -->
+    <div v-if="canLike || canComment" class="pf-stage__badge pf-minis" :class="{ 'is-dragging': dragging === 'react' }" :style="styleOf('react')">
+      <LikeButton
+        v-if="canLike" :id="project.id" class="pf-badge pf-badge--like" :class="{ 'is-dragging': dragging === 'react' }" :allow="takeClick"
+        @pointerdown="onDown($event, 'react')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onBadgeKey($event, 'react')"
+      />
+      <button
+        v-if="canComment" type="button" class="pf-badge pf-badge--comments" :class="{ 'is-dragging': dragging === 'react', 'is-on': commentsOpen }"
+        :aria-expanded="commentsOpen" :aria-label="`${t('comments')} ${reactions?.of(project.id)?.comments ?? ''}`.trim()" :title="t('comments')"
+        @pointerdown="onDown($event, 'react')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp"
+        @click="onBadgeClick($event, 'react')" @keydown="onBadgeKey($event, 'react')"
+      >
+        <Icon name="comment" />
+      </button>
+    </div>
 
     <!-- 고른 작업일지: 메인 창 위에 겹쳐 뜬다 -->
     <!-- 일지 창: 열고 닫을 때는 바깥 Transition, 일지끼리 넘길 때는 안쪽 Transition 이 필름처럼 가로로 민다.

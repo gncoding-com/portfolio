@@ -10,7 +10,7 @@ import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOp
 import { type FoundImages, cleanImages, loadImage, pullImages, saveImages } from './images.ts'
 import { canStoreKeys, isClaudeKey, isPowerfulKey, keyInfo, loadSecret, readKey, removeKey, saveKey } from './apikeys.ts'
 import { checkKey, countMissing, explain, jobOf, startJob, stopJob } from './autotranslate.ts'
-import { COMMENTS_PER_HOUR, MAX_AUTHOR, MAX_COMMENT, addComment, adminComments, canLikeComment, cleanAuthor, cleanContent, editComment, eraseComment, findPost, hideComment, isTakenName, isVisitor, listComments, mayComment, newVisitor, openComment, orderPins, pinComment, reactionsOf, removeComment, saveShow, seenComments, setLike, unlockComment, viewPost } from './reactions.ts'
+import { COMMENTS_PER_HOUR, MAX_AUTHOR, MAX_COMMENT, VISIBLE, addComment, adminComments, canLikeComment, cleanAuthor, cleanContent, editComment, eraseComment, findPost, hideComment, isTakenName, isVisitor, listComments, mayComment, newVisitor, openComment, orderPins, pinComment, reactionsOf, removeComment, saveShow, seenComments, setLike, unlockComment, viewPost } from './reactions.ts'
 import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
@@ -46,7 +46,9 @@ const DEFAULT_SITE_TITLE = '포트폴리오'
 interface Site { user: string; site: { title: string; subTitle: string; homeView: HomeView; show: ReactionShow }; profile: Profile; projects: Project[] }
 // 사용자별, 언어별 공개 데이터 (열쇠: 사용자 id:언어)
 const cache = new Map<string, Site>()
-const invalidate = () => cache.clear()
+// 읽는 사이에 내용이 바뀌었으면 읽은 것을 캐시에 넣지 않는다 (옛 내용이 다음 저장 때까지 남는다)
+let cacheEpoch = 0
+const invalidate = () => { cacheEpoch++; cache.clear() }
 
 interface LogRow { id: string; portfolio_id: string; title: string; sub_title: string; content: string; readme_type: ReadmeType; target_date: string }
 // target_date 는 날짜만 필요하므로 글자(YYYY-MM-DD)로 꺼낸다 (Date 로 받으면 시간대 때문에 하루가 밀릴 수 있다)
@@ -77,6 +79,7 @@ function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: Proj
 
 /** 닉네임으로 그 사람의 사이트 내용을 고른 언어로 읽는다. 없는 닉네임이면 null (대소문자는 구분하지 않는다) */
 async function loadSite(name: string, lang: Lang): Promise<Site | null> {
+  const epoch = cacheEpoch
   const { rows: [u] } = await pool.query<{ id: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; instagram: string; instagram_id: string; contact_email: string; show_views: boolean; show_likes: boolean; show_comments: boolean }>(
     'SELECT id, name, site_title, site_sub_title, home_view, github, instagram, instagram_id, contact_email, show_views, show_likes, show_comments FROM users WHERE lower(name) = lower($1) AND NOT deleted', [name])
   if (!u) return null
@@ -101,7 +104,7 @@ async function loadSite(name: string, lang: Lang): Promise<Site | null> {
     profile: { github: isUrl(u.github) ? u.github : '', instagram: isUrl(u.instagram) ? u.instagram : '', instagramId: u.instagram_id, email: u.contact_email },
     projects: rows.map((r) => toProject(localize('portfolio', r, trP?.get(Number(r.id)), lang), picked.get(Number(r.id))!, logsOf.get(r.id), groups.get(Number(r.id)))),
   }
-  cache.set(key, site)
+  if (epoch === cacheEpoch) cache.set(key, site)
   return site
 }
 
@@ -157,7 +160,7 @@ app.register(async (open) => {
     if (typeof req.body?.liked !== 'boolean') return reply.code(400).send({ message: 'liked 값이 필요해요' })
     if (!redis.isReady) return reply.code(503).send(NO_REDIS)
     const { id } = req.params
-    if (kind === 'post' ? !(await findPost(id))?.show.likes : !await canLikeComment(id)) return reply.code(404).send(kind === 'post' ? NO_POST : NO_COMMENT)
+    if (kind === 'post' ? !(await findPost(id))?.show.likes : !await canLikeComment(id, await myId(req))) return reply.code(404).send(kind === 'post' ? NO_POST : NO_COMMENT)
     const known = visitorOf(req), visitor = known ?? newVisitor()
     const r = await setLike(kind, id, visitor, req.body.liked, req.ip)
     if (!r) return reply.code(429).send({ message: '오늘은 더 누를 수 없어요', reason: 'limit' })
@@ -169,18 +172,17 @@ app.register(async (open) => {
 
   // owner: 지금 보는 사람이 글 주인인지 (주인은 ID 와 비밀번호 없이 쓴다)
   open.get<{ Params: { id: string } }>('/api/posts/:id/comments', async (req, reply) => {
-    const post = await findPost(req.params.id)
-    if (!post?.show.comments) return reply.code(404).send(NO_POST)
-    const owner = await myId(req) === post.owner
-    return { comments: await listComments(post.id, owner, post.show.likes, visitorOf(req)), owner }
+    const me = await myId(req), post = await findPost(req.params.id, me), owner = !!post && me === post.owner
+    if (!post || !(post.show.comments || owner)) return reply.code(404).send(NO_POST)
+    return { comments: await listComments(post.id, owner, post.show.likes || owner, visitorOf(req)), owner }
   })
 
   // reason 은 화면이 고른 언어로 안내하는 데 쓴다. website 는 사람에게 보이지 않는 칸이라 채워져 있으면 봇이다
   open.post<{ Params: { id: string }; Body: { author?: unknown; password?: unknown; content?: unknown; parent_id?: unknown; secret?: unknown; website?: unknown } }>('/api/posts/:id/comments', async (req, reply) => {
     if (!redis.isReady) return reply.code(503).send(NO_REDIS)
-    const post = await findPost(req.params.id)
-    if (!post?.show.comments) return reply.code(404).send(NO_POST)
-    const b = req.body ?? {}, me = await myId(req), mine = me === post.owner
+    const me = await myId(req), post = await findPost(req.params.id, me), mine = !!post && me === post.owner
+    if (!post || !(post.show.comments || mine)) return reply.code(404).send(NO_POST)
+    const b = req.body ?? {}
     const author = cleanAuthor(b.author), password = String(b.password ?? ''), content = cleanContent(b.content)
     const parent = b.parent_id == null ? null : Number(b.parent_id)
     const bad = (reason: string, message: string, code = 422) => reply.code(code).send({ reason, message })
@@ -411,13 +413,16 @@ app.register(async (admin) => {
 
   admin.get('/api/admin/projects', async (req) => {
     // 관리 화면 목록: 비활성화한 것도 자리 그대로 보여 준다
-    const { rows } = await pool.query<{ id: string; title: string; sub_title: string; updated_at: Date; active: boolean }>(
-      'SELECT id, title, sub_title, updated_at, active FROM portfolios WHERE created_by = $1 AND NOT deleted ORDER BY sort_order, id DESC', [userOf(req).id])
+    const { rows } = await pool.query<{ id: string; title: string; sub_title: string; updated_at: Date; active: boolean; likes: number; comments: number }>(
+      `SELECT p.id, p.title, p.sub_title, p.updated_at, p.active,
+              (SELECT count(*)::int FROM portfolio_likes l WHERE l.portfolio_id = p.id) AS likes,
+              (SELECT count(*)::int FROM comments c WHERE c.portfolio_id = p.id AND ${VISIBLE}) AS comments
+         FROM portfolios p WHERE p.created_by = $1 AND NOT p.deleted ORDER BY p.sort_order, p.id DESC`, [userOf(req).id])
     const picked = await pickedOptions(rows.map((r) => r.id))
     return {
       projects: rows.map((r) => ({
         id: Number(r.id), slug: String(r.id), title: r.title, summary: r.sub_title, categories: names(picked.get(Number(r.id))!.category),
-        thumbnail: `/media/${r.id}/thumbnail?v=${r.updated_at.getTime()}`, active: r.active,
+        thumbnail: `/media/${r.id}/thumbnail?v=${r.updated_at.getTime()}`, active: r.active, likes: r.likes, comments: r.comments,
       })),
     }
   })

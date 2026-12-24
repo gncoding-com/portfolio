@@ -2,7 +2,7 @@
 // 댓글을 쓰는 칸. "@" 를 치면 태그할 수 있는 사람(같은 층의 작성자)이 아래에 나온다. 위아래 화살표와 Enter, 또는 눌러서 고른다.
 import type { Tag } from '~/utils/tags'
 
-const props = defineProps<{ people: Tag[]; rows: number }>()
+const props = defineProps<{ people: Tag[]; rows: number; /** 고르는 목록을 칸 위에 띄운다 (칸이 화면 아래에 있을 때) */ up?: boolean }>()
 const text = defineModel<string>({ required: true })
 const t = useT()
 const uid = useId()
@@ -47,7 +47,7 @@ function onKey(e: KeyboardEvent) {
       aria-autocomplete="list" :aria-controls="options.length ? `${uid}-tags` : undefined" :aria-activedescendant="options.length ? `${uid}-${picked}` : undefined"
       @input="onInput" @click="look" @keyup.left="look" @keyup.right="look" @keydown="onKey" @blur="at = -1"
     />
-    <ul v-if="options.length" :id="`${uid}-tags`" class="pf-cmfield__tags" role="listbox" :aria-label="t('tagList')">
+    <ul v-if="options.length" :id="`${uid}-tags`" class="pf-cmfield__tags" :class="{ 'is-up': up }" role="listbox" :aria-label="t('tagList')">
       <li v-for="(p, i) in options" :id="`${uid}-${i}`" :key="p.id" role="option" :aria-selected="i === picked" @pointerenter="picked = i" @mousedown.prevent @click="choose(p)">@{{ p.author }}</li>
     </ul>
   </div>
@@ -57,6 +57,7 @@ function onKey(e: KeyboardEvent) {
 .pf-cmfield { position: relative; }
 .pf-cmfield textarea { display: block; }
 .pf-cmfield__tags { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 180px; max-width: 100%; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-2); }
+.pf-cmfield__tags.is-up { top: auto; bottom: calc(100% + 4px); }
 .pf-cmfield__tags li { padding: 8px 12px; border-radius: var(--r-sm); font-size: 0.875rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; cursor: pointer; }
 .pf-cmfield__tags li[aria-selected='true'] { background: var(--blue-50); color: var(--blue-700); }
 </style>

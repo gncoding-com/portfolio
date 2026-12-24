@@ -36,9 +36,9 @@ export default { key: 'F', name: '관리 화면: 목록과 휴지통', tests: [
     await p.waitForRequest((r) => r.url().endsWith('/api/admin/system'), { timeout: 7000 })
     await t.tab(p, 'projects'); let n = 0; p.on('request', (r) => { if (r.url().endsWith('/api/admin/system')) n++ }); await p.waitForTimeout(6000); eq(n, 0, '다른 탭에서 읽은 횟수')
   } },
-  { id: 'F03', writes: true, title: '줄의 버튼', expect: '미리보기, 수정, 비활성화, 삭제, 작업 일지 순서이고 테두리와 바탕이 없다. 내 사이트 링크가 있다', async run(t) {
+  { id: 'F03', writes: true, title: '줄의 버튼', expect: '미리보기, 댓글, 수정, 비활성화, 삭제, 작업 일지 순서이고 테두리와 바탕이 없다. 내 사이트 링크가 있다', async run(t) {
     const p = await t.admin(await t.page({ login: t.cookie }))
-    eq((await row(p, '마크다운 글').locator('.ad-row .pf-btn').allTextContents()).map((s) => s.trim()), ['미리보기', '수정', '비활성화', '삭제', '작업 일지'], '버튼')
+    eq((await row(p, '마크다운 글').locator('.ad-row .pf-btn').allTextContents()).map((s) => s.trim()), ['미리보기', '댓글', '수정', '비활성화', '삭제', '작업 일지'], '버튼')
     eq(await css(row(p, '마크다운 글').locator('.pf-btn').first(), 'backgroundColor'), 'rgba(0, 0, 0, 0)', '바탕')
     eq(await p.locator('.ad-top__home').getAttribute('href'), '/Tester', '내 사이트')
   } },

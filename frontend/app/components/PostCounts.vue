@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // 조회수, 좋아요, 댓글 수를 한 줄로 작게. 메인의 카드와 설명, 상세의 제목 아래에 쓴다. 숫자가 오기 전에도 자리는 잡아 둔다.
-const props = defineProps<{ id: number }>()
+const props = defineProps<{ id: number; /** 관리 화면처럼 숫자를 직접 줄 때. 준 것만 보여 준다 */ counts?: { likes: number; comments: number } }>()
 const t = useT()
 const store = useReactions()
 const { lang } = useLang()
 const items = computed(() => {
-  if (!store) return []
-  const on = store.show.value, n = store.of(props.id)
+  if (!store && !props.counts) return []
+  const on = props.counts ? { views: false, likes: true, comments: true } : store!.show.value
+  const n: Partial<Record<'views' | 'likes' | 'comments', number>> | undefined = props.counts ?? store!.of(props.id)
   return ([['views', 'eye', 'views'], ['likes', 'heart', 'like'], ['comments', 'comment', 'comments']] as const)
     .filter(([k]) => on[k]).map(([k, icon, label]) => ({ k, icon, label: t(label), n: n?.[k] }))
 })

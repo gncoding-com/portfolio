@@ -59,6 +59,9 @@ const relatedOpen = computed({
   get: () => !!relatedFor.value && relatedFor.value === current.value?.group?.id,
   set: (open) => { relatedFor.value = open ? current.value?.group?.id ?? 0 : 0 },
 })
+// 상세 오른쪽의 댓글 창. 프로젝트를 옮겨도 열린 채로 새 글의 댓글을 보여 주고, 메인으로 가면 닫는다
+const commentsOpen = ref(false)
+watch(view, (v) => { if (v === 'gallery') commentsOpen.value = false })
 watch([() => current.value?.group?.id, view], ([id, v]) => { if (v === 'gallery' || id !== relatedFor.value) relatedFor.value = 0 })
 
 // 메인 화면: 가운데 썸네일 띠를 스크롤하면 화면 가운데에 가장 가까운 프로젝트가 '지금 보는 프로젝트'가 된다.
@@ -433,7 +436,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-  <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating, 'has-insta': profile?.instagram }]">
+  <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating, 'has-insta': profile?.instagram, 'has-comments': commentsOpen }]">
     <header v-if="view === 'gallery'" class="pf-intro">
       <div class="pf-intro__text">
         <h1 class="pf-intro__name"><DotText :text="siteTitles?.title || t('portfolio')" /></h1>
@@ -468,7 +471,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
       <div class="pf-reel">
         <NuxtLink v-for="p in projects" :key="p.slug" :to="linkTo(p.slug)" class="pf-reel__item" :class="{ 'is-active': p.slug === homeProject?.slug }" :data-slug="p.slug" :aria-label="`${p.title}${p.group ? `, ${p.group.title} ${t('group')}` : ''}, ${t('more')}`">
-          <span class="pf-reel__thumb"><img :src="p.thumbnail" alt="" loading="lazy" decoding="async" width="1600" height="1000"><span v-if="p.group" class="pf-reel__group"><Icon name="link" /><b>{{ p.group.title }}</b></span></span>
+          <span class="pf-reel__thumb"><img :src="p.thumbnail" alt="" loading="lazy" decoding="async" width="1600" height="1000"><span v-if="p.group" class="pf-reel__group"><Icon name="link" /><b>{{ p.group.title }}</b></span><LikeButton v-if="reactions?.show.value.likes" :id="p.id" class="pf-reel__like" /></span>
           <span class="pf-reel__cap"><strong>{{ p.title }}</strong><span>{{ p.summary }}</span><PostCounts :id="p.id" /></span>
         </NuxtLink>
       </div>
@@ -509,8 +512,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
     <main v-if="view === 'detail' && current" ref="detailEl" class="pf-detail">
       <div :key="current.slug" class="pf-detail__inner">
-        <DetailStage :project="current" :main="readmeClosed ? 'site' : 'readme'" @swap="setReadme(!readmeClosed)" :related="related" :link-to="linkTo" v-model:related-open="relatedOpen" />
+        <DetailStage :project="current" :main="readmeClosed ? 'site' : 'readme'" @swap="setReadme(!readmeClosed)" :related="related" :link-to="linkTo" v-model:related-open="relatedOpen" v-model:comments-open="commentsOpen" />
       </div>
     </main>
+    <Transition name="pf-cmspanel">
+      <CommentsPanel
+        v-if="commentsOpen && view === 'detail' && current && reactions" :id="current.id" :title="current.title" :likes="reactions.show.value.likes"
+        @close="commentsOpen = false" @count="reactions.setComments(current.id, $event)"
+      />
+    </Transition>
   </div>
 </template>
