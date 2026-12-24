@@ -436,7 +436,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-  <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating, 'has-insta': profile?.instagram, 'has-comments': commentsOpen }]">
+  <div ref="shell" class="pf" :class="[view === 'detail' ? 'pf--detail' : 'pf--gallery', { 'is-animating': animating, 'has-insta': profile?.instagram }]">
     <header v-if="view === 'gallery'" class="pf-intro">
       <div class="pf-intro__text">
         <h1 class="pf-intro__name"><DotText :text="siteTitles?.title || t('portfolio')" /></h1>

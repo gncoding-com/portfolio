@@ -353,8 +353,6 @@ body:has(.pf--gallery) { background: var(--surface); }
 /* 상세 무대: 메인 창 하나 + 배지(GitHub, README 또는 화면) */
 .pf-stagewrap { display: flex; flex-direction: column; height: 100%; }
 .pf-stage { position: relative; flex: 1; min-height: 0; }
-/* 댓글 창이 열리면 그만큼 자리를 내준다. 좁은 화면에서는 위에 겹친다 */
-@media (min-width: 1100px) { .pf.has-comments .pf-detail { padding-right: calc(var(--cms-w) + 32px); } }
 .pf-stage__badge { position: absolute; z-index: 10; }
 
 /* 배지 공통: 흰 바탕에 파란 아이콘. 색이 아니라 아이콘과 글자로 구분한다 */
