@@ -48,7 +48,7 @@ export default { key: 'E', name: '회원가입과 로그인', tests: [
     await must(a.post('/api/auth/login', { email: 'login@example.com', password: PASSWORD }))
     const p = await t.admin(await t.page({ login: a.cookie }))
     await must(b.post('/api/auth/login', { email: 'login@example.com', password: PASSWORD }))
-    await p.locator('.ad-login').waitFor({ timeout: 9000 }) // 5초마다 읽는 서버 상태가 끊긴 것을 알아챈다
+    await p.locator('.ad-login').waitFor({ timeout: 9000 }) // 5초마다 로그인을 확인한다
     ok((await p.locator('.ad-notice').innerText()).includes('다른 곳에서 로그인'), '안내가 없음')
     await t.shot(p, '로그아웃 안내')
     eq((await a.get('/api/admin/projects')).status, 401, '먼저 로그인한 곳'); eq((await b.get('/api/admin/projects')).status, 200, '나중에 로그인한 곳')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 관리 화면 맨 위의 서버 상태: CPU, RAM, 디스크 사용량. 이 탭을 보고 있는 동안만 5초마다 새로 읽는다.
+// 관리 화면의 서버 상태: CPU, RAM, 디스크 사용량. 화면에 떠 있고 브라우저 탭을 보고 있는 동안만 5초마다 새로 읽는다.
 import type { SystemStatus } from '~~/shared/types'
 
 const props = defineProps<{ handleAuth: (e: unknown) => boolean }>()

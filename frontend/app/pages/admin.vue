@@ -27,6 +27,16 @@ function handleAuth(e: unknown) {
   return true
 }
 
+// 다른 곳에서 로그인해 끊겼는지, 어느 탭에 있든 화면을 보고 있는 동안 5초마다 확인한다
+let watchTimer: ReturnType<typeof setInterval> | undefined
+async function checkLogin() {
+  if (!me.value || document.hidden) return
+  const r = await $fetch<{ user: Me | null; reason?: string }>('/api/auth/me').catch(() => null) // 잠깐 끊긴 것은 넘어간다
+  if (r && !r.user && me.value) handleAuth({ status: 401, data: { reason: r.reason } })
+}
+onMounted(() => { watchTimer = setInterval(checkLogin, 5000); document.addEventListener('visibilitychange', checkLogin) })
+onBeforeUnmount(() => { clearInterval(watchTimer); document.removeEventListener('visibilitychange', checkLogin) })
+
 // ---------- 로그인, 회원가입 ----------
 const AUTH_MODES = [{ value: 'login', label: '로그인' }, { value: 'signup', label: '회원가입' }] as const
 const auth = reactive({ mode: 'login' as 'login' | 'signup', email: '', password: '', confirm: '', name: '', errors: [] as string[], busy: false })
@@ -491,6 +501,29 @@ async function saveProfile() {
     await refreshSite()
   } catch (e) { if (!handleAuth(e)) profileState.errors = errorList(e) } finally { profileState.busy = false }
 }
+
+// ---------- 탭 ----------
+// 고른 탭은 주소(?tab=)에 남겨 새로 고침과 뒤로 가기에도 그대로다. 내용은 숨기기만 해서 입력하던 것이 남는다.
+const tabs = computed(() => [
+  { value: 'projects', label: '포트폴리오', count: projects.value.length },
+  { value: 'groups', label: '그룹' },
+  { value: 'names', label: '이름 번역' },
+  { value: 'site', label: '메인 화면' },
+  { value: 'stats', label: '방문자·서버' },
+  { value: 'trash', label: '휴지통', count: trashCount.value },
+])
+const route = useRoute()
+const router = useRouter()
+const tab = computed(() => tabs.value.find((t) => t.value === route.query.tab)?.value ?? 'projects')
+const tabsEl = ref<{ $el: HTMLElement }>()
+async function selectTab(value: string, keyboard: boolean) {
+  if (value === tab.value) return
+  await router[keyboard ? 'replace' : 'push']({ query: { ...route.query, tab: value === 'projects' ? undefined : value } })
+  await nextTick()
+  // 아래로 내려가 있었으면 새 탭의 첫머리부터 보여 준다
+  const head = tabsEl.value?.$el.previousElementSibling
+  if (head) window.scrollTo({ top: Math.min(window.scrollY, head.getBoundingClientRect().bottom + window.scrollY + 12) })
+}
 </script>
 
 <template>
@@ -535,223 +568,240 @@ async function saveProfile() {
         <StickyNotes :projects="projects" :handle-auth="handleAuth" />
       </div>
 
-      <ServerStatus :handle-auth="handleAuth" />
-      <VisitStats v-if="me" :user="me.name" :handle-auth="handleAuth" />
+      <AdminTabs ref="tabsEl" :model-value="tab" :tabs="tabs" label="관리 화면" @select="selectTab" />
 
-      <section class="ad-section" aria-labelledby="list-title">
-        <div class="ad-section__head">
-          <h2 id="list-title">등록된 포트폴리오 <span class="ad-muted">{{ projects.length }}</span></h2>
-          <span class="ad-muted ad-small" role="status">{{ drag.message || (ordered.length > 1 ? '끌어서 순서를 바꿀 수 있어요' : '') }}</span>
-        </div>
-        <TransitionGroup ref="listRef" tag="ul" name="ad-move" class="ad-list" :class="{ 'is-dragging': drag.active }">
-          <li
-            v-for="p in ordered" :key="p.id" :data-id="p.id"
-            :class="{ 'is-editing': form.id === p.id, 'is-dragged': drag.active && drag.id === p.id, 'is-settling': drag.settling === p.id, 'is-off': !p.active }"
-            :tabindex="ordered.length > 1 ? 0 : undefined"
-            :aria-label="ordered.length > 1 ? `${p.title}. 위아래 화살표로 순서를 바꿀 수 있어요` : undefined"
-            @pointerdown="onRowDown($event, p.id)" @keydown="onRowKey($event, p.id)" @click.capture="onRowClick" @dragstart.prevent"
-          >
-            <div class="ad-row">
-              <img :src="p.thumbnail" alt="" width="96" height="60" draggable="false">
-              <div class="ad-list__text">
-                <NuxtLink v-if="p.active" :to="`${home}/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
-                <span v-else class="ad-list__title">{{ p.title }}<span class="ad-off">비활성</span></span>
-                <span class="ad-muted">{{ p.categories.join(', ') }}<template v-if="p.summary"> · {{ p.summary }}</template></span>
+      <div v-show="tab === 'projects'" id="ad-panel-projects" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-projects">
+        <section class="ad-section" aria-labelledby="list-title">
+          <div class="ad-section__head">
+            <h2 id="list-title">등록된 포트폴리오 <span class="ad-muted">{{ projects.length }}</span></h2>
+            <span class="ad-muted ad-small" role="status">{{ drag.message || (ordered.length > 1 ? '끌어서 순서를 바꿀 수 있어요' : '') }}</span>
+          </div>
+          <TransitionGroup ref="listRef" tag="ul" name="ad-move" class="ad-list" :class="{ 'is-dragging': drag.active }">
+            <li
+              v-for="p in ordered" :key="p.id" :data-id="p.id"
+              :class="{ 'is-editing': form.id === p.id, 'is-dragged': drag.active && drag.id === p.id, 'is-settling': drag.settling === p.id, 'is-off': !p.active }"
+              :tabindex="ordered.length > 1 ? 0 : undefined"
+              :aria-label="ordered.length > 1 ? `${p.title}. 위아래 화살표로 순서를 바꿀 수 있어요` : undefined"
+              @pointerdown="onRowDown($event, p.id)" @keydown="onRowKey($event, p.id)" @click.capture="onRowClick" @dragstart.prevent"
+            >
+              <div class="ad-row">
+                <img :src="p.thumbnail" alt="" width="96" height="60" draggable="false">
+                <div class="ad-list__text">
+                  <NuxtLink v-if="p.active" :to="`${home}/${p.slug}`" class="ad-list__title" draggable="false">{{ p.title }}</NuxtLink>
+                  <span v-else class="ad-list__title">{{ p.title }}<span class="ad-off">비활성</span></span>
+                  <span class="ad-muted">{{ p.categories.join(', ') }}<template v-if="p.summary"> · {{ p.summary }}</template></span>
+                </div>
+                <div class="ad-list__actions">
+                  <button type="button" class="pf-btn" :aria-label="`${p.title} 미리보기`" @click="previewProject(p.id)"><Icon name="doc" />미리보기</button>
+                  <button type="button" class="pf-btn" @click="edit(p.id)"><Icon name="edit" />수정</button>
+                  <button type="button" class="pf-btn" :disabled="activeBusy === `projects-${p.id}`" :aria-label="`${p.title} ${p.active ? '비활성화' : '활성화'}`" @click="setActive('projects', p.id, !p.active)"><Icon :name="p.active ? 'eye-off' : 'eye'" />{{ p.active ? '비활성화' : '활성화' }}</button>
+                  <button type="button" class="pf-btn ad-danger" :aria-label="`${p.title} 삭제`" @click="remove(p.id, p.title)"><Icon name="trash" />삭제</button>
+                  <button type="button" class="pf-btn" :class="{ 'is-on': logsFor === p.id }" :aria-expanded="logsFor === p.id" @click="toggleLogs(p.id)"><Icon name="log" />작업 일지</button>
+                </div>
               </div>
-              <div class="ad-list__actions">
-                <button type="button" class="pf-btn" :aria-label="`${p.title} 미리보기`" @click="previewProject(p.id)"><Icon name="doc" />미리보기</button>
-                <button type="button" class="pf-btn" @click="edit(p.id)"><Icon name="edit" />수정</button>
-                <button type="button" class="pf-btn" :disabled="activeBusy === `projects-${p.id}`" :aria-label="`${p.title} ${p.active ? '비활성화' : '활성화'}`" @click="setActive('projects', p.id, !p.active)"><Icon :name="p.active ? 'eye-off' : 'eye'" />{{ p.active ? '비활성화' : '활성화' }}</button>
-                <button type="button" class="pf-btn ad-danger" :aria-label="`${p.title} 삭제`" @click="remove(p.id, p.title)"><Icon name="trash" />삭제</button>
-                <button type="button" class="pf-btn" :class="{ 'is-on': logsFor === p.id }" :aria-expanded="logsFor === p.id" @click="toggleLogs(p.id)"><Icon name="log" />작업 일지</button>
-              </div>
-            </div>
-            <Transition name="ad-unfold">
-              <div v-if="logsFor === p.id" class="ad-logs">
-                <div class="ad-logs__inner">
-                  <p class="ad-logs__head"><Icon name="log" />작업 일지 <span>{{ logItems.length }}</span></p>
-                  <TransitionGroup name="ad-move" tag="div" class="ad-logs__list">
-                    <div v-for="l in logCards" :key="l.id" class="ad-log" :class="{ 'is-open': logState.editing === l.id, 'ad-log--new': l.id === NEW_LOG, 'is-off': (l as LogItem).active === false }">
-                      <Transition name="ad-unfold" mode="out-in">
-                        <form v-if="logState.editing === l.id" class="ad-log__form" @submit.prevent="saveLog">
-                          <div class="ad-log__formin ad-grid">
-                            <div class="ad-full ad-langbar"><LangTabs v-model="logLang" :states="fillStates(LOG_FIELDS, logForm, logForm.tr)" /></div>
-                            <label class="ad-field"><span>제목 <em v-if="logLang === 'ko'">필수</em></span><input v-model="logText.title" maxlength="120" :required="logLang === 'ko'" :placeholder="logLang === 'ko' ? undefined : logForm.title"></label>
-                            <label class="ad-field"><span>날짜 <em>필수</em></span><input v-model="logForm.target_date" type="date" required></label>
-                            <label class="ad-field ad-full"><span>부제</span><input v-model="logText.sub_title" maxlength="200" :placeholder="logLang !== 'ko' && logForm.sub_title || '한 줄 요약'"></label>
-                            <ContentEditor v-model="logText.content" v-model:type="logText.readme_type" label="내용" :rows="10" :placeholder="logLang === 'ko' ? undefined : EMPTY_TR" @preview="previewLogForm" />
-                            <ul v-if="logState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in logState.errors" :key="e">{{ e }}</li></ul>
-                            <div class="ad-full ad-actions">
-                              <button type="button" class="pf-btn" @click="logState.editing = 0">취소</button>
-                              <button class="pf-btn pf-btn--primary" :disabled="logState.busy">{{ logState.busy ? '저장하는 중…' : l.id === NEW_LOG ? '일지 추가' : '수정 저장' }}</button>
+              <Transition name="ad-unfold">
+                <div v-if="logsFor === p.id" class="ad-logs">
+                  <div class="ad-logs__inner">
+                    <p class="ad-logs__head"><Icon name="log" />작업 일지 <span>{{ logItems.length }}</span></p>
+                    <TransitionGroup name="ad-move" tag="div" class="ad-logs__list">
+                      <div v-for="l in logCards" :key="l.id" class="ad-log" :class="{ 'is-open': logState.editing === l.id, 'ad-log--new': l.id === NEW_LOG, 'is-off': (l as LogItem).active === false }">
+                        <Transition name="ad-unfold" mode="out-in">
+                          <form v-if="logState.editing === l.id" class="ad-log__form" @submit.prevent="saveLog">
+                            <div class="ad-log__formin ad-grid">
+                              <div class="ad-full ad-langbar"><LangTabs v-model="logLang" :states="fillStates(LOG_FIELDS, logForm, logForm.tr)" /></div>
+                              <label class="ad-field"><span>제목 <em v-if="logLang === 'ko'">필수</em></span><input v-model="logText.title" maxlength="120" :required="logLang === 'ko'" :placeholder="logLang === 'ko' ? undefined : logForm.title"></label>
+                              <label class="ad-field"><span>날짜 <em>필수</em></span><input v-model="logForm.target_date" type="date" required></label>
+                              <label class="ad-field ad-full"><span>부제</span><input v-model="logText.sub_title" maxlength="200" :placeholder="logLang !== 'ko' && logForm.sub_title || '한 줄 요약'"></label>
+                              <ContentEditor v-model="logText.content" v-model:type="logText.readme_type" label="내용" :rows="10" :placeholder="logLang === 'ko' ? undefined : EMPTY_TR" @preview="previewLogForm" />
+                              <ul v-if="logState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in logState.errors" :key="e">{{ e }}</li></ul>
+                              <div class="ad-full ad-actions">
+                                <button type="button" class="pf-btn" @click="logState.editing = 0">취소</button>
+                                <button class="pf-btn pf-btn--primary" :disabled="logState.busy">{{ logState.busy ? '저장하는 중…' : l.id === NEW_LOG ? '일지 추가' : '수정 저장' }}</button>
+                              </div>
+                            </div>
+                          </form>
+                          <button v-else-if="l.id === NEW_LOG" type="button" class="ad-log__add" @click="openLogForm()"><Icon name="plus" /><span class="sr-only">작업 일지 추가</span></button>
+                          <div v-else class="ad-log__row">
+                            <div class="ad-log__text">
+                              <time :datetime="l.target_date">{{ logDate(l.target_date ?? '') }}</time>
+                              <strong>{{ l.title }}<span v-if="!(l as LogItem).active" class="ad-off">비활성</span></strong>
+                              <span v-if="l.sub_title" class="ad-muted">{{ l.sub_title }}</span>
+                            </div>
+                            <div class="ad-list__actions">
+                              <button type="button" class="pf-btn" :aria-label="`${l.title} 미리보기`" @click="previewLog(l as LogItem)"><Icon name="doc" />미리보기</button>
+                              <button type="button" class="pf-btn" @click="openLogForm(l as LogItem)"><Icon name="edit" />수정</button>
+                              <button type="button" class="pf-btn" :disabled="activeBusy === `logs-${l.id}`" :aria-label="`${l.title} ${(l as LogItem).active ? '비활성화' : '활성화'}`" @click="setActive('logs', l.id, !(l as LogItem).active)"><Icon :name="(l as LogItem).active ? 'eye-off' : 'eye'" />{{ (l as LogItem).active ? '비활성화' : '활성화' }}</button>
+                              <button type="button" class="pf-btn ad-danger" :aria-label="`${l.title} 삭제`" @click="removeLog(l as LogItem)"><Icon name="trash" />삭제</button>
                             </div>
                           </div>
-                        </form>
-                        <button v-else-if="l.id === NEW_LOG" type="button" class="ad-log__add" @click="openLogForm()"><Icon name="plus" /><span class="sr-only">작업 일지 추가</span></button>
-                        <div v-else class="ad-log__row">
-                          <div class="ad-log__text">
-                            <time :datetime="l.target_date">{{ logDate(l.target_date ?? '') }}</time>
-                            <strong>{{ l.title }}<span v-if="!(l as LogItem).active" class="ad-off">비활성</span></strong>
-                            <span v-if="l.sub_title" class="ad-muted">{{ l.sub_title }}</span>
-                          </div>
-                          <div class="ad-list__actions">
-                            <button type="button" class="pf-btn" :aria-label="`${l.title} 미리보기`" @click="previewLog(l as LogItem)"><Icon name="doc" />미리보기</button>
-                            <button type="button" class="pf-btn" @click="openLogForm(l as LogItem)"><Icon name="edit" />수정</button>
-                            <button type="button" class="pf-btn" :disabled="activeBusy === `logs-${l.id}`" :aria-label="`${l.title} ${(l as LogItem).active ? '비활성화' : '활성화'}`" @click="setActive('logs', l.id, !(l as LogItem).active)"><Icon :name="(l as LogItem).active ? 'eye-off' : 'eye'" />{{ (l as LogItem).active ? '비활성화' : '활성화' }}</button>
-                            <button type="button" class="pf-btn ad-danger" :aria-label="`${l.title} 삭제`" @click="removeLog(l as LogItem)"><Icon name="trash" />삭제</button>
-                          </div>
-                        </div>
-                      </Transition>
-                    </div>
-                  </TransitionGroup>
-                  <p v-if="!logItems.length && !logState.loading" class="ad-muted ad-small">아직 작업 일지가 없어요. 위의 + 카드를 눌러 추가해 주세요.</p>
+                        </Transition>
+                      </div>
+                    </TransitionGroup>
+                    <p v-if="!logItems.length && !logState.loading" class="ad-muted ad-small">아직 작업 일지가 없어요. 위의 + 카드를 눌러 추가해 주세요.</p>
+                  </div>
                 </div>
+              </Transition>
+            </li>
+          </TransitionGroup>
+        </section>
+
+        <section ref="formEl" class="ad-section" aria-labelledby="form-title">
+          <div class="ad-section__head">
+            <h2 id="form-title">{{ form.id ? `수정: ${form.title}` : '새 포트폴리오 추가' }}</h2>
+            <button v-if="form.id" type="button" class="pf-btn" @click="resetForm">수정 취소</button>
+          </div>
+          <p v-if="formState.saved" class="ad-ok" role="status">
+            저장했어요. <NuxtLink :to="`${home}/${formState.saved}`">사이트에서 보기</NuxtLink>
+          </p>
+          <form class="ad-card ad-grid" @submit.prevent="save">
+            <div class="ad-full ad-langbar"><LangTabs v-model="formLang" :states="fillStates(POST_FIELDS, form, form.tr)" /><small class="ad-muted">제목, 부제, README를 언어마다 넣어요. 비운 칸은 영어, 그것도 없으면 한국어로 보여요.</small></div>
+            <div class="ad-field ad-thumb">
+              <span>썸네일 <em v-if="!thumbSaved">필수</em></span>
+              <div class="ad-thumb__wrap">
+                <label class="ad-thumb__drop">
+                  <img v-if="thumbPreview" :src="thumbPreview" alt="썸네일 미리보기">
+                  <span v-else class="ad-muted">16:10 이미지 (1600×1000 권장)<br>webp, png, jpg · 10MB까지</span>
+                  <input ref="thumbInput" type="file" accept="image/webp,image/png,image/jpeg" :required="!thumbSaved" @change="onThumb">
+                </label>
+                <button v-if="thumbPreview" type="button" class="ad-thumb__clear" aria-label="올린 썸네일 지우기" title="지우기" @click="clearThumb"><Icon name="close" /></button>
               </div>
-            </Transition>
-          </li>
-        </TransitionGroup>
-      </section>
-
-      <section ref="formEl" class="ad-section" aria-labelledby="form-title">
-        <div class="ad-section__head">
-          <h2 id="form-title">{{ form.id ? `수정: ${form.title}` : '새 포트폴리오 추가' }}</h2>
-          <button v-if="form.id" type="button" class="pf-btn" @click="resetForm">수정 취소</button>
-        </div>
-        <p v-if="formState.saved" class="ad-ok" role="status">
-          저장했어요. <NuxtLink :to="`${home}/${formState.saved}`">사이트에서 보기</NuxtLink>
-        </p>
-        <form class="ad-card ad-grid" @submit.prevent="save">
-          <div class="ad-full ad-langbar"><LangTabs v-model="formLang" :states="fillStates(POST_FIELDS, form, form.tr)" /><small class="ad-muted">제목, 부제, README를 언어마다 넣어요. 비운 칸은 영어, 그것도 없으면 한국어로 보여요.</small></div>
-          <div class="ad-field ad-thumb">
-            <span>썸네일 <em v-if="!thumbSaved">필수</em></span>
-            <div class="ad-thumb__wrap">
-              <label class="ad-thumb__drop">
-                <img v-if="thumbPreview" :src="thumbPreview" alt="썸네일 미리보기">
-                <span v-else class="ad-muted">16:10 이미지 (1600×1000 권장)<br>webp, png, jpg · 10MB까지</span>
-                <input ref="thumbInput" type="file" accept="image/webp,image/png,image/jpeg" :required="!thumbSaved" @change="onThumb">
-              </label>
-              <button v-if="thumbPreview" type="button" class="ad-thumb__clear" aria-label="올린 썸네일 지우기" title="지우기" @click="clearThumb"><Icon name="close" /></button>
+              <small class="ad-muted">올리면 1600×1000 webp로 바꿔 저장해요.</small>
             </div>
-            <small class="ad-muted">올리면 1600×1000 webp로 바꿔 저장해요.</small>
-          </div>
 
-          <div class="ad-stack">
-            <label class="ad-field"><span>제목 <em v-if="formLang === 'ko'">필수</em></span><input v-model="formText.title" maxlength="120" :required="formLang === 'ko'" :placeholder="formLang === 'ko' ? undefined : form.title"></label>
-            <label class="ad-field"><span>부제</span><input v-model="formText.sub_title" maxlength="200" :placeholder="formLang !== 'ko' && form.sub_title || '한 줄 요약'"></label>
-            <MultiSelect v-model="form.picked.category" :options="options.category" label="분류" required :add="adder('category')" :remove="remover('category')" />
-          </div>
-
-          <label class="ad-field">
-            <span>저장소 주소</span>
-            <div class="ad-inline">
-              <input v-model="form.repository_url" type="url" placeholder="https://github.com/소유자/저장소" inputmode="url">
-              <button type="button" class="pf-btn" :disabled="!form.repository_url || formState.fetching" @click="fetchReadme">{{ formState.fetching ? '가져오는 중…' : 'README 가져오기' }}</button>
+            <div class="ad-stack">
+              <label class="ad-field"><span>제목 <em v-if="formLang === 'ko'">필수</em></span><input v-model="formText.title" maxlength="120" :required="formLang === 'ko'" :placeholder="formLang === 'ko' ? undefined : form.title"></label>
+              <label class="ad-field"><span>부제</span><input v-model="formText.sub_title" maxlength="200" :placeholder="formLang !== 'ko' && form.sub_title || '한 줄 요약'"></label>
+              <MultiSelect v-model="form.picked.category" :options="options.category" label="분류" required :add="adder('category')" :remove="remover('category')" />
             </div>
-            <small class="ad-muted">상세 화면의 GitHub 배지로 연결돼요.</small>
-          </label>
-          <label class="ad-field">
-            <span>사이트 주소</span>
-            <input v-model="form.site_url" type="url" placeholder="https://..." inputmode="url">
-            <small class="ad-muted">있으면 상세의 "화면"에 그 사이트를 띄우고, 없으면 썸네일을 보여줘요.</small>
-          </label>
 
-          <fieldset class="ad-full ad-skills">
-            <legend>기술</legend>
-            <MultiSelect v-for="k in SKILLS" :key="k.kind" v-model="form.picked[k.kind]" :options="options[k.kind]" :label="k.label" :add="adder(k.kind)" :remove="remover(k.kind)" />
-          </fieldset>
+            <label class="ad-field">
+              <span>저장소 주소</span>
+              <div class="ad-inline">
+                <input v-model="form.repository_url" type="url" placeholder="https://github.com/소유자/저장소" inputmode="url">
+                <button type="button" class="pf-btn" :disabled="!form.repository_url || formState.fetching" @click="fetchReadme">{{ formState.fetching ? '가져오는 중…' : 'README 가져오기' }}</button>
+              </div>
+              <small class="ad-muted">상세 화면의 GitHub 배지로 연결돼요.</small>
+            </label>
+            <label class="ad-field">
+              <span>사이트 주소</span>
+              <input v-model="form.site_url" type="url" placeholder="https://..." inputmode="url">
+              <small class="ad-muted">있으면 상세의 "화면"에 그 사이트를 띄우고, 없으면 썸네일을 보여줘요.</small>
+            </label>
 
-          <ContentEditor v-model="formText.readme" v-model:type="formText.readme_type" label="README" :rows="22" :required="formLang === 'ko'" :placeholder="formLang === 'ko' ? undefined : EMPTY_TR" @preview="previewForm">
-            <template #tools>
-              <label class="pf-btn ad-file"><Icon name="doc" />파일 불러오기<input type="file" accept=".md,.html,.htm,text/markdown,text/html,text/plain" @change="onReadmeFile"></label>
-            </template>
-            <small class="ad-muted">
-              <template v-if="formText.readme_type === 'md'">Markdown으로 자유롭게 적어요. <code>```mermaid</code> 코드 블록은 그림으로 그려요. 이미지는 주소(https://...)로 넣어 주세요.</template>
-              <template v-else>HTML을 그대로 보여줘요. 스크립트가 있으면 사이트와 떼어 놓은 안전한 창 안에서 돌려요. 글 속의 iframe 은 걸러내요. style 태그와 style 속성은 본문 안에서만 적용돼요.</template>
-            </small>
-          </ContentEditor>
+            <fieldset class="ad-full ad-skills">
+              <legend>기술</legend>
+              <MultiSelect v-for="k in SKILLS" :key="k.kind" v-model="form.picked[k.kind]" :options="options[k.kind]" :label="k.label" :add="adder(k.kind)" :remove="remover(k.kind)" />
+            </fieldset>
 
-          <ul v-if="formState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in formState.errors" :key="e">{{ e }}</li></ul>
-          <div class="ad-full ad-actions">
-            <button class="pf-btn pf-btn--primary ad-submit" :disabled="formState.busy">{{ formState.busy ? '저장하는 중…' : form.id ? '수정 저장' : '포트폴리오 추가' }}</button>
-          </div>
-        </form>
-      </section>
+            <ContentEditor v-model="formText.readme" v-model:type="formText.readme_type" label="README" :rows="22" :required="formLang === 'ko'" :placeholder="formLang === 'ko' ? undefined : EMPTY_TR" @preview="previewForm">
+              <template #tools>
+                <label class="pf-btn ad-file"><Icon name="doc" />파일 불러오기<input type="file" accept=".md,.html,.htm,text/markdown,text/html,text/plain" @change="onReadmeFile"></label>
+              </template>
+              <small class="ad-muted">
+                <template v-if="formText.readme_type === 'md'">Markdown으로 자유롭게 적어요. <code>```mermaid</code> 코드 블록은 그림으로 그려요. 이미지는 주소(https://...)로 넣어 주세요.</template>
+                <template v-else>HTML을 그대로 보여줘요. 스크립트가 있으면 사이트와 떼어 놓은 안전한 창 안에서 돌려요. 글 속의 iframe 은 걸러내요. style 태그와 style 속성은 본문 안에서만 적용돼요.</template>
+              </small>
+            </ContentEditor>
 
-      <GroupManager :projects="projects" :handle-auth="handleAuth" @changed="refreshSite" />
+            <ul v-if="formState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in formState.errors" :key="e">{{ e }}</li></ul>
+            <div class="ad-full ad-actions">
+              <button class="pf-btn pf-btn--primary ad-submit" :disabled="formState.busy">{{ formState.busy ? '저장하는 중…' : form.id ? '수정 저장' : '포트폴리오 추가' }}</button>
+            </div>
+          </form>
+        </section>
+      </div>
 
-      <OptionNames :options="options" :handle-auth="handleAuth" @changed="refreshSite" />
+      <div v-show="tab === 'groups'" id="ad-panel-groups" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-groups">
+        <GroupManager :projects="projects" :handle-auth="handleAuth" @changed="refreshSite" />
+      </div>
 
-      <section class="ad-section" aria-labelledby="profile-title">
-        <h2 id="profile-title">메인 화면 설정</h2>
-        <form class="ad-card ad-grid" @submit.prevent="saveProfile">
-          <div class="ad-full ad-langbar"><LangTabs v-model="siteLang" :states="fillStates(SITE_FIELDS, titles, titles.tr)" /></div>
-          <label class="ad-field"><span>제목</span><input v-model="siteText.site_title" maxlength="40" :placeholder="siteLang !== 'ko' && titles.site_title || '포트폴리오'" :required="siteLang === 'ko'"></label>
-          <label class="ad-field"><span>부제</span><input v-model="siteText.site_sub_title" maxlength="120" :placeholder="siteLang !== 'ko' && titles.site_sub_title || `${me.name}의 작업물`"></label>
-          <p class="ad-muted ad-small ad-full">내 사이트(/{{ me.name }}) 왼쪽 위에 점 글자로 보여요.</p>
-          <div class="ad-field ad-full">
-            <span>기본 보기</span>
-            <TextToggle class="ad-toggle" :model-value="titles.home_view" :options="HOME_VIEWS" label="기본 보기" @update:model-value="titles.home_view = $event" />
-            <small class="ad-muted">내 사이트를 처음 열 때의 보기 방식이에요. 보는 사람은 화면에서 바꿀 수 있어요.</small>
-          </div>
-          <label class="ad-field"><span>인스타그램 아이디</span><input v-model="contact.instagram_id" maxlength="31" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="@아이디"><small class="ad-muted">메인에 @아이디 로 보여요. 주소를 비우면 아이디로 만들어요.</small></label>
-          <label class="ad-field"><span>인스타그램 주소</span><input v-model="contact.instagram" type="url" placeholder="https://www.instagram.com/..."></label>
-          <label class="ad-field ad-full"><span>연락처 이메일</span><input v-model="contact.contact_email" type="email"></label>
-          <label class="ad-field ad-full"><span>GitHub 주소</span><input v-model="contact.github" type="url" placeholder="https://github.com/..."></label>
-          <ul v-if="profileState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in profileState.errors" :key="e">{{ e }}</li></ul>
-          <div class="ad-full ad-actions">
-            <span v-if="profileState.saved" class="ad-ok" role="status">저장했어요</span>
-            <button class="pf-btn pf-btn--primary ad-submit" :disabled="profileState.busy">설정 저장</button>
-          </div>
-        </form>
-      </section>
+      <div v-show="tab === 'names'" id="ad-panel-names" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-names">
+        <OptionNames :options="options" :handle-auth="handleAuth" @changed="refreshSite" />
+      </div>
 
-      <section class="ad-section" aria-labelledby="trash-title">
-        <h2 id="trash-title">휴지통 <span class="ad-muted">{{ trashCount }}</span></h2>
-        <ul v-if="trash.errors.length" class="ad-errors" role="alert"><li v-for="e in trash.errors" :key="e">{{ e }}</li></ul>
-        <p v-if="!trashCount" class="ad-trash__empty">휴지통이 비어 있어요. 삭제한 항목이 여기에 모여요.</p>
-        <template v-else>
-          <!-- 포트폴리오: 목록과 같은 썸네일 줄 -->
-          <template v-if="trash.projects.length">
-            <h3 class="ad-sub"><Icon name="grid" />포트폴리오 <span>{{ trash.projects.length }}</span></h3>
-            <ul class="ad-list ad-trash">
-              <li v-for="p in trash.projects" :key="`p${p.id}`">
-                <div class="ad-row">
-                  <img :src="`/api/admin/trash/projects/${p.id}/thumbnail`" alt="" width="96" height="60" loading="lazy">
-                  <div class="ad-list__text">
-                    <strong class="ad-list__title">{{ p.title }}</strong>
-                    <span class="ad-muted">{{ p.categories.join(', ') }}<template v-if="p.logs"> · 작업 일지 {{ p.logs }}개</template> · {{ trashDay(p.deleted_at) }} 삭제</span>
-                  </div>
-                  <div class="ad-list__actions">
-                    <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${p.title} 복구`" @click="restoreTrash('projects', p.id)"><Icon name="undo" />복구</button>
-                    <button type="button" class="pf-btn ad-danger" :disabled="!!trash.busy" :aria-label="`${p.title} 완전 삭제`" @click="purgeTrash('projects', p)"><Icon name="trash" />완전 삭제</button>
-                  </div>
-                </div>
-              </li>
-            </ul>
-          </template>
-          <!-- 작업 일지: 타임라인 줄 (점, 날짜, 제목, 속한 포트폴리오) -->
-          <template v-if="trash.logs.length">
-            <h3 class="ad-sub"><Icon name="log" />작업 일지 <span>{{ trash.logs.length }}</span></h3>
-            <div class="ad-logs__inner ad-trashlogs">
-              <div class="ad-logs__list">
-                <div v-for="l in trash.logs" :key="`l${l.id}`" class="ad-log">
-                  <div class="ad-log__row">
-                    <div class="ad-log__text">
-                      <time :datetime="l.target_date">{{ logDate(l.target_date) }}</time>
-                      <strong>{{ l.title }}</strong>
-                      <span class="ad-muted">{{ l.portfolio_title }}의 일지 · {{ trashDay(l.deleted_at) }} 삭제</span>
+      <div v-show="tab === 'site'" id="ad-panel-site" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-site">
+        <section class="ad-section" aria-labelledby="profile-title">
+          <h2 id="profile-title">메인 화면 설정</h2>
+          <form class="ad-card ad-grid" @submit.prevent="saveProfile">
+            <div class="ad-full ad-langbar"><LangTabs v-model="siteLang" :states="fillStates(SITE_FIELDS, titles, titles.tr)" /></div>
+            <label class="ad-field"><span>제목</span><input v-model="siteText.site_title" maxlength="40" :placeholder="siteLang !== 'ko' && titles.site_title || '포트폴리오'" :required="siteLang === 'ko'"></label>
+            <label class="ad-field"><span>부제</span><input v-model="siteText.site_sub_title" maxlength="120" :placeholder="siteLang !== 'ko' && titles.site_sub_title || `${me.name}의 작업물`"></label>
+            <p class="ad-muted ad-small ad-full">내 사이트(/{{ me.name }}) 왼쪽 위에 점 글자로 보여요.</p>
+            <div class="ad-field ad-full">
+              <span>기본 보기</span>
+              <TextToggle class="ad-toggle" :model-value="titles.home_view" :options="HOME_VIEWS" label="기본 보기" @update:model-value="titles.home_view = $event" />
+              <small class="ad-muted">내 사이트를 처음 열 때의 보기 방식이에요. 보는 사람은 화면에서 바꿀 수 있어요.</small>
+            </div>
+            <label class="ad-field"><span>인스타그램 아이디</span><input v-model="contact.instagram_id" maxlength="31" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="@아이디"><small class="ad-muted">메인에 @아이디 로 보여요. 주소를 비우면 아이디로 만들어요.</small></label>
+            <label class="ad-field"><span>인스타그램 주소</span><input v-model="contact.instagram" type="url" placeholder="https://www.instagram.com/..."></label>
+            <label class="ad-field ad-full"><span>연락처 이메일</span><input v-model="contact.contact_email" type="email"></label>
+            <label class="ad-field ad-full"><span>GitHub 주소</span><input v-model="contact.github" type="url" placeholder="https://github.com/..."></label>
+            <ul v-if="profileState.errors.length" class="ad-errors ad-full" role="alert"><li v-for="e in profileState.errors" :key="e">{{ e }}</li></ul>
+            <div class="ad-full ad-actions">
+              <span v-if="profileState.saved" class="ad-ok" role="status">저장했어요</span>
+              <button class="pf-btn pf-btn--primary ad-submit" :disabled="profileState.busy">설정 저장</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <div v-show="tab === 'stats'" id="ad-panel-stats" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-stats">
+        <!-- 열 때마다 새로 읽고, 보고 있지 않으면 읽지 않는다 -->
+        <template v-if="tab === 'stats'">
+          <VisitStats :user="me.name" :handle-auth="handleAuth" />
+          <ServerStatus :handle-auth="handleAuth" />
+        </template>
+      </div>
+
+      <div v-show="tab === 'trash'" id="ad-panel-trash" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-trash">
+        <section class="ad-section" aria-labelledby="trash-title">
+          <h2 id="trash-title">휴지통 <span class="ad-muted">{{ trashCount }}</span></h2>
+          <ul v-if="trash.errors.length" class="ad-errors" role="alert"><li v-for="e in trash.errors" :key="e">{{ e }}</li></ul>
+          <p v-if="!trashCount" class="ad-trash__empty">휴지통이 비어 있어요. 삭제한 항목이 여기에 모여요.</p>
+          <template v-else>
+            <!-- 포트폴리오: 목록과 같은 썸네일 줄 -->
+            <template v-if="trash.projects.length">
+              <h3 class="ad-sub"><Icon name="grid" />포트폴리오 <span>{{ trash.projects.length }}</span></h3>
+              <ul class="ad-list ad-trash">
+                <li v-for="p in trash.projects" :key="`p${p.id}`">
+                  <div class="ad-row">
+                    <img :src="`/api/admin/trash/projects/${p.id}/thumbnail`" alt="" width="96" height="60" loading="lazy">
+                    <div class="ad-list__text">
+                      <strong class="ad-list__title">{{ p.title }}</strong>
+                      <span class="ad-muted">{{ p.categories.join(', ') }}<template v-if="p.logs"> · 작업 일지 {{ p.logs }}개</template> · {{ trashDay(p.deleted_at) }} 삭제</span>
                     </div>
                     <div class="ad-list__actions">
-                      <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${l.title} 복구`" @click="restoreTrash('logs', l.id)"><Icon name="undo" />복구</button>
-                      <button type="button" class="pf-btn ad-danger" :disabled="!!trash.busy" :aria-label="`${l.title} 완전 삭제`" @click="purgeTrash('logs', l)"><Icon name="trash" />완전 삭제</button>
+                      <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${p.title} 복구`" @click="restoreTrash('projects', p.id)"><Icon name="undo" />복구</button>
+                      <button type="button" class="pf-btn ad-danger" :disabled="!!trash.busy" :aria-label="`${p.title} 완전 삭제`" @click="purgeTrash('projects', p)"><Icon name="trash" />완전 삭제</button>
+                    </div>
+                  </div>
+                </li>
+              </ul>
+            </template>
+            <!-- 작업 일지: 타임라인 줄 (점, 날짜, 제목, 속한 포트폴리오) -->
+            <template v-if="trash.logs.length">
+              <h3 class="ad-sub"><Icon name="log" />작업 일지 <span>{{ trash.logs.length }}</span></h3>
+              <div class="ad-logs__inner ad-trashlogs">
+                <div class="ad-logs__list">
+                  <div v-for="l in trash.logs" :key="`l${l.id}`" class="ad-log">
+                    <div class="ad-log__row">
+                      <div class="ad-log__text">
+                        <time :datetime="l.target_date">{{ logDate(l.target_date) }}</time>
+                        <strong>{{ l.title }}</strong>
+                        <span class="ad-muted">{{ l.portfolio_title }}의 일지 · {{ trashDay(l.deleted_at) }} 삭제</span>
+                      </div>
+                      <div class="ad-list__actions">
+                        <button type="button" class="pf-btn" :disabled="!!trash.busy" :aria-label="`${l.title} 복구`" @click="restoreTrash('logs', l.id)"><Icon name="undo" />복구</button>
+                        <button type="button" class="pf-btn ad-danger" :disabled="!!trash.busy" :aria-label="`${l.title} 완전 삭제`" @click="purgeTrash('logs', l)"><Icon name="trash" />완전 삭제</button>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
+            </template>
           </template>
-        </template>
-      </section>
+        </section>
+      </div>
     </main>
 
     <PreviewModal v-if="preview.open" :kind="preview.kind" :post="preview.post" :draft="preview.draft" :error="preview.error" :lang="preview.lang" @close="closePreview" />
@@ -771,7 +821,8 @@ async function saveProfile() {
 .ad-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; }
 .ad-login { max-width: 420px; }
 .ad-muted { color: var(--ink-3); font-weight: 400; }
-.ad-section { margin-top: 36px; }
+.ad-section { margin-top: 36px; scroll-margin-top: 60px; }
+.ad-panel > .ad-section:first-child { margin-top: 24px; }
 .ad-section h2 { font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 12px; }
 .ad-section__head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 12px; }
 .ad-section__head h2 { margin: 0; }
