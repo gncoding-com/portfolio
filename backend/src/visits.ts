@@ -8,25 +8,34 @@ import type { VisitCount, VisitStats } from './types.ts'
 const KEEP = 2 * 24 * 3600 // Redis 에 두는 시간(초)
 const MAX_PER_IP = 20 // 한 IP 에서 하루에 세는 최대 수 (브라우저 이름을 바꿔 가며 숫자를 부풀리지 못하게)
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|lighthouse|curl|wget|python|node/i
-const today = (ago = 0) => new Date(Date.now() + 9 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10) // 한국 날짜
+export const today = (ago = 0) => new Date(Date.now() + 9 * 3600_000 - ago * 86400_000).toISOString().slice(0, 10) // 한국 날짜
 
 /** 따로 세는 출처. 주소의 뒷부분과 같다 (/<닉네임>/insta) */
 export type Source = 'insta'
 export const toSource = (v: unknown): Source | null => (v === 'insta' ? v : null)
 
-/** 오늘 처음 온 사람이면 true. scope 는 사이트, 또는 사이트의 한 출처 */
-async function isNew(scope: string, day: string, ip: string, agent: string) {
-  if (!redis.isReady || !agent || BOT.test(agent)) return false
+/** 날마다 바뀌는 비밀값과 섞은 해시. 원래 값은 되찾을 수 없다 */
+async function dailyHash(day: string, v: string) {
   await redis.set(`visit:salt:${day}`, randomBytes(16).toString('hex'), { NX: true, EX: KEEP })
   const salt = await redis.get(`visit:salt:${day}`)
-  const hash = (v: string) => createHash('sha256').update(`${salt}\n${v}`).digest('base64url').slice(0, 22)
+  return createHash('sha256').update(`${salt}\n${v}`).digest('base64url').slice(0, 22)
+}
+
+/** 한 IP 가 오늘 scope 에서 max 번까지만 true */
+export async function withinDailyLimit(scope: string, day: string, ip: string, max: number) {
+  const key = `visit:ip:${scope}:${day}:${await dailyHash(day, ip)}`
+  const n = await redis.incr(key)
+  if (n === 1) await redis.expire(key, KEEP)
+  return n <= max
+}
+
+/** 오늘 처음 온 사람이면 true. scope 는 사이트, 사이트의 한 출처, 또는 글 하나 */
+export async function isNew(scope: string, day: string, ip: string, agent: string) {
+  if (!redis.isReady || !agent || BOT.test(agent)) return false
   const seen = `visit:${scope}:${day}`
-  if (!(await redis.sAdd(seen, hash(`${ip}\n${agent}`)))) return false
+  if (!(await redis.sAdd(seen, await dailyHash(day, `${ip}\n${agent}`)))) return false
   await redis.expire(seen, KEEP)
-  const perIp = `visit:ip:${scope}:${day}:${hash(ip)}`
-  const n = await redis.incr(perIp)
-  if (n === 1) await redis.expire(perIp, KEEP)
-  return n <= MAX_PER_IP
+  return withinDailyLimit(scope, day, ip, MAX_PER_IP)
 }
 
 /** 방문을 세고(count 일 때) 오늘과 전체 방문자 수를 돌려준다. 출처가 있으면 그 출처로도 하루에 한 번 센다 (이미 다른 길로 온 사람이라도). Redis 가 없으면 세지 않는다 */

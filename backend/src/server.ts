@@ -10,13 +10,14 @@ import { DEFAULT_CATEGORIES, MAX_OPTION_NAME, addOption, canPick, isKind, listOp
 import { type FoundImages, cleanImages, loadImage, pullImages, saveImages } from './images.ts'
 import { canStoreKeys, isClaudeKey, keyInfo, loadSecret, readKey, removeKey, saveKey } from './apikeys.ts'
 import { checkKey, countMissing, explain, jobOf, startJob, stopJob } from './autotranslate.ts'
+import { COMMENTS_PER_HOUR, MAX_AUTHOR, MAX_COMMENT, addComment, adminComments, cleanAuthor, cleanContent, editComment, eraseComment, findPost, hideComment, isTakenName, isVisitor, likePost, listComments, mayComment, newVisitor, openComment, reactionsOf, removeComment, saveShow, seenComments, unlockComment, viewPost } from './reactions.ts'
 import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
 import { systemStatus } from './system.ts'
 import { MAX_NOTE_CONTENT, MAX_NOTE_TITLE, NOTE_COLORS, addNote, canAttach, deleteNote, editNote, listNotes, moveNote, parseLayout } from './notes.ts'
 import { MAX_BODY, TR_LANGS, loadTranslations, localize, parseTranslations, saveTranslations, toLang } from './translations.ts'
-import type { HomeView, Lang, NoteColor, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReadmeType, TrLang } from './types.ts'
+import type { HomeView, Lang, NoteColor, Option, Options, Project, ProjectGroup, ProjectLog, Profile, ReactionShow, ReadmeType, TrLang } from './types.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const PORT = Number(process.env.PORT ?? 4000)
@@ -42,7 +43,7 @@ const COLUMNS = 'id, title, sub_title, readme, readme_type, site_url, repository
 const names = (v: Option[]) => v.map((o) => o.name)
 
 const DEFAULT_SITE_TITLE = '포트폴리오'
-interface Site { user: string; site: { title: string; subTitle: string; homeView: HomeView }; profile: Profile; projects: Project[] }
+interface Site { user: string; site: { title: string; subTitle: string; homeView: HomeView; show: ReactionShow }; profile: Profile; projects: Project[] }
 // 사용자별, 언어별 공개 데이터 (열쇠: 사용자 id:언어)
 const cache = new Map<string, Site>()
 const invalidate = () => cache.clear()
@@ -76,8 +77,8 @@ function toProject(r: Row, picked: Options, logs: ProjectLog[] = [], group: Proj
 
 /** 닉네임으로 그 사람의 사이트 내용을 고른 언어로 읽는다. 없는 닉네임이면 null (대소문자는 구분하지 않는다) */
 async function loadSite(name: string, lang: Lang): Promise<Site | null> {
-  const { rows: [u] } = await pool.query<{ id: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; instagram: string; instagram_id: string; contact_email: string }>(
-    'SELECT id, name, site_title, site_sub_title, home_view, github, instagram, instagram_id, contact_email FROM users WHERE lower(name) = lower($1) AND NOT deleted', [name])
+  const { rows: [u] } = await pool.query<{ id: string; name: string; site_title: string; site_sub_title: string; home_view: HomeView; github: string; instagram: string; instagram_id: string; contact_email: string; show_views: boolean; show_likes: boolean; show_comments: boolean }>(
+    'SELECT id, name, site_title, site_sub_title, home_view, github, instagram, instagram_id, contact_email, show_views, show_likes, show_comments FROM users WHERE lower(name) = lower($1) AND NOT deleted', [name])
   if (!u) return null
   const key = `${u.id}:${lang}`
   const hit = cache.get(key)
@@ -96,7 +97,7 @@ async function loadSite(name: string, lang: Lang): Promise<Site | null> {
   for (const l of logRows) logsOf.set(l.portfolio_id, [...(logsOf.get(l.portfolio_id) ?? []), toLog(localize('log', l, trL?.get(Number(l.id)), lang))])
   const site: Site = {
     user: u.name,
-    site: { title: head.site_title || DEFAULT_SITE_TITLE, subTitle: head.site_sub_title, homeView: u.home_view },
+    site: { title: head.site_title || DEFAULT_SITE_TITLE, subTitle: head.site_sub_title, homeView: u.home_view, show: { views: u.show_views, likes: u.show_likes, comments: u.show_comments } },
     profile: { github: isUrl(u.github) ? u.github : '', instagram: isUrl(u.instagram) ? u.instagram : '', instagramId: u.instagram_id, email: u.contact_email },
     projects: rows.map((r) => toProject(localize('portfolio', r, trP?.get(Number(r.id)), lang), picked.get(Number(r.id))!, logsOf.get(r.id), groups.get(Number(r.id)))),
   }
@@ -124,6 +125,102 @@ app.post<{ Params: { name: string }; Querystring: { from?: string } }>('/api/use
   const me = await currentUser(req).catch(() => null)
   const mine = !!me && me !== 'kicked' && me.id === Number(u.id)
   return reply.header('cache-control', 'no-store').send(await visit(u.id, !mine, req.ip, String(req.headers['user-agent'] ?? ''), toSource(req.query.from)))
+})
+
+// ---------- 조회수, 좋아요, 댓글 (reactions.ts) ----------
+// 쓰기는 모두 JSON 으로만 받는다: 다른 사이트의 폼은 JSON 을 보낼 수 없어 대신 누르게 하지 못한다.
+app.register(async (open) => {
+  open.addHook('onSend', async (_req, reply) => { reply.header('cache-control', 'no-store') })
+  open.addHook('preHandler', async (req, reply) => {
+    if (req.method !== 'GET' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) return reply.code(415).send({ message: '잘못된 요청이에요' })
+  })
+  const VISITOR = 'pf_visitor' // 좋아요를 눌렀는지 기억하는 익명 쿠키. 좋아요를 누를 때 처음 만든다
+  const visitorOf = (req: FastifyRequest) => { const v = req.cookies[VISITOR]; return isVisitor(v) ? v : null }
+  const NO_POST = { message: '없는 글이에요' }, NO_COMMENT = { message: '없는 댓글이에요' }
+  const myId = async (req: FastifyRequest) => { const me = await currentUser(req).catch(() => null); return me && me !== 'kicked' ? me.id : null }
+
+  open.get<{ Params: { name: string } }>('/api/users/:name/reactions', async (req, reply) => {
+    const { rows: [u] } = await pool.query<ReactionShow & { id: string }>('SELECT id, show_views AS views, show_likes AS likes, show_comments AS comments FROM users WHERE lower(name) = lower($1) AND NOT deleted', [req.params.name])
+    return u ? reactionsOf(u.id, u, visitorOf(req)) : reply.code(404).send({ message: '없는 주소예요' })
+  })
+
+  // 글을 열었을 때 브라우저가 부른다. 로그인한 주인은 세지 않는다
+  open.post<{ Params: { id: string } }>('/api/posts/:id/views', async (req, reply) => {
+    const post = await findPost(req.params.id)
+    if (!post) return reply.code(404).send(NO_POST)
+    const views = await viewPost(post, await myId(req) !== post.owner, req.ip, String(req.headers['user-agent'] ?? ''))
+    return { views: post.show.views ? views : 0 }
+  })
+
+  open.put<{ Params: { id: string }; Body: { liked?: unknown } }>('/api/posts/:id/like', async (req, reply) => {
+    if (typeof req.body?.liked !== 'boolean') return reply.code(400).send({ message: 'liked 값이 필요해요' })
+    if (!redis.isReady) return reply.code(503).send(NO_REDIS)
+    const post = await findPost(req.params.id)
+    if (!post?.show.likes) return reply.code(404).send(NO_POST)
+    const known = visitorOf(req), visitor = known ?? newVisitor()
+    const r = await likePost(post, visitor, req.body.liked, req.ip)
+    if (!r) return reply.code(429).send({ message: '오늘은 더 누를 수 없어요', reason: 'limit' })
+    if (!known) reply.setCookie(VISITOR, visitor, { path: '/', httpOnly: true, sameSite: 'lax', secure: COOKIE_SECURE, maxAge: 365 * 24 * 3600 })
+    return r
+  })
+
+  // owner: 지금 보는 사람이 글 주인인지 (주인은 ID 와 비밀번호 없이 쓴다)
+  open.get<{ Params: { id: string } }>('/api/posts/:id/comments', async (req, reply) => {
+    const post = await findPost(req.params.id)
+    if (!post?.show.comments) return reply.code(404).send(NO_POST)
+    const owner = await myId(req) === post.owner
+    return { comments: await listComments(post.id, owner), owner }
+  })
+
+  // reason 은 화면이 고른 언어로 안내하는 데 쓴다. website 는 사람에게 보이지 않는 칸이라 채워져 있으면 봇이다
+  open.post<{ Params: { id: string }; Body: { author?: unknown; password?: unknown; content?: unknown; parent_id?: unknown; secret?: unknown; website?: unknown } }>('/api/posts/:id/comments', async (req, reply) => {
+    if (!redis.isReady) return reply.code(503).send(NO_REDIS)
+    const post = await findPost(req.params.id)
+    if (!post?.show.comments) return reply.code(404).send(NO_POST)
+    const b = req.body ?? {}, me = await myId(req), mine = me === post.owner
+    const author = cleanAuthor(b.author), password = String(b.password ?? ''), content = cleanContent(b.content)
+    const parent = b.parent_id == null ? null : Number(b.parent_id)
+    const bad = (reason: string, message: string, code = 422) => reply.code(code).send({ reason, message })
+    if (b.website) return bad('bot', '댓글을 남기지 못했어요')
+    if (!mine && (!author || author.length > MAX_AUTHOR)) return bad('author', `ID는 ${MAX_AUTHOR}자까지 넣어 주세요`)
+    if (!mine && (password.length < 4 || Buffer.byteLength(password) > 72)) return bad('password', '비밀번호는 4자 이상 넣어 주세요')
+    if (!content || content.length > MAX_COMMENT) return bad('content', `내용은 ${MAX_COMMENT}자까지 넣어 주세요`)
+    if (parent !== null && !(Number.isSafeInteger(parent) && parent > 0)) return reply.code(404).send(NO_COMMENT)
+    if (!mine && await isTakenName(author)) return bad('taken', '쓸 수 없는 ID예요. 다른 ID를 넣어 주세요')
+    if (!mine && !(await mayComment(req.ip))) return bad('limit', `댓글은 1시간에 ${COMMENTS_PER_HOUR}개까지 쓸 수 있어요`, 429)
+    return (await addComment(post.id, parent, content, b.secret === true, mine ? { userId: post.owner } : { author, password })) ?? reply.code(404).send(NO_COMMENT)
+  })
+
+  const refuse = (reply: FastifyReply, why: 'missing' | 'wrong' | 'blocked') => (why === 'missing' ? reply.code(404).send(NO_COMMENT)
+    : why === 'blocked' ? reply.code(429).send({ reason: 'blocked', message: '비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 해 주세요' })
+      : reply.code(403).send({ reason: 'wrong', message: '비밀번호가 맞지 않아요' }))
+  const unlock = async (req: FastifyRequest<{ Params: { id: string }; Body: { password?: unknown } }>, reply: FastifyReply, to: 'edit' | 'delete') => {
+    if (!redis.isReady) { reply.code(503).send(NO_REDIS); return null }
+    const me = await myId(req)
+    const r = await unlockComment(req.params.id, me, String(req.body?.password ?? ''), req.ip, to)
+    if (r === 'ok') return { me }
+    refuse(reply, r)
+    return null
+  }
+  // 비밀 댓글을 쓴 사람이 비밀번호로 연다. 내용은 이 답에만 담고 어디에도 기억하지 않는다
+  open.post<{ Params: { id: string }; Body: { password?: unknown } }>('/api/comments/:id/open', async (req, reply) => {
+    if (!redis.isReady) return reply.code(503).send(NO_REDIS)
+    const r = await openComment(req.params.id, String(req.body?.password ?? ''), req.ip)
+    return typeof r === 'string' ? refuse(reply, r) : { comments: r }
+  })
+  open.put<{ Params: { id: string }; Body: { password?: unknown; content?: unknown; secret?: unknown } }>('/api/comments/:id', async (req, reply) => {
+    const content = cleanContent(req.body?.content)
+    if (!content || content.length > MAX_COMMENT) return reply.code(422).send({ reason: 'content', message: `내용은 ${MAX_COMMENT}자까지 넣어 주세요` })
+    const who = await unlock(req, reply, 'edit')
+    if (!who) return reply
+    return { ok: true, content, secret: await editComment(req.params.id, content, req.body?.secret === true, who.me) }
+  })
+  open.delete<{ Params: { id: string }; Body: { password?: unknown } }>('/api/comments/:id', async (req, reply) => {
+    const who = await unlock(req, reply, 'delete')
+    if (!who) return reply
+    await eraseComment(req.params.id, who.me)
+    return { ok: true }
+  })
 })
 
 // 본문에 붙여 넣은 그림. 이름이 내용의 해시라 바뀌지 않는다
@@ -709,6 +806,31 @@ app.register(async (admin) => {
 
   admin.delete<{ Params: { id: string } }>('/api/admin/notes/:id', async (req, reply) => {
     if (!isRowId(req.params.id) || !(await deleteNote(userOf(req).id, req.params.id))) return reply.code(404).send(NO_NOTE)
+    return { ok: true }
+  })
+
+  // ---------- 댓글 (내 글에 달린 것만) ----------
+  admin.get('/api/admin/comments', async (req) => adminComments(userOf(req).id))
+  admin.put<{ Body: { id?: unknown } }>('/api/admin/comments/seen', async (req, reply) => {
+    const id = Number(req.body?.id)
+    if (!Number.isSafeInteger(id) || id < 0) return reply.code(400).send({ message: '요청이 올바르지 않아요' })
+    await seenComments(userOf(req).id, id)
+    return { ok: true }
+  })
+  // 숨기면 공개 화면에서만 사라지고(답글도 함께) 다시 보이게 할 수 있다. 삭제하면 내용까지 지워져 되돌릴 수 없다
+  admin.put<{ Params: { id: string }; Body: { active?: unknown } }>('/api/admin/comments/:id/visible', async (req, reply) => {
+    if (typeof req.body?.active !== 'boolean') return reply.code(400).send({ message: 'active 값이 필요해요' })
+    return isRowId(req.params.id) && await hideComment(userOf(req).id, req.params.id, req.body.active) ? { ok: true } : reply.code(404).send({ message: '댓글이 없어요' })
+  })
+  admin.delete<{ Params: { id: string } }>('/api/admin/comments/:id', async (req, reply) =>
+    isRowId(req.params.id) && await removeComment(userOf(req).id, req.params.id) ? { ok: true } : reply.code(404).send({ message: '댓글이 없어요' }))
+
+  // 공개 화면에 조회수, 좋아요, 댓글을 보일지
+  admin.put<{ Body: { views?: unknown; likes?: unknown; comments?: unknown } }>('/api/admin/reactions', async (req, reply) => {
+    const { views, likes, comments } = req.body ?? {}
+    if (typeof views !== 'boolean' || typeof likes !== 'boolean' || typeof comments !== 'boolean') return reply.code(400).send({ message: '설정을 읽을 수 없어요' })
+    await saveShow(userOf(req).id, { views, likes, comments })
+    invalidate()
     return { ok: true }
   })
 

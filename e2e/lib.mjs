@@ -101,7 +101,7 @@ export class Ctx {
     await p.waitForTimeout(wait)
     return p
   }
-  /** 관리 화면을 연다. tab: projects groups names site stats trash */
+  /** 관리 화면을 연다. tab: projects groups names comments site stats keys trash */
   async admin(p, tab = 'projects') { await this.go(p, tab === 'projects' ? '/admin' : `/admin?tab=${tab}`); await p.locator(`#ad-panel-${tab}`).waitFor(); await p.waitForTimeout(400); return p }
   /** 관리 화면의 탭을 눌러 옮긴다 */
   async tab(p, tab) { await p.locator(`#ad-tab-${tab}`).click(); await p.locator(`#ad-panel-${tab}`).waitFor() }

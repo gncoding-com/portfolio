@@ -36,7 +36,8 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 - 글은 한국어(원문), 영어, 독일어, 일본어, 중국어로 넣을 수 있어요. 관리 화면의 입력 폼 위에 있는 KO / EN / DE / JA / ZH 토글로 언어를 바꿔 넣고, 분류와 기술 이름은 '분류·기술 이름 번역'에서 한 번만 넣어요. 번역이 없는 칸은 영어, 그것도 없으면 한국어로 보여요.
 - 공개 화면의 언어는 주소의 `?lang=en`, 전에 고른 언어, 브라우저 언어 순서로 정해져요. 언어별 링크를 공유하려면 주소에 `?lang=`을 붙이면 돼요. 고정 문구는 `frontend/app/utils/messages.ts` 에 있어요. 정적 사이트(Netlify)는 한국어로만 나와요.
 - 관리 화면의 목록을 끌어서(또는 위아래 화살표로) 포트폴리오 표시 순서를 바꿀 수 있어요. 새로 추가한 것은 맨 앞에 놓여요.
-- 관리 화면은 상단 탭(포트폴리오, 그룹, 이름 번역, 메인 화면, 방문자·서버, API 키, 휴지통)으로 나뉘어요. '방문자·서버' 탭에 서버의 CPU, RAM, 디스크 사용량이 나와요 (5초마다 새로 읽음). 백엔드가 도는 컴퓨터의 값이에요.
+- 관리 화면은 상단 탭(포트폴리오, 그룹, 이름 번역, 댓글, 메인 화면, 방문자·서버, API 키, 휴지통)으로 나뉘어요. '방문자·서버' 탭에 서버의 CPU, RAM, 디스크 사용량이 나와요 (5초마다 새로 읽음). 백엔드가 도는 컴퓨터의 값이에요.
+- 글마다 조회수, 좋아요, 댓글이 있어요. 댓글은 가입 없이 ID 와 비밀번호로 쓰고, 그 비밀번호로 고치거나 지워요. 로그인한 주인은 ID 와 비밀번호 없이 쓰고 '주인' 표시가 붙어요. 관리 화면의 '댓글' 탭에서 새 댓글을 보고 답글, 숨기기, 삭제를 하고, 세 가지를 공개 화면에 보일지 정해요.
 - 관리 화면에 포스트잇 메모를 붙일 수 있어요. '메모 추가'로 만들고, 끌어서 옮기고, 오른쪽 아래 모서리로 크기를 바꿔요. 누르면 크게 열려요. 좌우 빈 공간이 좁은 화면에서는 제목 아래에 나란히 나와요.
 - 관리 화면에는 내가 만든 포트폴리오, 작업일지, 휴지통, 선택지만 나와요 (`created_by`).
 - 분류와 기술(개발, 디자인, 인프라)은 여러 개를 골라요. 선택지는 사람마다 따로 가지고, 칸 옆의 + 버튼으로 추가해요. 목록에서 지워도 이미 고른 포트폴리오에는 남아요.
@@ -46,11 +47,11 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 
 ## DB 구조
 
-`portfolio_options`, `portfolio_group_items`, `images`, `site_visits`, `site_visit_sources` 와 번역 표(`*_translations`)를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
+`portfolio_options`, `portfolio_group_items`, `images`, `site_visits`, `site_visit_sources`, `portfolio_views`, `portfolio_likes` 와 번역 표(`*_translations`)를 뺀 모든 표가 공통 컬럼 `id, created_at, updated_at, deleted_at, deleted, created_by, updated_by, deleted_by` 를 가져요.
 
 | 표 | 컬럼 |
 | --- | --- |
-| `users` | `email`, `password`(bcrypt), `name`(닉네임), `site_title`, `site_sub_title`, `home_view`(기본 보기: list/grid), `github`, `instagram`, `instagram_id`, `contact_email` |
+| `users` | `email`, `password`(bcrypt), `name`(닉네임), `site_title`, `site_sub_title`, `home_view`(기본 보기: list/grid), `github`, `instagram`, `instagram_id`, `contact_email`, `show_views`, `show_likes`, `show_comments`(공개 화면에 보일지), `comments_seen_id`(어디까지 읽었는지) |
 | `portfolios` | `title`, `sub_title`, `readme`, `readme_type`(md / html), `site_url`, `thumbnail`(base64), `repository_url`, `sort_order`, `active` |
 | `processes` | `portfolio_id`, `title`, `sub_title`, `content`, `readme_type`, `target_date`, `active` |
 | `options` | `kind`(category / dev / design / infra), `name`. 주인은 `created_by` |
@@ -66,6 +67,9 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 | `images` | `hash`(내용의 해시), `type`(png/jpg/gif/webp/avif), `data`. 본문에 붙여 넣은 그림 |
 | `site_visits` | `user_id`, `day`(한국 날짜), `visitors` |
 | `site_visit_sources` | `user_id`, `day`, `source`(지금은 insta 만), `visitors` |
+| `portfolio_views` | `portfolio_id`, `day`(한국 날짜), `views` |
+| `portfolio_likes` | `portfolio_id`, `visitor`(익명 쿠키의 해시) |
+| `comments` | `portfolio_id`, `parent_id`(답글이면 위 댓글), `author`(쓴 사람이 적은 ID), `password`(bcrypt), `content`, `secret`(비밀 댓글), `reply_to`(누구에게 한 답글인지), `edited`, `active`(숨기면 false). 주인이 쓴 것은 `created_by` 가 있음 |
 
 - 메인 왼쪽 위의 제목과 부제는 `users.site_title`, `site_sub_title` 이에요. 기본값은 "포트폴리오"와 "<이름>의 작업물"이에요. `/admin` 의 "메인 화면 설정"에서 바꿔요.
 - 예전 컬럼 `portfolios.category`, `skills` 와 `profile` 표는 남아 있지만 더는 쓰지 않아요 (009 에서 옮김).
@@ -75,6 +79,10 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 - 본문 한도는 언어마다 5MB(그림을 뺀 크기), 저장 한 번에 보내는 크기는 32MB 예요.
 - 방문자는 사이트마다 하루에 한 번만 세요. 봇과 로그인한 주인은 빼요. IP 는 저장하지 않고, 날마다 바뀌는 비밀값과 섞은 해시만 Redis 에 이틀 둬요.
 - 인스타그램에는 `/<닉네임>/insta` 주소를 붙여요. 메인과 같은 화면이고, 이 주소로 온 사람은 전체와 별도로 한 번 더 세요. 숫자는 관리 화면의 "방문자·서버" 탭에서 봐요.
+- 조회수는 글마다 하루에 한 번만, 방문자와 같은 규칙으로 세요. 좋아요는 익명 쿠키(`pf_visitor`, 1년)로 글마다 한 번이고, 한 IP 에서 한 글에 하루 30번까지만 새로 받아요.
+- 댓글은 한 IP 에서 1시간에 15개까지, 비밀번호는 10분에 5번까지 틀릴 수 있어요. 이 횟수를 세는 동안(최대 1시간)만 IP 를 Redis 에 두고 DB 에는 남기지 않아요. 가입한 사람의 닉네임은 댓글 ID 로 쓸 수 없어요.
+- 비밀 댓글은 내용을 서버에서 비워 보내고, 글 주인에게만 그대로 보내요. 쓴 사람은 비밀번호로 열어 보고, 주인이 단 답글도 같은 비밀번호로 함께 열려요. ID 와 시간은 모두에게 보여요. 비밀 댓글에 단 답글은 늘 비밀이에요.
+- 댓글을 삭제하면 다른 표와 달리 ID, 비밀번호, 내용까지 비워요. 답글이 남아 있으면 "지운 댓글이에요." 자리만 보여요.
 - 상세 주소는 `/<닉네임>/<id>` 예요.
 - 예전 표는 `legacy_users`, `legacy_projects`, `legacy_project_assets` 로 남아 있고, 예전 프로젝트는 처음 시작할 때 `portfolios` 로 옮겨요.
 

@@ -24,6 +24,7 @@ onMounted(async () => {
   if (!fixed && data.value) visits.value = await $fetch<{ today: number; total: number }>(`/api/users/${encodeURIComponent(props.user)}/visits`, { method: 'POST', query: { from: source } }).catch(() => null)
 })
 const profile = computed(() => data.value?.profile)
+const reactions = provideReactions(props.user, () => data.value?.site.show)
 const siteTitles = computed(() => data.value?.site)
 
 const routeSlug = computed(() => String(route.params.slug ?? ''))
@@ -31,6 +32,8 @@ const routeSlug = computed(() => String(route.params.slug ?? ''))
 const view = ref<'gallery' | 'detail'>(routeSlug.value ? 'detail' : 'gallery')
 const shownSlug = ref(routeSlug.value)
 const current = computed<Project | null>(() => projects.value.find((p) => p.slug === shownSlug.value) ?? null)
+
+onMounted(() => watch(() => (view.value === 'detail' ? current.value?.id : undefined), (id) => { if (id) reactions?.viewed(id) }, { immediate: true }))
 
 const readmeClosed = computed(() => route.query.readme === 'closed')
 // 목록/그리드에서 상세로 들어갈 때는 항상 README로 연다. 상세 안에서 다른 프로젝트로 옮길 때만 지금 보던 쪽을 유지한다.
@@ -466,7 +469,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <div class="pf-reel">
         <NuxtLink v-for="p in projects" :key="p.slug" :to="linkTo(p.slug)" class="pf-reel__item" :class="{ 'is-active': p.slug === homeProject?.slug }" :data-slug="p.slug" :aria-label="`${p.title}${p.group ? `, ${p.group.title} ${t('group')}` : ''}, ${t('more')}`">
           <span class="pf-reel__thumb"><img :src="p.thumbnail" alt="" loading="lazy" decoding="async" width="1600" height="1000"><span v-if="p.group" class="pf-reel__group"><Icon name="link" /><b>{{ p.group.title }}</b></span></span>
-          <span class="pf-reel__cap"><strong>{{ p.title }}</strong><span>{{ p.summary }}</span></span>
+          <span class="pf-reel__cap"><strong>{{ p.title }}</strong><span>{{ p.summary }}</span><PostCounts :id="p.id" /></span>
         </NuxtLink>
       </div>
 
@@ -476,6 +479,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <h2 class="pf-brief__title">{{ homeProject.title }}</h2>
             <p v-if="homeProject.summary" class="pf-brief__lead">{{ homeProject.summary }}</p>
             <p class="pf-brief__meta">{{ homeProject.categories.join(' · ') }}</p>
+            <PostCounts :id="homeProject.id" />
             <ul v-if="homeStack(homeProject).length" class="pf-brief__stack">
               <li v-for="t in homeStack(homeProject)" :key="t">#{{ t }}</li>
             </ul>

@@ -90,8 +90,8 @@ export interface Profile {
   email: string
 }
 
-/** 메인 왼쪽 위 제목과 부제, 처음 열 때의 보기 방식 (users.site_title, site_sub_title, home_view). 예전 정적 스냅샷에는 homeView 가 없다 */
-export interface SiteTitles { title: string; subTitle: string; homeView?: HomeView }
+/** 메인 왼쪽 위 제목과 부제, 처음 열 때의 보기 방식 (users.site_title, site_sub_title, home_view). 예전 정적 스냅샷에는 homeView 와 show 가 없다 */
+export interface SiteTitles { title: string; subTitle: string; homeView?: HomeView; show?: ReactionShow }
 
 /** 한 사람의 사이트 (/<닉네임>). user 는 닉네임 */
 export interface Site { user: string; site: SiteTitles; profile: Profile; projects: Project[] }
@@ -107,3 +107,14 @@ export interface VisitStats { days: string[]; all: VisitCount; insta: VisitCount
 export interface ApiKeyInfo { hint: string; created_at: string }
 /** 자동 번역의 진행 상태 (칸 수). rest 는 한 번에 하는 한도를 넘어 남은 칸 */
 export interface TranslateJob { running: boolean; total: number; done: number; failed: number; rest: number; error: string }
+
+/** 공개 화면에 보여 줄 것 (users.show_views, show_likes, show_comments) */
+export interface ReactionShow { views: boolean; likes: boolean; comments: boolean }
+/** 글 하나의 조회수, 좋아요, 댓글 수. liked 는 이 브라우저에서 눌렀는지 */
+export interface PostCounts { views: number; likes: number; comments: number; liked: boolean }
+/** 열쇠는 글 id */
+export type Reactions = Record<string, PostCounts>
+/** 댓글 한 건 (comments 표). owner 는 글 주인이 쓴 것, deleted 는 답글 때문에 자리만 남은 것, secret 은 비밀 댓글, locked 는 볼 수 없어 내용을 비워 보낸 것 */
+export interface PostComment { id: number; parent_id: number | null; author: string; owner: boolean; content: string; created_at: string; edited: boolean; deleted: boolean; secret: boolean; locked: boolean }
+/** 관리 화면의 댓글. active 가 false 면 숨긴 것, fresh 는 아직 읽지 않은 것 */
+export interface AdminComment extends PostComment { active: boolean; fresh: boolean; portfolio: { id: number; title: string } }

@@ -530,10 +530,12 @@ async function onFilled() {
 
 // ---------- 탭 ----------
 // 고른 탭은 주소(?tab=)에 남겨 새로 고침과 뒤로 가기에도 그대로다. 내용은 숨기기만 해서 입력하던 것이 남는다.
+const unread = ref(0) // 아직 읽지 않은 댓글
 const tabs = computed(() => [
   { value: 'projects', label: '포트폴리오', count: projects.value.length },
   { value: 'groups', label: '그룹' },
   { value: 'names', label: '이름 번역' },
+  { value: 'comments', label: '댓글', count: unread.value },
   { value: 'site', label: '메인 화면' },
   { value: 'stats', label: '방문자·서버' },
   { value: 'keys', label: 'API 키' },
@@ -745,6 +747,10 @@ async function selectTab(value: string, keyboard: boolean) {
 
       <div v-show="tab === 'names'" id="ad-panel-names" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-names">
         <OptionNames ref="namesEl" :options="options" :handle-auth="handleAuth" @changed="refreshSite" />
+      </div>
+
+      <div v-show="tab === 'comments'" id="ad-panel-comments" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-comments">
+        <CommentManager v-model:unread="unread" :shown="tab === 'comments'" :home="home" :handle-auth="handleAuth" />
       </div>
 
       <div v-show="tab === 'site'" id="ad-panel-site" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-site">
