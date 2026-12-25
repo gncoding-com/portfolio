@@ -245,6 +245,9 @@ watch(formLang, (l) => { if (l !== 'ko' && !form.tr[l].readme) form.tr[l].readme
 const formState = reactive({ errors: [] as string[], busy: false, saved: 0, fetching: false })
 const thumbPreview = ref<string | null>(null)
 const thumbSaved = ref<string | null>(null) // 수정할 때, 이미 저장되어 있는 썸네일 주소
+const thumbSource = ref<string | null>(null) // 수정할 때, 보일 영역을 다시 고를 원본 (없는 옛 글은 썸네일에서 고른다)
+const thumbCrop = ref<number[] | null>(null) // 썸네일에서 보일 영역. 사람이 옮겼을 때만 저장할 때 보낸다
+const thumbMoved = ref(false)
 const thumbInput = ref<HTMLInputElement>()
 const formEl = ref<HTMLElement>()
 
@@ -252,20 +255,21 @@ function resetForm() {
   Object.assign(form, blank())
   formLang.value = 'ko'
   formState.errors = []; formState.saved = 0
-  thumbSaved.value = null; fileError.value = ''
+  thumbSaved.value = null; thumbSource.value = null; thumbCrop.value = null; fileError.value = ''
   showThumb(null)
 }
 
 async function edit(id: number) {
   resetForm()
   try {
-    const r = await adminFetch<{ id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options; translations: Translations; thumbnail: string; files: ProjectFile[] }>(`/api/admin/projects/${id}`)
+    const r = await adminFetch<{ id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options; translations: Translations; thumbnail: string; thumb_source: string | null; thumb_crop: number[] | null; files: ProjectFile[] }>(`/api/admin/projects/${id}`)
     Object.assign(form, {
       id: r.id, title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type, site_url: r.site_url, repository_url: r.repository_url,
       files: r.files, picked: r.options, tr: editableBodyTr(POST_FIELDS, 'readme', r.readme_type, r.translations),
     })
-    thumbSaved.value = r.thumbnail
-    showThumb(null)
+    savedCrop = r.thumb_source ? r.thumb_crop : null
+    thumbSaved.value = r.thumbnail; thumbSource.value = r.thumb_source; thumbCrop.value = r.thumb_source ? r.thumb_crop : null
+    showThumb(null, true)
     formEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) }
 }
@@ -282,18 +286,26 @@ async function remove(id: number, title: string) {
 }
 
 /** 새로 고른 파일을 미리 보여 준다. 파일이 없으면 저장되어 있던 썸네일로 (없으면 빈 칸으로) */
-function showThumb(f: File | null) {
+function showThumb(f: File | null, keepCrop = false) {
   form.thumbnail = f
   if (thumbPreview.value?.startsWith('blob:')) URL.revokeObjectURL(thumbPreview.value)
-  thumbPreview.value = f ? URL.createObjectURL(f) : thumbSaved.value
+  thumbPreview.value = f ? URL.createObjectURL(f) : thumbSaved.value && (thumbSource.value ?? thumbSaved.value)
+  // 그림이 바뀌면 고른 영역도 처음(가운데)으로 돌아간다
+  if (!keepCrop) thumbCrop.value = null
+  thumbMoved.value = false
   // 입력 칸도 비워야 지운 파일을 바로 다시 고를 수 있다
   if (!f && thumbInput.value) thumbInput.value.value = ''
 }
+let savedCrop: number[] | null = null // 수정을 열었을 때 저장되어 있던 영역
+const onCrop = (c: number[]) => { thumbCrop.value = c; thumbMoved.value = true }
 const onThumb = (e: Event) => showThumb((e.target as HTMLInputElement).files?.[0] ?? null)
 // × 버튼: 새로 올린 것이면 그것만 지우고, 저장된 썸네일이면 비운다 (새로 올려야 저장할 수 있다. 저장 전에는 서버의 것이 그대로다)
 function clearThumb() {
-  if (!form.thumbnail) thumbSaved.value = null
-  showThumb(null)
+  if (!form.thumbnail) { thumbSaved.value = null; thumbSource.value = null }
+  // 새로 올린 것을 지우면 저장되어 있던 썸네일과 그때 고른 영역으로 돌아간다
+  const back = !!form.thumbnail && !!thumbSource.value
+  if (back) thumbCrop.value = savedCrop
+  showThumb(null, back)
   thumbInput.value?.focus()
 }
 // ---------- 첨부파일 ----------
@@ -357,6 +369,7 @@ async function save() {
   fd.set('options', JSON.stringify(Object.fromEntries(Object.entries(form.picked).map(([kind, list]) => [kind, list.map((o) => o.id)]))))
   fd.set('translations', JSON.stringify(form.tr))
   if (form.thumbnail) fd.set('thumbnail', form.thumbnail)
+  if (thumbMoved.value && thumbCrop.value) fd.set('thumbnail_crop', JSON.stringify(thumbCrop.value))
   try {
     const r = await adminFetch<{ id: number }>('/api/admin/projects', { method: 'POST', body: fd })
     const failed = await syncFiles(r.id)
@@ -628,14 +641,15 @@ async function selectTab(value: string, keyboard: boolean) {
             <div class="ad-field ad-thumb">
               <span>썸네일 <em v-if="!thumbSaved">필수</em></span>
               <div class="ad-thumb__wrap">
-                <label class="ad-thumb__drop">
-                  <img v-if="thumbPreview" :src="thumbPreview" alt="썸네일 미리보기">
-                  <span v-else class="ad-muted">16:10 이미지 (1600×1000 권장)<br>webp, png, jpg · 10MB까지</span>
+                <ThumbCrop v-if="thumbPreview" :key="thumbPreview" :src="thumbPreview" :crop="thumbCrop" @update:crop="onCrop" />
+                <label v-show="!thumbPreview" class="ad-thumb__drop">
+                  <span class="ad-muted">16:10 이미지 (1600×1000 권장)<br>webp, png, jpg · 10MB까지</span>
                   <input ref="thumbInput" type="file" accept="image/webp,image/png,image/jpeg" :required="!thumbSaved" @change="onThumb">
                 </label>
                 <button v-if="thumbPreview" type="button" class="ad-thumb__clear" aria-label="올린 썸네일 지우기" title="지우기" @click="clearThumb"><Icon name="close" /></button>
               </div>
-              <small class="ad-muted">올리면 1600×1000 webp로 바꿔 저장해요.</small>
+              <small class="ad-muted">{{ thumbPreview ? '그림을 끌어서 보일 부분을 고르고, 막대로 확대해요. 보이는 그대로 1600×1000 webp로 저장해요.' : '올리면 1600×1000 webp로 바꿔 저장해요.' }}</small>
+              <button v-if="thumbPreview" type="button" class="pf-btn ad-thumb__pick" @click="thumbInput?.click()"><Icon name="image" />다른 그림 고르기</button>
             </div>
 
             <div class="ad-stack">
@@ -864,7 +878,7 @@ async function selectTab(value: string, keyboard: boolean) {
 .ad-thumb__drop { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: var(--r-md); border: 1px dashed var(--gray-300); background: var(--gray-50); overflow: hidden; text-align: center; font-size: 0.875rem; cursor: pointer; transition: border-color 0.2s var(--quint); }
 .ad-thumb__drop:hover { border-color: var(--blue-500); background: var(--blue-50); }
 .ad-thumb__drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ad-thumb__drop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ad-thumb__pick { justify-self: start; }
 .ad-thumb__drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .ad-thumb__wrap { position: relative; }
 .ad-thumb__clear { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-md); background: var(--surface); color: var(--gray-700); box-shadow: var(--shadow-1); cursor: pointer; transition: color 0.2s var(--quint), background-color 0.2s var(--quint); }

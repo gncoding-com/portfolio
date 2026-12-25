@@ -1,7 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import cookie from '@fastify/cookie'
 import multipart from '@fastify/multipart'
-import sharp from 'sharp'
 import { fileURLToPath } from 'node:url'
 import { pool, migrate, transaction } from './db.ts'
 import { addSample, seed } from './seed.ts'
@@ -15,6 +14,7 @@ import { toSource, visit, visitStats } from './visits.ts'
 import { SESSION_HOURS, clearFailures, createSession, destroySession, readSession, recordFailure, redis, tooManyFailures } from './session.ts'
 import { MAX_GROUP_SUB, MAX_GROUP_TITLE, deleteGroup, groupsByPortfolio, listGroups, saveGroup } from './groups.ts'
 import { systemStatus } from './system.ts'
+import { fromSaved, fromUpload, loadSource, parseCrop, saveSource, sourceInfo, type NewThumb } from './thumbs.ts'
 import { MAX_FILE, MAX_FILES, addFile, filesOf, loadFile, removeFile } from './files.ts'
 import { MAX_NOTE_CONTENT, MAX_NOTE_TITLE, NOTE_COLORS, addNote, canAttach, deleteNote, editNote, listNotes, moveNote, parseLayout } from './notes.ts'
 import { MAX_BODY, TR_LANGS, loadTranslations, localize, parseTranslations, saveTranslations, toLang } from './translations.ts'
@@ -447,7 +447,10 @@ app.register(async (admin) => {
     const { rows } = await pool.query<Row>(`SELECT ${COLUMNS} FROM portfolios WHERE id = $1 AND created_by = $2 AND NOT deleted`, [req.params.id, userOf(req).id])
     const r = rows[0]
     if (!r) return reply.code(404).send({ message: '포트폴리오가 없어요' })
+    const source = await sourceInfo(r.id)
     return {
+      // thumb_source: 보일 영역을 다시 고를 때 쓰는 원본. 원본이 없는 옛 글은 null 이고, 그때는 썸네일에서 고른다
+      thumb_source: source.has ? `/api/admin/projects/${r.id}/thumb-source?v=${r.updated_at.getTime()}` : null, thumb_crop: source.crop,
       id: Number(r.id), title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type,
       site_url: r.site_url, repository_url: r.repository_url, options: (await pickedOptions([r.id])).get(Number(r.id))!,
       translations: (await loadTranslations('portfolio', [r.id])).get(Number(r.id))!,
@@ -455,7 +458,13 @@ app.register(async (admin) => {
     }
   })
 
-  // 폼: 제목, 부제, README(md/html), 사이트 주소, 저장소 주소, 썸네일,
+  admin.get<{ Params: { id: string } }>('/api/admin/projects/:id/thumb-source', async (req, reply) => {
+    const source = /^\d{1,15}$/.test(req.params.id) ? await loadSource(req.params.id, userOf(req).id) : null
+    if (!source) return reply.code(404).send()
+    return reply.header('content-type', 'image/webp').header('cache-control', 'private, max-age=300').header('x-content-type-options', 'nosniff').send(source)
+  })
+
+  // 폼: 제목, 부제, README(md/html), 사이트 주소, 저장소 주소, 썸네일, thumbnail_crop(썸네일에서 보일 영역 [x, y, 너비, 높이], 비율. 그림 없이 이것만 보내면 저장해 둔 원본에서 다시 자른다),
   // options(분류와 기술에서 고른 선택지 id: {category, dev, design, infra}), translations({en: {title, sub_title, readme, readme_type}, ...}). id 가 있으면 수정
   admin.post('/api/admin/projects', async (req, reply) => {
     const fields: Record<string, string> = {}
@@ -499,16 +508,21 @@ app.register(async (admin) => {
     const translations = parseTranslations('portfolio', rawTr, TEXT_LIMITS, errors)
     if (!picks.some((p) => p.kind === 'category')) errors.push('분류를 하나 이상 골라 주세요')
     if (!id && !thumb) errors.push('썸네일을 넣어 주세요')
+    const crop = parseCrop(fields.thumbnail_crop)
+    if (crop === null) errors.push('썸네일에서 보일 영역을 읽을 수 없어요')
     if (!errors.length && !(await canPick(me, picks, id))) errors.push('고를 수 없는 분류나 기술이 있어요. 새로 고친 뒤 다시 해 주세요')
     if (errors.length) return reply.code(422).send({ errors })
 
-    let thumbB64: string | null = null
+    let newThumb: NewThumb | null = null
     if (thumb) {
-      try { thumbB64 = (await sharp(thumb).rotate().resize(1600, 1000, { fit: 'cover' }).webp({ quality: 82 }).toBuffer()).toString('base64') }
+      try { newThumb = await fromUpload(thumb, crop ?? null) }
       catch { return reply.code(422).send({ errors: ['썸네일 이미지를 읽을 수 없어요 (webp, png, jpg)'] }) }
+    } else if (crop && id) {
+      newThumb = await fromSaved(id, me, crop)
+      if (!newThumb) return reply.code(404).send({ message: '포트폴리오가 없어요' })
     }
 
-    const values = [title, subTitle, readme, readmeType, site, repository, me, thumbB64]
+    const values = [title, subTitle, readme, readmeType, site, repository, me, newThumb?.thumbnail ?? null]
     const saved = await transaction(async (db) => {
       await saveImages(db, images)
       const r = id
@@ -522,6 +536,7 @@ app.register(async (admin) => {
            VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, (SELECT COALESCE(MIN(sort_order), 1) - 1 FROM portfolios WHERE created_by = $7 AND NOT deleted)) RETURNING id`, values)
       const row = r.rows[0]
       if (row) {
+        if (newThumb) await saveSource(db, row.id, newThumb)
         await savePicks(db, row.id, picks.map((p) => p.id))
         await saveTranslations(db, 'portfolio', row.id, translations)
       }

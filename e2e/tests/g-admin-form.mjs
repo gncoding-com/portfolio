@@ -31,18 +31,59 @@ export default { key: 'G', name: '관리 화면: 포트폴리오 입력', tests:
     const p = await start(t); await form(p).locator('input[type=file]').first().setInputFiles(await png()); await input(p, '제목').fill('분류 없음'); await submit(p).click()
     await form(p).locator('.ad-errors').waitFor(); ok((await form(p).locator('.ad-errors').innerText()).includes('분류'), '분류 안내'); await form(p).locator('.ad-errors').scrollIntoViewIfNeeded(); await t.shot(p, '빠진 칸')
   } },
-  { id: 'G03', writes: true, title: '썸네일 올리기와 × 버튼', expect: '고르면 바로 미리 보이고, 오른쪽 위 × 로 지울 수 있으며 같은 파일을 다시 고를 수 있다', async run(t) {
-    const p = await start(t), f = form(p).locator('input[type=file]').first(), x = form(p).locator('.ad-thumb__clear'), file = await png()
+  { id: 'G03', writes: true, title: '썸네일 올리기와 × 버튼', expect: '고르면 바로 미리 보이고, 오른쪽 위 × 로 지울 수 있으며 같은 파일을 다시 고를 수 있다. "다른 그림 고르기" 로 바꿔 올린다', async run(t) {
+    const p = await start(t), f = form(p).locator('input[type=file]').first(), x = form(p).locator('.ad-thumb__clear'), file = await png(), img = form(p).locator('.ad-crop__frame img.is-ready')
     eq(await x.count(), 0, '처음 × 버튼')
-    await f.setInputFiles(file); await form(p).locator('.ad-thumb__drop img').waitFor(); await form(p).locator('.ad-thumb').scrollIntoViewIfNeeded(); await t.shot(p, '썸네일')
-    const a = await box(x), b = await box(form(p).locator('.ad-thumb__drop')); ok(b.x + b.w - a.x - a.w < 12 && a.y - b.y < 12, '× 가 오른쪽 위에 없음')
-    await x.click(); eq(await form(p).locator('.ad-thumb__drop img').count(), 0, '지운 뒤 그림'); await f.setInputFiles(file); await form(p).locator('.ad-thumb__drop img').waitFor()
+    await f.setInputFiles(file); await img.waitFor(); await form(p).locator('.ad-thumb').scrollIntoViewIfNeeded(); await t.shot(p, '썸네일')
+    const a = await box(x), b = await box(form(p).locator('.ad-crop__frame')); ok(b.x + b.w - a.x - a.w < 12 && a.y - b.y < 12, '× 가 오른쪽 위에 없음')
+    await x.click(); eq(await img.count(), 0, '지운 뒤 그림'); ok(await form(p).locator('.ad-thumb__drop').isVisible(), '지운 뒤 고르는 칸'); await f.setInputFiles(file); await img.waitFor()
+    const [chooser] = await Promise.all([p.waitForEvent('filechooser'), form(p).getByRole('button', { name: '다른 그림 고르기' }).click()])
+    await chooser.setFiles(await png('other')); await img.waitFor(); eq(await form(p).locator('.ad-crop__zoom output').innerText(), '100%', '바꿔 올린 뒤 확대')
   } },
   { id: 'G04', writes: true, title: '썸네일 변환', expect: '어떤 크기로 올려도 1600×1000 webp 로 저장된다. 그림이 아닌 파일은 거절한다', async run(t) {
     const small = await sharp({ create: { width: 300, height: 900, channels: 3, background: '#123456' } }).png().toBuffer(), id = await temp(t, '작은 썸네일', { thumb: small })
     const m = await sharp(Buffer.from(await (await fetch(`${t.origin}/media/${id}/thumbnail`)).arrayBuffer())).metadata(); eq([m.width, m.height, m.format], [1600, 1000, 'webp'], '저장된 그림'); await wipe(t, id)
     const o = { category: [(await must(t.api.get('/api/admin/options'))).category[0].id] }
     eq((await t.api.post('/api/admin/projects', await projectForm({ title: 'x', readme: 'x', options: o, thumb: Buffer.from('not image') }))).status, 422, '그림이 아닌 파일')
+  } },
+  { id: 'G19', writes: true, title: '썸네일에서 보일 영역 고르기', expect: '올린 그림을 끌어 옮기고 막대로 확대해 보일 부분을 고르면 그대로 잘려 저장된다. 수정할 때는 다시 올리지 않고 영역만 바꿀 수 있다', async run(t) {
+    // 왼쪽 절반은 빨강, 오른쪽 절반은 파랑인 넓은 그림. 그대로 두면 가운데가 잘려 반반으로 나온다
+    const wide = '/tmp/pf-e2e-wide.png'
+    writeFileSync(wide, await sharp({ create: { width: 3200, height: 1000, channels: 3, background: '#e03131' } }).composite([{ input: await sharp({ create: { width: 1600, height: 1000, channels: 3, background: '#1c7ed6' } }).png().toBuffer(), left: 1600, top: 0 }]).png().toBuffer())
+    const p = await start(t), frame = form(p).locator('.ad-crop__frame'), img = frame.locator('img.is-ready'), zoom = form(p).locator('.ad-crop__zoom')
+    await form(p).locator('input[type=file]').first().setInputFiles(wide); await img.waitFor(); await form(p).locator('.ad-thumb').scrollIntoViewIfNeeded()
+    const b = await box(frame), left = () => img.evaluate((e) => parseFloat(e.style.left))
+    eq(await left(), -50, '처음에는 가운데')
+    await t.burst(p, '그림을 왼쪽으로 끌기', async () => {
+      await p.mouse.move(b.x + b.w * 0.9, b.y + b.h / 2); await p.mouse.down()
+      for (let i = 1; i <= 12; i++) { await p.mouse.move(b.x + b.w * (0.9 - i * 0.1), b.y + b.h / 2); await p.waitForTimeout(40) }
+      await p.mouse.up()
+    }, { ms: 900, every: 80, min: 4 })
+    eq(await left(), -100, '끝까지 끌면 오른쪽 끝에서 멈춤')
+    await input(p, '제목').fill('영역을 고른 글'); await ms(p, '분류').locator('.ad-ms__toggle').click(); await ms(p, '분류').getByText('소프트웨어', { exact: true }).click(); await p.keyboard.press('Escape')
+    await editor(p).fill('# 본문'); await submit(p).click(); await form(p).getByText('저장했어요').waitFor()
+    const id = lastId(), dot = async (x) => [...await sharp(Buffer.from(await (await fetch(`${t.origin}/media/${id}/thumbnail?${Date.now()}`)).arrayBuffer())).extract({ left: x, top: 500, width: 1, height: 1 }).raw().toBuffer()].slice(0, 3)
+    const blue = (c) => c[2] > 180 && c[0] < 90, red = (c) => c[0] > 180 && c[2] < 90
+    ok(blue(await dot(20)) && blue(await dot(1580)), '저장된 썸네일이 파란 쪽만이 아님')
+    let v = await saved(t, id); ok(v.thumb_source, '원본이 남지 않음'); eq(v.thumb_crop.map((n) => Math.round(n * 100)), [50, 0, 50, 100], '저장된 영역')
+
+    // 수정: 저장해 둔 원본이 고른 자리 그대로 나온다. 확대하고 화살표 키로 왼쪽 끝까지 옮긴다
+    await p.locator('.ad-list li', { hasText: '영역을 고른 글' }).first().getByRole('button', { name: '수정' }).click(); await img.waitFor()
+    eq(await left(), -100, '수정할 때 고른 자리')
+    await zoom.locator('input').fill('2'); eq(await zoom.locator('output').innerText(), '200%', '확대')
+    await frame.focus(); for (let i = 0; i < 30; i++) await p.keyboard.press('Shift+ArrowLeft')
+    eq(await left(), 0, '왼쪽 끝'); await form(p).locator('.ad-thumb').scrollIntoViewIfNeeded(); await t.shot(p, '확대해서 왼쪽 끝')
+    await submit(p).click(); await form(p).getByText('저장했어요').waitFor()
+    ok(red(await dot(20)) && red(await dot(1580)), '영역만 바꾼 썸네일이 빨간 쪽만이 아님')
+    v = await saved(t, id); eq(v.thumb_crop.map((n) => Math.round(n * 100)), [0, 25, 25, 50], '바꾼 영역')
+
+    // 원본이 없는 옛 글은 지금 썸네일에서 고른다. 틀린 값은 받지 않는다
+    sql(`DELETE FROM portfolio_thumb_sources WHERE portfolio_id = ${id}`); eq((await saved(t, id)).thumb_source, null, '원본을 지운 뒤')
+    const again = async (crop) => t.api.post('/api/admin/projects', await projectForm({ id, title: '영역을 고른 글', readme: '# 본문', options: v.options && Object.fromEntries(Object.entries(v.options).map(([k, l]) => [k, l.map((o) => o.id)])), thumbnail_crop: crop }))
+    eq((await again('[0,0,2,1]')).status, 422, '그림을 벗어난 영역'); eq((await again('x')).status, 422, '읽을 수 없는 영역')
+    await must(again([0.5, 0.5, 0.5, 0.5])); ok((await saved(t, id)).thumb_source, '옛 글의 원본')
+    eq((await t.api.get(`/api/admin/projects/${id}/thumb-source`)).status, 200, '원본 주소 (주인)'); eq((await fetch(`${t.origin}/api/admin/projects/${id}/thumb-source`)).status, 401, '원본 주소 (로그인 없이)')
+    await wipe(t, id)
   } },
   { id: 'G05', writes: true, title: '분류와 기술 여러 개 고르기', expect: '여러 개를 고르면 태그로 쌓이고, 태그의 × 로 뺀다. 칸 이름은 "기술" 아래 개발, 디자인, 인프라다', async run(t) {
     const p = await start(t)
