@@ -229,6 +229,16 @@ async function purgeTrash(kind: 'projects' | 'logs', item: TrashProject | TrashL
   } catch (e) { if (!handleAuth(e)) trash.errors = errorList(e) } finally { trash.busy = '' }
 }
 
+// ---------- 알림 ----------
+// 화면 아래에 잠깐 떴다 사라진다. n 은 같은 글이 다시 떠도 새 알림으로 그리게 하는 번호
+const toast = reactive({ text: '', n: 0 })
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+function notify(text: string) {
+  toast.text = text; toast.n++
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.text = '' }, 2600)
+}
+onBeforeUnmount(() => clearTimeout(toastTimer))
+
 // ---------- 포트폴리오 폼 ----------
 const blank = () => ({
   id: 0, title: '', sub_title: '', readme_type: 'md' as ReadmeType, readme: README_TEMPLATE,
@@ -259,10 +269,12 @@ function resetForm() {
   showThumb(null)
 }
 
-async function edit(id: number) {
-  resetForm()
+/** keep: 방금 저장한 글을 그 자리에서 다시 채운다 (보던 언어와 화면 자리를 그대로 둔다) */
+async function edit(id: number, keep = false) {
+  if (!keep) resetForm()
   try {
     const r = await adminFetch<{ id: number; title: string; sub_title: string; readme: string; readme_type: ReadmeType; site_url: string; repository_url: string; options: Options; translations: Translations; thumbnail: string; thumb_source: string | null; thumb_crop: number[] | null; files: ProjectFile[] }>(`/api/admin/projects/${id}`)
+    if (keep) { const lang = formLang.value; resetForm(); formLang.value = lang }
     Object.assign(form, {
       id: r.id, title: r.title, sub_title: r.sub_title, readme: r.readme, readme_type: r.readme_type, site_url: r.site_url, repository_url: r.repository_url,
       files: r.files, picked: r.options, tr: editableBodyTr(POST_FIELDS, 'readme', r.readme_type, r.translations),
@@ -270,7 +282,7 @@ async function edit(id: number) {
     savedCrop = r.thumb_source ? r.thumb_crop : null
     thumbSaved.value = r.thumbnail; thumbSource.value = r.thumb_source; thumbCrop.value = r.thumb_source ? r.thumb_crop : null
     showThumb(null, true)
-    formEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (!keep) formEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) }
 }
 
@@ -358,6 +370,7 @@ async function save() {
   // 원문(한국어)은 꼭 있어야 한다. 다른 언어를 보고 있으면 빠진 칸이 보이게 한국어로 돌아간다
   if (!form.title.trim() || !form.readme.trim()) { formLang.value = 'ko'; formState.errors = ['한국어 제목과 README를 넣어 주세요']; return }
   formState.busy = true; formState.errors = []; formState.saved = 0
+  const editing = !!form.id
   const fd = new FormData()
   if (form.id) fd.set('id', String(form.id))
   fd.set('title', form.title)
@@ -376,8 +389,8 @@ async function save() {
     await refreshSite()
     // 글은 저장됐으므로, 파일이 빠졌으면 그 글을 수정하는 상태로 열어 다시 붙일 수 있게 한다
     if (failed.length) { await edit(r.id); formState.errors = ['글은 저장했지만 첨부파일에 문제가 있었어요', ...failed]; return }
-    resetForm()
-    formState.saved = r.id
+    // 고친 글은 폼을 비우지 않고 저장된 내용으로 다시 채워 둔다. 새 글만 폼을 비운다
+    if (editing) { await edit(r.id, true); notify('수정되었습니다') } else { resetForm(); formState.saved = r.id }
   } catch (e) { if (!handleAuth(e)) formState.errors = errorList(e) } finally { formState.busy = false }
 }
 
@@ -811,6 +824,7 @@ async function selectTab(value: string, keyboard: boolean) {
       <CommentsPanel v-if="commentsPost" :id="commentsPost.id" :title="commentsPost.title" place="admin" likes @close="commentsFor = 0" @count="onCommentCount(commentsPost.id, $event)" />
     </Transition>
     <PreviewModal v-if="preview.open" :kind="preview.kind" :post="preview.post" :draft="preview.draft" :error="preview.error" :lang="preview.lang" @close="closePreview" />
+    <div class="ad-toasts" :data-n="toast.n" aria-live="polite"><Transition name="ad-toast"><p v-if="toast.text" :key="toast.n" class="ad-toast" role="status"><Icon name="check" />{{ toast.text }}</p></Transition></div>
   </div>
 </template>
 
@@ -885,6 +899,12 @@ async function selectTab(value: string, keyboard: boolean) {
 .ad-thumb__clear:hover { color: var(--red-500); background: var(--red-50); }
 .ad-thumb__clear .icon { width: 16px; height: 16px; }
 .ad-errors { margin: 0; padding: 12px 16px 12px 32px; border-radius: var(--r-md); background: var(--red-50); color: var(--red-500); font-size: 0.875rem; font-weight: 500; }
+.ad-toasts { position: fixed; left: 0; right: 0; bottom: 32px; z-index: 9000; display: grid; justify-items: center; pointer-events: none; }
+.ad-toast { grid-area: 1 / 1; display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 18px; border-radius: var(--r-md); background: var(--gray-800); color: #fff; font-size: 0.875rem; font-weight: 600; box-shadow: var(--shadow-2); }
+.ad-toast .icon { width: 16px; height: 16px; color: var(--blue-100); }
+.ad-toast-enter-active, .ad-toast-leave-active { transition: opacity 0.25s var(--quint), transform 0.35s var(--quint); }
+.ad-toast-enter-from, .ad-toast-leave-to { opacity: 0; transform: translateY(12px); }
+@media (prefers-reduced-motion: reduce) { .ad-toast-enter-active, .ad-toast-leave-active { transition: opacity 0.2s; } .ad-toast-enter-from, .ad-toast-leave-to { transform: none; } }
 .ad-ok { color: var(--blue-700); font-weight: 600; font-size: 0.875rem; }
 .ad-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .ad-submit { height: 36px; padding: 0 16px; border-radius: var(--r-sm); font-size: 0.875rem; }

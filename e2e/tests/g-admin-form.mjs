@@ -11,6 +11,8 @@ const png = async (name = 'a') => { const f = `/tmp/pf-e2e-${name}.png`; writeFi
 const start = async (t) => t.admin(await t.page({ login: t.cookie, h: 1000 }))
 const saved = async (t, id) => (await must(t.api.get(`/api/admin/projects/${id}`)))
 const lastId = () => Number(sql('SELECT max(id) FROM portfolios'))
+/** 고친 글을 저장한다. 폼은 그대로 있고 "수정되었습니다" 알림이 새로 뜬다 */
+const saveEdit = async (p) => { const w = p.locator('.ad-toasts'), n = Number(await w.getAttribute('data-n')); await submit(p).click(); await p.locator(`.ad-toasts[data-n="${n + 1}"] .ad-toast`, { hasText: '수정되었습니다' }).last().waitFor() }
 const lang = (p, l) => form(p).locator('.ad-langs button', { hasText: l }).click()
 
 export default { key: 'G', name: '관리 화면: 포트폴리오 입력', tests: [
@@ -73,7 +75,7 @@ export default { key: 'G', name: '관리 화면: 포트폴리오 입력', tests:
     await zoom.locator('input').fill('2'); eq(await zoom.locator('output').innerText(), '200%', '확대')
     await frame.focus(); for (let i = 0; i < 30; i++) await p.keyboard.press('Shift+ArrowLeft')
     eq(await left(), 0, '왼쪽 끝'); await form(p).locator('.ad-thumb').scrollIntoViewIfNeeded(); await t.shot(p, '확대해서 왼쪽 끝')
-    await submit(p).click(); await form(p).getByText('저장했어요').waitFor()
+    await saveEdit(p)
     ok(red(await dot(20)) && red(await dot(1580)), '영역만 바꾼 썸네일이 빨간 쪽만이 아님')
     v = await saved(t, id); eq(v.thumb_crop.map((n) => Math.round(n * 100)), [0, 25, 25, 50], '바꾼 영역')
 
@@ -114,17 +116,20 @@ export default { key: 'G', name: '관리 화면: 포트폴리오 입력', tests:
     const p = await start(t), n = lastId(); await input(p, '제목').fill('초안'); await editor(p).fill('# 초안 본문'); await form(p).locator('.ad-editor').getByRole('button', { name: '미리보기' }).click()
     await p.locator('.pv__note').waitFor(); await p.locator('.pv__box').getByText('초안 본문').waitFor(); await p.waitForTimeout(400); await t.shot(p, '초안'); eq(lastId(), n, '저장된 글')
   } },
-  { id: 'G10', writes: true, title: '글 고치기', expect: '수정을 누르면 폼에 저장된 내용이 채워지고, 썸네일을 다시 올리지 않아도 저장된다. 수정 취소도 된다', async run(t) {
+  { id: 'G10', writes: true, title: '글 고치기', expect: '수정을 누르면 폼에 저장된 내용이 채워지고, 썸네일을 다시 올리지 않아도 저장된다. 저장한 뒤에도 폼은 그대로 있고 화면 아래에 "수정되었습니다" 알림이 떴다 사라진다. 수정 취소도 된다', async run(t) {
     const id = await temp(t, '고칠 글'), p = await start(t), h = sql(`SELECT md5(thumbnail) FROM portfolios WHERE id = ${id}`)
     await p.locator(`.ad-list > li[data-id="${id}"]`).getByRole('button', { name: '수정' }).click(); await form(p).getByText('수정: 고칠 글').waitFor(); eq(await editor(p).inputValue(), '# 임시', '본문'); await p.waitForTimeout(700); await t.shot(p, '수정 폼')
-    await input(p, '제목').fill('고친 글'); await submit(p).click(); await form(p).getByText('저장했어요').waitFor(); eq([(await saved(t, id)).title, sql(`SELECT md5(thumbnail) FROM portfolios WHERE id = ${id}`)], ['고친 글', h], '제목과 썸네일')
+    await input(p, '제목').fill('고친 글'); await lang(p, 'EN'); const toast = p.locator('.ad-toast')
+    await t.burst(p, '저장하면 뜨는 알림', () => submit(p).click(), { ms: 900, every: 80, min: 3 }); await toast.getByText('수정되었습니다').waitFor(); const tb = await box(toast); ok(Math.abs(tb.cx - 720) < 2 && tb.y > 800, '알림이 화면 아래 가운데가 아님')
+    await form(p).getByText('수정: 고친 글').waitFor(); eq([await form(p).locator('.ad-langs button[aria-pressed=true], .ad-langs button.is-active, .ad-langs button[aria-selected=true]').innerText(), await form(p).getByText('저장했어요').count()], ['EN', 0], '저장한 뒤 보던 언어와 안내'); await lang(p, 'KO'); eq([await input(p, '제목').inputValue(), await editor(p).inputValue()], ['고친 글', '# 임시'], '저장한 뒤 폼')
+    await toast.waitFor({ state: 'detached' }); eq([(await saved(t, id)).title, sql(`SELECT md5(thumbnail) FROM portfolios WHERE id = ${id}`)], ['고친 글', h], '제목과 썸네일')
     await p.locator(`.ad-list > li[data-id="${id}"]`).getByRole('button', { name: '수정' }).click(); await p.getByRole('button', { name: '수정 취소' }).click(); eq(await input(p, '제목').inputValue(), '', '취소한 뒤'); await wipe(t, id)
   } },
   { id: 'G11', writes: true, title: '언어별 입력', expect: 'KO/EN/DE/JA/ZH 를 바꿔 가며 넣고 한 번에 저장된다. 점이 번역 상태(없음, 일부, 다 채움)를 보여 준다', async run(t) {
     const id = await temp(t, '번역할 글', { sub_title: '부제' }), p = await start(t); await p.locator(`.ad-list > li[data-id="${id}"]`).getByRole('button', { name: '수정' }).click(); await form(p).getByText('수정: 번역할 글').waitFor()
     const dot = (l) => form(p).locator('.ad-langs button', { hasText: l }).locator('i').getAttribute('class'); eq(await dot('EN'), 'is-none', '처음 점')
     await lang(p, 'EN'); eq(await input(p, '제목').getAttribute('placeholder'), '번역할 글', '원문 안내'); await input(p, '제목').fill('To translate'); eq(await dot('EN'), 'is-part', '일부'); await input(p, '부제').fill('Sub'); await editor(p).fill('# Hi'); eq(await dot('EN'), 'is-done', '다 채움'); await lang(p, 'JA'); await input(p, '제목').fill('翻訳'); await p.waitForTimeout(600); await t.shot(p, '언어 탭')
-    await submit(p).click(); await form(p).getByText('저장했어요').waitFor(); const at = async (l) => (await t.load(l)).projects.find((v) => v.id === id); eq([(await at('ko')).title, (await at('en')).title, (await at('ja')).title, (await at('ja')).summary], ['번역할 글', 'To translate', '翻訳', 'Sub'], '언어별 제목'); await wipe(t, id)
+    await saveEdit(p); const at = async (l) => (await t.load(l)).projects.find((v) => v.id === id); eq([(await at('ko')).title, (await at('en')).title, (await at('ja')).title, (await at('ja')).summary], ['번역할 글', 'To translate', '翻訳', 'Sub'], '언어별 제목'); await wipe(t, id)
   } },
   { id: 'G12', writes: true, title: '붙여 넣은 그림을 파일로', expect: 'base64 그림은 저장할 때 /media/img 주소로 바뀌고 같은 그림은 한 번만 저장된다. svg 는 그대로 둔다', async run(t) {
     const b = (await sharp({ create: { width: 60, height: 60, channels: 3, background: '#aa3366' } }).png().toBuffer()).toString('base64'), n = Number(sql('SELECT count(*) FROM images')), svg = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4='
@@ -151,7 +156,7 @@ export default { key: 'G', name: '관리 화면: 포트폴리오 입력', tests:
   } },
   { id: 'G17', writes: true, title: '첨부파일 붙이기와 받기', expect: '폼에서 파일을 골라 저장하면 상세의 댓글 수 옆에 첨부파일 개수가, 오른쪽 줄에 파일 배지가 생긴다. 둘 다 누르면 "다운받으시겠습니까?"를 묻고, 받은 파일은 이름과 내용이 그대로다. 취소하거나 Esc 를 누르면 받지 않는다. 수정에서 빼면 사라진다', async run(t) {
     const id = await temp(t, '첨부 시험'), a = { name: '이력서 (최종).pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 첨부 내용') }, b = { name: 'source.zip', mimeType: 'application/zip', buffer: Buffer.alloc(300_000, 7) }
-    const p = await start(t), box1 = form(p).locator('.ad-attach'), pick = (f) => box1.locator('input[type=file]').setInputFiles(f), editRow = async () => { await p.locator(`.ad-list > li[data-id="${id}"]`).getByRole('button', { name: '수정' }).click(); await form(p).getByText('수정: 첨부 시험').waitFor() }, save = async () => { await submit(p).click(); await form(p).getByText('저장했어요').waitFor() }
+    const p = await start(t), box1 = form(p).locator('.ad-attach'), pick = (f) => box1.locator('input[type=file]').setInputFiles(f), editRow = async () => { await p.locator(`.ad-list > li[data-id="${id}"]`).getByRole('button', { name: '수정' }).click(); await form(p).getByText('수정: 첨부 시험').waitFor() }, save = () => saveEdit(p)
     await editRow(); await pick([a, b]); await box1.getByRole('button', { name: 'source.zip 빼기' }).click(); await t.shot(p, '고른 파일'); await save(); eq((await saved(t, id)).files.map((f) => [f.name, f.size]), [[a.name, a.buffer.length]], '저장된 파일')
     const q = await t.go(await t.page(), String(id)), link = q.locator('.pf-rd-files'), badge = q.locator('.pf-badge--file'), d = q.getByRole('dialog'), n = []; q.on('download', (x) => n.push(x)); eq((await link.innerText()).trim(), '첨부파일 1', '개수'); const l = await box(link), c = await box(q.locator('.pf-rd-counts .pf-counts i').last()); ok(l.x > c.x + c.w && Math.abs(l.cy - c.cy) < 3, '댓글 수 옆이 아님')
     await t.burst(q, '받을지 묻기', () => link.click(), { ms: 600, every: 60, min: 2 }); await d.getByText('다운받으시겠습니까?').waitFor(); await d.getByText(a.name).waitFor(); await q.waitForTimeout(300); const m = await box(d); ok(Math.abs(m.cx - 720) < 2 && Math.abs(m.cy - 450) < 2 && m.w <= 420, '창이 화면 가운데에 뜨지 않음'); await t.shot(q, '확인 창'); await d.getByRole('button', { name: '취소' }).click(); await d.waitFor({ state: 'detached' }); await badge.click(); await d.waitFor(); await q.keyboard.press('Escape'); await d.waitFor({ state: 'detached' }); await q.waitForTimeout(300); ok(new URL(q.url()).pathname.endsWith(`/${id}`), 'Esc 로 메인까지 감'); eq(n.length, 0, '취소했는데 받음')
