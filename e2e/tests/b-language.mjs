@@ -164,4 +164,22 @@ export default { key: 'B', name: '언어 띠와 국기, 다국어', tests: [
     for (const f of await flags(p).all()) { const b = await box(f); ok(b.x >= 0 && b.x + b.w <= 375, '국기가 화면 밖에 있음') }
     await t.shot(p, '휴대폰 국기')
   } },
+  { id: 'B18', prod: true, title: '휴대폰에서 띠가 위에 고정', expect: '메인을 스크롤해도 띠가 맨 위에 남아 썸네일에 가리지 않고, 내린 채로 눌러 언어를 고를 수 있다', async run(t) {
+    const p = await t.go(await t.page({ lang: null, w: 375, h: 700, touch: true }))
+    const bar = p.locator('.pf-langbar')
+    const pinned = async (what) => {
+      const b = await box(bar)
+      near(b.y, 0, 1, `${what} 띠의 자리`); eq(b.h, 60, `${what} 띠의 높이`)
+      ok(await p.evaluate(() => [20, 187, 355].every((x) => document.elementFromPoint(x, 30)?.closest('.pf-langbar'))), `${what} 띠가 다른 것에 가려짐`)
+    }
+    await t.burst(p, '스크롤하는 동안', () => p.evaluate(() => window.scrollTo({ top: 500, behavior: 'smooth' })), { ms: 1200 })
+    ok(await p.evaluate(() => scrollY) > 100, '스크롤되지 않음')
+    await pinned('내린 뒤')
+    await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await p.waitForTimeout(300)
+    await pinned('맨 아래에서')
+    await bar.locator('.pf-langbar__call').click({ position: { x: 100, y: 30 } }); await p.waitForTimeout(2400)
+    await pinned('국기가 나온 뒤')
+    await t.burst(p, '내린 채로 고르기', () => flags(p).nth(1).click(), { ms: 1900 })
+    await until(async () => await p.locator('html').getAttribute('lang') === 'en' && await bar.count() === 0, '영어로 바뀌고 띠가 접힘')
+  } },
 ] }
