@@ -413,7 +413,7 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-pane.is-pip { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; visibility: hidden; pointer-events: none; }
 .pf-pane__body { height: 100%; }
 .pf-readme.pf-pane__body { overflow-y: auto; overscroll-behavior: contain; }
-.pf-readme__body { padding: clamp(24px, 3vw, 40px) clamp(20px, 3.2vw, 48px) 48px; }
+.pf-readme__body { --rd-x: clamp(20px, 3.2vw, 48px); padding: clamp(24px, 3vw, 40px) var(--rd-x) 48px; }
 @media (min-width: 768px) { .pf-rd-head { padding-right: 140px; } }
 
 .pf-pill { position: absolute; z-index: 9; padding: 0; border: 0; font-family: inherit; }
@@ -575,7 +575,9 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-prose pre:not(.mermaid) { background: var(--gray-50); box-shadow: inset 0 0 0 1px var(--line); padding: 14px 16px; border-radius: var(--r-md); overflow-x: auto; }
 .pf-prose img { border-radius: var(--r-md); border: 1px solid var(--line); margin: 8px 0; }
 /* README 본문 전체를 그릴 때의 제목·표·인용 */
-.pf-rd-framed { max-width: none; }
+/* 자기 스타일을 가진 글은 여백도 스스로 정하므로 창의 좌우 끝까지 쓴다 */
+.pf-rd-framed { max-width: none; margin-inline: calc(-1 * var(--rd-x, 0px)); }
+.pf-rd-framed .pf-htmlframe { border-radius: 0; }
 .pf-htmlframe { display: block; width: 100%; height: 100dvh; border: 0; border-radius: var(--r-md); }
 .pf-rd-head__cat { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .pf-rd-body h1, .pf-rd-body h2, .pf-rd-body h3, .pf-rd-body h4 { letter-spacing: -0.01em; line-height: 1.3; }
