@@ -75,12 +75,13 @@ export async function projectForm(v) {
 export class Ctx {
   constructor(env, id) { Object.assign(this, env); this.id = id; this.shots = []; this.problems = []; this.open = []; this.n = 0 }
 
-  /** 새 창. lang: 쿠키로 고른 언어 (null 이면 처음 온 사람), login: 세션 쿠키 */
-  async page({ lang = 'ko', w = 1440, h = 900, login, reduced = false, locale = 'ko-KR', ua, touch = false, storage } = {}) {
+  /** 새 창. lang: 쿠키로 고른 언어 (null 이면 처음 온 사람), login: 세션 쿠키, dragTip: 배지 안내를 아직 확인하지 않은 사람 */
+  async page({ lang = 'ko', w = 1440, h = 900, login, reduced = false, locale = 'ko-KR', ua, touch = false, storage, dragTip = false } = {}) {
     const cx = await this.browser.newContext({ viewport: { width: w, height: h }, locale, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(ua ? { userAgent: ua } : {}), ...(touch ? { hasTouch: true, isMobile: true } : {}) })
     this.open.push(cx)
     const cookies = []
     if (lang) cookies.push({ name: 'pf_lang', value: lang, url: this.origin })
+    if (!dragTip) cookies.push({ name: 'pf_drag_tip', value: 'seen', url: this.origin })
     if (login) cookies.push({ name: 'pf_session', value: login.split('=')[1], url: this.origin })
     if (cookies.length) await cx.addCookies(cookies)
     if (storage) await cx.addInitScript((s) => { for (const [k, v] of Object.entries(s)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v) }, storage)
