@@ -360,4 +360,39 @@ export default { key: 'D', name: '상세 화면', tests: [
     const p = await open(t, t.projects.find((x) => x.title === '마크다운 글')), b = await box(p.locator('.pf-rd-body')), r = await box(p.locator('.pf-pane--readme'))
     ok(b.x - r.x >= 20, `마크다운 글의 여백 ${b.x - r.x}`)
   } },
+  { id: 'D38', prod: true, title: '배지를 옮길 수 있다는 안내', expect: '처음 온 사람에게 맨 아래 배지 밑에 "드래그해서 이동 가능" 말풍선이 뜬다. 확인을 누르면 사라지고, 새로고침하거나 다른 글로 가도 다시 뜨지 않는다. 배지를 끌어 봐도 확인한 것으로 친다', async run(t) {
+    const tip = (p) => p.locator('.pf-dragtip'), x = t.projects[0], y = t.projects[1] ?? x
+    const cookie = async (p) => (await p.context().cookies()).find((c) => c.name === 'pf_drag_tip')?.value
+    for (const o of [{ w: 1440, h: 900 }, { w: 375, h: 700, touch: true }]) {
+      const p = await open(t, x, { ...o, dragTip: true })
+      await tip(p).waitFor(); await p.waitForTimeout(400)
+      const b = await box(tip(p)), s = await box(p.locator('.pf-stage')), l = [...await badgesOf(p), ...await Promise.all((await p.locator('.pf-minis').all()).map(box))]
+      eq(await tip(p).locator('span').innerText(), '드래그해서 이동 가능', '문구')
+      near(b.y - Math.max(...l.map((q) => q.y + q.h)), 12, 1, '맨 아래 배지와의 간격')
+      ok(b.x >= s.x && b.x + b.w <= s.x + s.w, `${o.w}px: 무대 밖으로 나감`); ok(!l.some((q) => overlap(q, b)), '배지를 가림')
+      await t.shot(p, `${o.w}px 안내`)
+      if (o.w === 1440) {
+        await p.waitForTimeout(2500); ok(await tip(p).isVisible(), '확인 전에 사라짐'); eq(await cookie(p), undefined, '확인 전 쿠키')
+        await t.burst(p, '확인 누르기', () => tip(p).locator('button').click(), { ms: 500, every: 50, min: 2 })
+      } else await tip(p).locator('button').click()
+      await until(async () => !await tip(p).count(), '안내가 사라짐'); await until(async () => await cookie(p) === 'seen', '쿠키에 기억')
+      await p.reload(); await p.waitForTimeout(2200); eq(await tip(p).count(), 0, '새로고침 뒤 안내')
+      await t.go(p, y.slug, { wait: 1800 }); eq(await tip(p).count(), 0, '다른 글의 안내')
+    }
+    const p = await open(t, x, { dragTip: true }), any = p.locator('.pf-stage > .pf-badge').first(); await tip(p).waitFor()
+    const a = await box(any); await dragTo(p, a, { x: a.cx - 300, y: a.cy + 200 })
+    await until(async () => !await tip(p).count(), '끌면 안내가 사라짐'); await until(async () => await cookie(p) === 'seen', '끈 것도 쿠키에 기억')
+    for (const lang of ['en', 'de', 'ja', 'zh']) {
+      const q = await open(t, x, { w: 375, h: 700, touch: true, lang, dragTip: true }); await tip(q).waitFor(); await q.waitForTimeout(400)
+      const b = await box(tip(q)); ok(b.x >= 0 && b.x + b.w <= 375 && b.h < 70, `${lang}: 말풍선 ${JSON.stringify(b)}`); await t.shot(q, `${lang} 휴대폰`)
+    }
+  } },
+  { id: 'D39', prod: true, title: '낮은 화면의 배지 안내', expect: '배지 아래에 자리가 없으면 안내가 배지 왼쪽에 놓이고 화면 밖으로 나가지 않는다', async run(t) {
+    const n = (x) => Object.values(x.links ?? {}).filter(Boolean).length + (x.logs?.length ? 1 : 0) + (x.group ? 1 : 0)
+    const p = await open(t, [...t.projects].sort((a, b) => n(b) - n(a))[0], { w: 1200, h: 280, dragTip: true }), tip = p.locator('.pf-dragtip')
+    await tip.waitFor(); await p.waitForTimeout(400)
+    const b = await box(tip), s = await box(p.locator('.pf-stage')); await t.shot(p, '낮은 화면')
+    ok(b.x >= s.x && b.y >= s.y && b.x + b.w <= s.x + s.w && b.y + b.h <= s.y + s.h, `무대 밖으로 나감 ${JSON.stringify([b, s])}`)
+    await tip.locator('button').click(); await until(async () => !await tip.count(), '안내가 사라짐')
+  } },
 ] }

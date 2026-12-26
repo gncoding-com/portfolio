@@ -255,6 +255,29 @@ const styleOf = (id: BadgeId) => ({ right: `${shown.value[id].right}px`, top: `$
 // 배지 상태에서도 안의 내용은 메인 크기로 둔다 (iframe을 다시 불러오지 않고, 다시 펼칠 때 줄바꿈이 튀지 않게)
 const frozenStyle = computed(() => ({ width: `${stageSize.w}px`, height: `${stageSize.h}px` }))
 
+// ---------- 옮길 수 있다는 안내 ----------
+// 처음 온 사람에게 배지 줄의 맨 아래 배지를 가리키는 말풍선을 띄운다. 확인을 누르거나 배지를 직접 끌어 보면 쿠키에 적어 두고 다시 띄우지 않는다.
+const TIP_DELAY = 900 // 상세로 들어오는 움직임이 끝난 뒤에
+const TIP_H = 100 // 말풍선이 들어갈 높이 (꼬리와 간격 포함)
+const tipSeen = useCookie<string | null>('pf_drag_tip', { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', path: '/' })
+const tipReady = ref(false) // 서버가 그린 화면에는 없고, 띄울 때가 되면 켜진다
+let tipTimer: ReturnType<typeof setTimeout> | undefined
+onMounted(() => { if (!tipSeen.value) tipTimer = setTimeout(() => { tipReady.value = true }, TIP_DELAY) })
+onBeforeUnmount(() => clearTimeout(tipTimer))
+function closeTip() { clearTimeout(tipTimer); tipReady.value = false; tipSeen.value = 'seen' }
+/** 말풍선의 자리. 아래에 자리가 없으면 배지의 왼쪽. 배지가 없거나 댓글 창이 떠 있으면 null */
+const tipSpot = computed(() => {
+  const all = BADGES.filter(exists)
+  if (!tipReady.value || tipSeen.value || dragging.value || props.avoid || !all.length) return null
+  const docked = all.filter((b) => !custom[b] && shown.value[b].right <= GAP + 0.5)
+  const at = (docked.length ? docked : all).map((b) => shown.value[b]).reduce((a, b) => (b.top > a.top ? b : a))
+  const side = at.top + PILL_H + TIP_H > stageSize.h
+  // 왼쪽에 띄워 둔 배지를 가리킬 때도 말풍선이 무대 왼쪽으로 넘치지 않게 왼쪽 끝을 맞춘다
+  const flip = !side && at.right > stageSize.w / 2
+  const x = flip ? { left: `${stageSize.w - at.right - PILL_W}px` } : { right: `${side ? at.right + PILL_W + GAP : at.right}px` }
+  return { side, flip, style: { ...x, top: `${side ? at.top + PILL_H : at.top + PILL_H + GAP}px` } }
+})
+
 // ---------- 배지 끌어서 옮기기 ----------
 const DRAG_START = 5 // 이만큼(px) 움직여야 끌기로 본다. 그보다 적으면 그냥 누른 것
 let drag: { id: BadgeId; pointer: number; x: number; y: number; right: number; top: number; moved: boolean } | null = null
@@ -276,6 +299,7 @@ function onMove(e: PointerEvent) {
     if (Math.hypot(dx, dy) < DRAG_START) return
     drag.moved = true
     dragging.value = drag.id
+    closeTip()
   }
   // 끄는 배지는 커서에 그대로 붙어 다닌다 (다른 배지 위로도 겹쳐서 지나간다)
   const W = stageSize.w, H = stageSize.h
@@ -611,6 +635,14 @@ function onRowWheel(e: WheelEvent) {
         <Icon name="comment" />
       </button>
     </div>
+
+    <!-- 배지를 옮길 수 있다는 안내: 확인을 누를 때까지 -->
+    <Transition name="pf-copied">
+      <div v-if="tipSpot" class="pf-dragtip" :class="{ 'is-side': tipSpot.side, 'is-flip': tipSpot.flip }" :style="tipSpot.style" role="status">
+        <span>{{ t('dragTip') }}</span>
+        <button type="button" @click="closeTip">{{ t('gotIt') }}</button>
+      </div>
+    </Transition>
 
     <!-- 고른 작업일지: 메인 창 위에 겹쳐 뜬다 -->
     <!-- 일지 창: 열고 닫을 때는 바깥 Transition, 일지끼리 넘길 때는 안쪽 Transition 이 필름처럼 가로로 민다.
