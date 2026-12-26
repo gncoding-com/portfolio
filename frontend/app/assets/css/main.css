@@ -108,13 +108,15 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .pf-btn--float:hover { background: var(--surface); color: var(--blue-700); }
 
 /* ---------- 맨 위 언어 띠 (components/LangBar.vue) ---------- */
-.pf-langbar { position: relative; height: var(--bar-h); overflow: hidden; background: var(--blue-500); color: #fff; }
+/* 메인을 스크롤해도 맨 위에 붙어 있다. 썸네일과 연락처보다 위, 댓글 창과 필름 전환보다 아래. 메인에서 따라오는 것들은 --bar-h 만큼 내려서 붙인다 */
+.pf-langbar { position: sticky; top: 0; z-index: 10; height: var(--bar-h); overflow: hidden; background: var(--blue-500); color: #fff; }
 .pf-langbar :focus-visible { outline-color: #fff; }
 .pf-langbar__call, .pf-langbar__flags { position: absolute; inset: auto 0 0; height: 60px; }
 .pf-langbar__call { display: flex; align-items: center; width: 100%; overflow: hidden; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; cursor: pointer; }
 .pf-langbar__call:focus-visible { outline-offset: -6px; }
-.pf-langbar__track { display: flex; flex: none; animation: pf-langbar-flow 90s linear infinite; }
-.pf-langbar__track > span { flex: none; padding-right: 72px; }
+.pf-langbar__track { display: flex; flex: none; animation: pf-langbar-flow 82s linear infinite; }
+.pf-langbar__track > span { display: flex; align-items: center; flex: none; gap: 36px; padding-right: 36px; }
+.pf-langbar__track img { flex: none; border-radius: 4px; }
 .pf-langbar__call:hover .pf-langbar__track { animation-play-state: paused; }
 @keyframes pf-langbar-flow { from { transform: translateX(-50%); } to { transform: none; } }
 .pf-langbar__flags { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 2vw, 28px); margin: 0; padding: 0; list-style: none; }
@@ -140,7 +142,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   .pf-langbar__call { justify-content: center; }
   .pf-langbar__track > span { padding: 0; }
-  .pf-langbar__track > [aria-hidden] { display: none; }
+  .pf-langbar__track > [aria-hidden], .pf-langbar__track img { display: none; }
   .pf-langbar-call-enter-from, .pf-langbar-call-leave-to, .pf-langbar-flags-leave-to { transform: none; opacity: 0; }
 }
 
@@ -163,7 +165,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf-intro__name { font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1.02; font-weight: 700; letter-spacing: -0.03em; }
 .pf-intro__lead { margin: 16px 0 0; max-width: 44ch; font-size: 1.125rem; color: var(--ink-2); }
 /* 연락처: 높이 0인 sticky 줄. 메일이 토글과 같은 높이(--row-y)에 뜬다. GitHub 은 그리드에서 메일 왼쪽, 리스트에서 메일 아래 */
-.pf-toplinks { position: sticky; top: 0; z-index: 6; height: 0; display: flex; justify-content: flex-end; pointer-events: none; }
+.pf-toplinks { position: sticky; top: var(--bar-h); z-index: 6; height: 0; display: flex; justify-content: flex-end; pointer-events: none; }
 .pf-intro__links { position: relative; top: var(--row-y); display: flex; flex-direction: column; align-items: flex-end; flex: none; pointer-events: auto; white-space: nowrap; }
 /* 방문자 수: 이메일(인스타그램이 있으면 그것) 바로 위에 작게. 숫자를 받기 전에도 자리를 잡아 두어 아래가 밀리지 않는다 */
 .pf-visits { position: absolute; top: 6px; right: 0; margin: 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 0.3s var(--quint); }
@@ -211,7 +213,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf-cards { list-style: none; margin: 0; padding: 0; position: relative; }
 /* 메인 화면: 왼쪽 이름 / 가운데 썸네일 띠 / 오른쪽 설명 */
 .pf-home { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, min(46vw, 760px)) minmax(200px, 1fr); gap: 0 clamp(28px, 4vw, 72px); align-items: start; }
-.pf-index, .pf-brief { position: sticky; top: 0; height: 100dvh; display: flex; align-items: center; }
+.pf-index, .pf-brief { position: sticky; top: var(--bar-h); height: calc(100dvh - var(--bar-h)); display: flex; align-items: center; }
 .pf-index ol { list-style: none; margin: 0; padding: 0; width: 100%; }
 .pf-index li { transition: margin 0.45s var(--quint); }
 .pf-index li.is-active { margin: 22px 0; }
@@ -224,7 +226,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 @media (hover: hover) { .pf-index__link:hover { color: var(--ink); } }
 
 .pf-reel { display: flex; flex-direction: column; gap: clamp(20px, 3vh, 36px); padding: 6vh 0 34vh; }
-.pf-reel__item { display: block; color: inherit; text-decoration: none; border-radius: var(--r-lg); opacity: 0.45; transform: scale(0.7); transition: opacity 0.5s var(--quint), transform 0.6s var(--quint); }
+.pf-reel__item { scroll-margin-top: var(--bar-h); display: block; color: inherit; text-decoration: none; border-radius: var(--r-lg); opacity: 0.45; transform: scale(0.7); transition: opacity 0.5s var(--quint), transform 0.6s var(--quint); }
 .pf-reel__item.is-active { opacity: 1; transform: none; }
 .pf-reel__thumb { display: block; overflow: hidden; border-radius: var(--r-lg); background: var(--panel); box-shadow: var(--shadow-1); transition: box-shadow 0.4s var(--quint); }
 .pf-reel__item.is-active .pf-reel__thumb { box-shadow: var(--shadow-2); }
@@ -257,7 +259,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 .pf-home.is-grid { display: block; padding: var(--row-y) 0 96px; }
 .pf-home.is-grid .pf-brief, .pf-home.is-grid .pf-index ol { display: none; }
 /* 그리드에서는 이름 목록 없이 토글만 왼쪽 위에 붙어 따라온다 */
-.pf-home.is-grid .pf-index { display: block; top: var(--row-y); height: auto; z-index: 5; width: max-content; margin-bottom: clamp(28px, 4vw, 48px); }
+.pf-home.is-grid .pf-index { display: block; top: calc(var(--row-y) + var(--bar-h)); height: auto; z-index: 5; width: max-content; margin-bottom: clamp(28px, 4vw, 48px); }
 .pf-home.is-grid .pf-index .pf-view { position: static; }
 .pf-home.is-grid .pf-reel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 36px 24px; padding: 0; }
 @media (max-width: 1279px) { .pf-home.is-grid .pf-reel { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -271,7 +273,7 @@ body:has(.pf--gallery) { background: var(--surface); }
 
 /* 보기 전환 중에는 Flip이 위치와 크기를 직접 움직이므로 CSS 전환을 끈다 */
 .pf-home.is-flipping .pf-reel__item, .pf-home.is-flipping .pf-reel__thumb, .pf-home.is-flipping .pf-index li, .pf-home.is-flipping .pf-index__link, .pf-home.is-flipping .pf-index__no { transition: none; }
-.pf-switch-layer { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
+.pf-switch-layer { position: fixed; inset: 0; z-index: 9; /* 언어 띠(10)보다 아래 */ pointer-events: none; }
 .pf-switch-layer > * { will-change: transform, opacity; }
 
 /* 보기 방식 토글: 왼쪽 목록 맨 위에 고정 */
@@ -411,7 +413,7 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-pane.is-pip { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; visibility: hidden; pointer-events: none; }
 .pf-pane__body { height: 100%; }
 .pf-readme.pf-pane__body { overflow-y: auto; overscroll-behavior: contain; }
-.pf-readme__body { padding: clamp(24px, 3vw, 40px) clamp(20px, 3.2vw, 48px) 48px; }
+.pf-readme__body { --rd-x: clamp(20px, 3.2vw, 48px); padding: clamp(24px, 3vw, 40px) var(--rd-x) 48px; }
 @media (min-width: 768px) { .pf-rd-head { padding-right: 140px; } }
 
 .pf-pill { position: absolute; z-index: 9; padding: 0; border: 0; font-family: inherit; }
@@ -573,7 +575,9 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-prose pre:not(.mermaid) { background: var(--gray-50); box-shadow: inset 0 0 0 1px var(--line); padding: 14px 16px; border-radius: var(--r-md); overflow-x: auto; }
 .pf-prose img { border-radius: var(--r-md); border: 1px solid var(--line); margin: 8px 0; }
 /* README 본문 전체를 그릴 때의 제목·표·인용 */
-.pf-rd-framed { max-width: none; }
+/* 자기 스타일을 가진 글은 여백도 스스로 정하므로 창의 좌우 끝까지 쓴다 */
+.pf-rd-framed { max-width: none; margin-inline: calc(-1 * var(--rd-x, 0px)); }
+.pf-rd-framed .pf-htmlframe { border-radius: 0; }
 .pf-htmlframe { display: block; width: 100%; height: 100dvh; border: 0; border-radius: var(--r-md); }
 .pf-rd-head__cat { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .pf-rd-body h1, .pf-rd-body h2, .pf-rd-body h3, .pf-rd-body h4 { letter-spacing: -0.01em; line-height: 1.3; }

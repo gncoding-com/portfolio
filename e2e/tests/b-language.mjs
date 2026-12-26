@@ -164,4 +164,67 @@ export default { key: 'B', name: '언어 띠와 국기, 다국어', tests: [
     for (const f of await flags(p).all()) { const b = await box(f); ok(b.x >= 0 && b.x + b.w <= 375, '국기가 화면 밖에 있음') }
     await t.shot(p, '휴대폰 국기')
   } },
+  { id: 'B18', prod: true, title: '휴대폰에서 띠가 위에 고정', expect: '메인을 스크롤해도 띠가 맨 위에 남아 썸네일에 가리지 않고, 내린 채로 눌러 언어를 고를 수 있다', async run(t) {
+    const p = await t.go(await t.page({ lang: null, w: 375, h: 700, touch: true }))
+    const bar = p.locator('.pf-langbar')
+    const pinned = async (what) => {
+      const b = await box(bar)
+      near(b.y, 0, 1, `${what} 띠의 자리`); eq(b.h, 60, `${what} 띠의 높이`)
+      ok(await p.evaluate(() => [20, 187, 355].every((x) => document.elementFromPoint(x, 30)?.closest('.pf-langbar'))), `${what} 띠가 다른 것에 가려짐`)
+    }
+    await t.burst(p, '스크롤하는 동안', () => p.evaluate(() => window.scrollTo({ top: 500, behavior: 'smooth' })), { ms: 1200 })
+    ok(await p.evaluate(() => scrollY) > 100, '스크롤되지 않음')
+    await pinned('내린 뒤')
+    await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await p.waitForTimeout(300)
+    await pinned('맨 아래에서')
+    await bar.locator('.pf-langbar__call').click({ position: { x: 100, y: 30 } }); await p.waitForTimeout(2400)
+    await pinned('국기가 나온 뒤')
+    await t.burst(p, '내린 채로 고르기', () => flags(p).nth(1).click(), { ms: 1900 })
+    await until(async () => await p.locator('html').getAttribute('lang') === 'en' && await bar.count() === 0, '영어로 바뀌고 띠가 접힘')
+  } },
+  { id: 'B19', prod: true, title: 'PC에서 띠가 위에 고정', expect: '리스트와 그리드 모두 스크롤해도 띠가 맨 위에 남고, 따라오는 토글, 연락처, 이름 목록, 설명은 띠에 가리지 않는다. 언어를 고르면 띠가 접히며 그만큼 올라온다', async run(t) {
+    const p = await t.go(await t.page({ lang: null, h: 700 }))
+    const bar = p.locator('.pf-langbar'), view = p.locator('.pf-home .pf-view')
+    const rowY = () => p.locator('.pf--gallery').evaluate((e) => parseFloat(getComputedStyle(e).getPropertyValue('--row-y')))
+    const pinned = async (what) => {
+      const b = await box(bar)
+      near(b.y, 0, 1, `${what} 띠의 자리`); eq(b.h, 60, `${what} 띠의 높이`)
+      ok(await p.evaluate(() => [30, 300, 720, 1100, 1410].every((x) => document.elementFromPoint(x, 30)?.closest('.pf-langbar'))), `${what} 띠가 다른 것에 가려짐`)
+      near((await box(view)).y, 60 + await rowY(), 1, `${what} 토글의 자리`)
+      for (const s of ['.pf-visits', '.pf-intro__links']) if (await p.locator(s).count()) ok((await box(p.locator(s))).y >= 60, `${what} ${s} 가 띠에 가려짐`)
+    }
+    for (const [i, name] of [[0, '리스트'], [1, '그리드']]) {
+      await p.evaluate(() => window.scrollTo(0, 0))
+      const b = view.locator('button').nth(i)
+      if (await b.getAttribute('aria-pressed') !== 'true') { await t.burst(p, `${name}로 바꾸기`, () => b.click(), { ms: 1600 }); await p.waitForTimeout(600) }
+      await t.burst(p, `${name} 스크롤`, () => p.evaluate(() => window.scrollTo({ top: 600, behavior: 'smooth' })), { ms: 1200 })
+      ok(await p.evaluate(() => scrollY) > 100, `${name}: 스크롤되지 않음`)
+      await pinned(name)
+      if (i === 0) for (const s of ['.pf-index', '.pf-brief']) { const x = await box(p.locator(s)); near(x.y, 60, 1, `${s} 의 위`); near(x.y + x.h, 700, 1, `${s} 의 아래`) }
+    }
+    const at = await p.evaluate(() => scrollY)
+    await bar.locator('.pf-langbar__call').click({ position: { x: 300, y: 30 } }); await p.waitForTimeout(2300)
+    near(await p.evaluate(() => scrollY), at, 1, '띠를 누른 뒤 스크롤 위치')
+    await t.burst(p, '내린 채로 고르기', () => flags(p).nth(1).click(), { ms: 1900 })
+    await until(async () => await p.locator('html').getAttribute('lang') === 'en' && await bar.count() === 0, '영어로 바뀌고 띠가 접힘')
+    near((await box(view)).y, await rowY(), 1, '띠가 접힌 뒤 토글의 자리')
+  } },
+  { id: 'B20', prod: true, title: '흐르는 문구 사이의 국기', expect: '문구 사이마다 국기가 하나씩 다섯 언어 순서로 들어가고 간격이 고르다. 한 바퀴 돌아도 이음매가 보이지 않고 4K 화면에서도 빈틈이 없다. 움직임 줄이기에서는 문구만 보인다', async run(t) {
+    const p = await t.go(await t.page({ lang: null }))
+    const items = await p.locator('.pf-langbar__track > span').evaluateAll((l) => l.map((e) => {
+      const s = e.getBoundingClientRect(), i = [...e.querySelectorAll('img')], r = i[0]?.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(e.firstChild); const x = g.getBoundingClientRect()
+      return { n: i.length, src: i[0]?.src, loaded: i[0]?.naturalWidth > 0, w: r?.width, h: r?.height, before: r?.left - x.right, after: s.right - r?.right, mid: r?.top + r?.height / 2, all: s.width }
+    }))
+    const half = items.length / 2
+    ok(items.every((x) => x.n === 1 && x.loaded), '국기가 없거나 그림이 뜨지 않은 문구가 있음')
+    for (const x of items) { eq([x.w, x.h], [32, 24], '국기 크기'); near(x.before, 36, 1, '국기 앞 간격'); near(x.after, 36, 1, '국기 뒤 간격'); near(x.mid, 30, 1, '국기의 세로 가운데') }
+    eq(new Set(items.slice(0, 5).map((x) => x.src)).size, 5, '잇단 다섯 국기의 종류')
+    ok(items.every((x, i) => x.src === items[(i + 5) % items.length].src), '국기 순서가 이어지지 않음')
+    ok(items.slice(0, half).reduce((a, x) => a + x.all, 0) >= 3840, '한 벌이 4K 화면보다 짧음')
+    await p.mouse.move(700, 500)
+    await t.burst(p, '국기와 문구가 흐름', async () => {}, { ms: 1500, poll: true, min: 3 })
+    const m = await t.go(await t.page({ lang: null, w: 375, h: 700, touch: true })); await t.shot(m, '휴대폰')
+    const q = await t.go(await t.page({ lang: null, reduced: true }))
+    eq(await q.locator('.pf-langbar__track img:visible').count(), 0, '움직임 줄이기의 국기')
+  } },
 ] }

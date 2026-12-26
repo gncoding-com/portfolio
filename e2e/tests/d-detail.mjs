@@ -346,4 +346,18 @@ export default { key: 'D', name: '상세 화면', tests: [
     }
     ok(!bad.length, `뜨지 않은 그림 ${bad.join(' / ')}`)
   } },
+  { id: 'D37', prod: true, title: '본문의 좌우 여백', expect: '꾸민 HTML 글은 PC 와 휴대폰에서 창의 좌우 끝까지 쓰고, 제목은 여백을 지킨다. 옆으로 스크롤되지 않는다', async run(t) {
+    for (const o of [{ w: 1440, h: 900 }, { w: 390, h: 844, touch: true }]) {
+      const p = await open(t, html(t, false), o), pane = p.locator('.pf-pane--readme .pf-readme')
+      const [l, w] = await pane.evaluate((e) => [e.getBoundingClientRect().left, e.clientWidth])
+      const f = await box(p.locator('.pf-pane--readme .pf-htmlframe')), h = await box(p.locator('.pf-rd-head'))
+      near(f.x, l, 1, `${o.w}px 왼쪽 끝`); near(f.w, w, 1, `${o.w}px 너비`)
+      ok(h.x - l >= 20, `${o.w}px 제목의 여백 ${h.x - l}`)
+      ok(await pane.evaluate((e) => e.scrollWidth <= e.clientWidth), `${o.w}px 옆으로 스크롤됨`)
+      await t.shot(p, `${o.w}px`)
+    }
+    if (t.prod) return
+    const p = await open(t, t.projects.find((x) => x.title === '마크다운 글')), b = await box(p.locator('.pf-rd-body')), r = await box(p.locator('.pf-pane--readme'))
+    ok(b.x - r.x >= 20, `마크다운 글의 여백 ${b.x - r.x}`)
+  } },
 ] }
