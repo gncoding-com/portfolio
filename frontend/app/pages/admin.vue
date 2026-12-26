@@ -520,7 +520,7 @@ async function selectTab(value: string, keyboard: boolean) {
 </script>
 
 <template>
-  <div class="ad" :class="{ 'has-comments': commentsPost }">
+  <div class="ad">
     <header class="ad-top">
       <NuxtLink v-if="me" :to="home" class="ad-top__home">← 내 사이트 <span class="ad-muted">/{{ me.name }}</span></NuxtLink>
       <span v-else />
@@ -659,10 +659,12 @@ async function selectTab(value: string, keyboard: boolean) {
                   <span class="ad-muted">16:10 이미지 (1600×1000 권장)<br>webp, png, jpg · 10MB까지</span>
                   <input ref="thumbInput" type="file" accept="image/webp,image/png,image/jpeg" :required="!thumbSaved" @change="onThumb">
                 </label>
-                <button v-if="thumbPreview" type="button" class="ad-thumb__clear" aria-label="올린 썸네일 지우기" title="지우기" @click="clearThumb"><Icon name="close" /></button>
               </div>
-              <small class="ad-muted">{{ thumbPreview ? '그림을 끌어서 보일 부분을 고르고, 막대로 확대해요. 보이는 그대로 1600×1000 webp로 저장해요.' : '올리면 1600×1000 webp로 바꿔 저장해요.' }}</small>
-              <button v-if="thumbPreview" type="button" class="pf-btn ad-thumb__pick" @click="thumbInput?.click()"><Icon name="image" />다른 그림 고르기</button>
+              <small class="ad-muted">{{ thumbPreview ? '밝게 보이는 네모가 썸네일에 나오는 부분이에요. 네모를 끌어 옮기고 모서리를 끌어 크기를 바꿔요. 1600×1000 webp로 저장해요.' : '올리면 1600×1000 webp로 바꿔 저장해요.' }}</small>
+              <div v-if="thumbPreview" class="ad-thumb__acts">
+                <button type="button" class="pf-btn ad-thumb__pick" @click="thumbInput?.click()"><Icon name="image" />다른 그림 고르기</button>
+                <button type="button" class="pf-btn ad-thumb__clear" aria-label="올린 썸네일 지우기" @click="clearThumb"><Icon name="close" />지우기</button>
+              </div>
             </div>
 
             <div class="ad-stack">
@@ -830,9 +832,6 @@ async function selectTab(value: string, keyboard: boolean) {
 
 <style>
 .ad { min-height: 100dvh; padding: 0 clamp(16px, 4vw, 48px) 96px; }
-.ad.has-comments { padding-right: calc(var(--cms-w) + 32px); }
-/* 가운데 1040px 의 오른쪽이 댓글 창보다 넓으면 옮기지 않는다 */
-@media (min-width: 1900px), (max-width: 1099px) { .ad.has-comments { padding-right: clamp(16px, 4vw, 48px); } }
 .ad-top { gap: 12px; display: flex; justify-content: space-between; align-items: center; height: 64px; max-width: 1040px; margin: 0 auto; }
 .ad-top__home { color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 0.9375rem; transition: color 0.2s var(--quint); }
 .ad-top__home:hover { color: var(--blue-700); }
@@ -892,12 +891,9 @@ async function selectTab(value: string, keyboard: boolean) {
 .ad-thumb__drop { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; border-radius: var(--r-md); border: 1px dashed var(--gray-300); background: var(--gray-50); overflow: hidden; text-align: center; font-size: 0.875rem; cursor: pointer; transition: border-color 0.2s var(--quint); }
 .ad-thumb__drop:hover { border-color: var(--blue-500); background: var(--blue-50); }
 .ad-thumb__drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ad-thumb__pick { justify-self: start; }
+.ad-thumb__acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .ad-thumb__drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .ad-thumb__wrap { position: relative; }
-.ad-thumb__clear { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-md); background: var(--surface); color: var(--gray-700); box-shadow: var(--shadow-1); cursor: pointer; transition: color 0.2s var(--quint), background-color 0.2s var(--quint); }
-.ad-thumb__clear:hover { color: var(--red-500); background: var(--red-50); }
-.ad-thumb__clear .icon { width: 16px; height: 16px; }
 .ad-errors { margin: 0; padding: 12px 16px 12px 32px; border-radius: var(--r-md); background: var(--red-50); color: var(--red-500); font-size: 0.875rem; font-weight: 500; }
 .ad-toasts { position: fixed; left: 0; right: 0; bottom: 32px; z-index: 9000; display: grid; justify-items: center; pointer-events: none; }
 .ad-toast { grid-area: 1 / 1; display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 18px; border-radius: var(--r-md); background: var(--gray-800); color: #fff; font-size: 0.875rem; font-weight: 600; box-shadow: var(--shadow-2); }

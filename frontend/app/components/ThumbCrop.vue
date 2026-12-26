@@ -1,96 +1,115 @@
 <script setup lang="ts">
-// 썸네일에서 보일 영역 고르기. 16:10 틀 안에서 그림을 끌어 옮기고, 아래 막대로 확대한다.
-// crop 은 [x, y, 너비, 높이] 를 원본 그림에 대한 비율(0~1)로 적은 것. 없으면 가운데를 꽉 차게 보여 준다.
+// 썸네일에서 보일 영역 고르기. 그림 전체를 보여 주고, 그 위의 16:10 네모를 옮기거나 모서리로 크기를 바꾼다.
+// crop 은 [x, y, 너비, 높이] 를 원본 그림에 대한 비율(0~1)로 적은 것. 없으면 가운데에 가장 큰 네모를 둔다.
 // 사람이 움직였을 때만 update:crop 을 낸다 (그대로 두면 서버가 가운데를 자른다).
 const props = defineProps<{ src: string; crop?: number[] | null }>()
 const emit = defineEmits<{ 'update:crop': [crop: number[]] }>()
-const FRAME = 16 / 10, MAX_ZOOM = 4
-const frame = ref<HTMLElement>()
-const ready = ref(false), dragging = ref(false)
-/** 확대하지 않았을 때 보이는 너비와 높이 (비율) */
-const base = reactive({ w: 1, h: 1 })
-const view = reactive({ x: 0, y: 0, zoom: 1 })
-const w = computed(() => base.w / view.zoom), h = computed(() => base.h / view.zoom)
-const fit = (n: number, max: number) => Math.min(Math.max(0, max), Math.max(0, n))
+type Corner = 'nw' | 'ne' | 'sw' | 'se'
+const FRAME = 16 / 10, MIN = 0.15, CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se']
+const pic = ref<HTMLElement>()
+const ready = ref(false), grabbing = ref(false)
+/** 그림의 가로세로 비 */
+const ratio = ref(FRAME)
+/** 네모가 가장 클 때의 너비 (비율) */
+const maxW = computed(() => Math.min(1, FRAME / ratio.value))
+/** 너비가 w 일 때 16:10 이 되는 높이 (비율) */
+const hOf = (w: number) => w * ratio.value / FRAME
+const box = reactive({ x: 0, y: 0, w: 1 })
+const h = computed(() => hOf(box.w))
+const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(lo, hi), Math.max(lo, n))
 
 function onLoad(e: Event) {
-  const img = e.target as HTMLImageElement, ratio = img.naturalWidth / img.naturalHeight
-  if (!ratio) return
-  base.w = ratio > FRAME ? FRAME / ratio : 1
-  base.h = ratio > FRAME ? 1 : ratio / FRAME
+  const img = e.target as HTMLImageElement
+  if (!img.naturalWidth || !img.naturalHeight) return
+  ratio.value = img.naturalWidth / img.naturalHeight
   const c = props.crop
   if (c?.length === 4 && c[2]! > 0) {
-    view.zoom = Math.min(MAX_ZOOM, Math.max(1, base.w / c[2]!))
-    view.x = fit(c[0]!, 1 - w.value); view.y = fit(c[1]!, 1 - h.value)
-  } else { view.zoom = 1; view.x = (1 - base.w) / 2; view.y = (1 - base.h) / 2 }
+    box.w = clamp(c[2]!, maxW.value * MIN, maxW.value)
+    box.x = clamp(c[0]!, 0, 1 - box.w); box.y = clamp(c[1]!, 0, 1 - h.value)
+  } else { box.w = maxW.value; box.x = (1 - box.w) / 2; box.y = (1 - h.value) / 2 }
   ready.value = true
 }
-const report = () => emit('update:crop', [view.x, view.y, w.value, h.value].map((n) => Math.round(n * 1e5) / 1e5))
-function moveBy(dx: number, dy: number) {
-  view.x = fit(view.x + dx, 1 - w.value); view.y = fit(view.y + dy, 1 - h.value)
+const report = () => emit('update:crop', [box.x, box.y, box.w, h.value].map((n) => Math.round(n * 1e5) / 1e5))
+function moveTo(x: number, y: number) { box.x = clamp(x, 0, 1 - box.w); box.y = clamp(y, 0, 1 - h.value); report() }
+/** 맞은편 모서리(ax, ay)를 그대로 두고 너비를 w 로 바꾼다 */
+function sizeFrom(c: Corner, ax: number, ay: number, w: number) {
+  const roomX = c.includes('e') ? 1 - ax : ax, roomY = c.includes('s') ? 1 - ay : ay
+  box.w = clamp(w, maxW.value * MIN, Math.min(maxW.value, roomX, roomY * FRAME / ratio.value))
+  box.x = c.includes('e') ? ax : ax - box.w; box.y = c.includes('s') ? ay : ay - h.value
   report()
 }
-/** 보던 곳의 가운데를 그대로 두고 확대한다 */
-function zoomTo(z: number) {
-  const cx = view.x + w.value / 2, cy = view.y + h.value / 2
-  view.zoom = Math.min(MAX_ZOOM, Math.max(1, z))
-  view.x = fit(cx - w.value / 2, 1 - w.value); view.y = fit(cy - h.value / 2, 1 - h.value)
-  report()
+/** 가운데를 그대로 두고 크기를 바꾼다 (키보드) */
+function sizeBy(d: number) {
+  const cx = box.x + box.w / 2, cy = box.y + h.value / 2
+  box.w = clamp(box.w + d * maxW.value, maxW.value * MIN, maxW.value)
+  moveTo(cx - box.w / 2, cy - h.value / 2)
 }
 
-let last: { x: number; y: number } | null = null
-function onDown(e: PointerEvent) {
+let from: { px: number; py: number; x: number; y: number; w: number; h: number; corner: Corner | null } | null = null
+function onDown(e: PointerEvent, corner: Corner | null) {
   if (!ready.value || (e.pointerType === 'mouse' && e.button !== 0)) return
-  last = { x: e.clientX, y: e.clientY }; dragging.value = true
-  frame.value?.setPointerCapture(e.pointerId)
+  e.stopPropagation(); e.preventDefault()
+  from = { px: e.clientX, py: e.clientY, x: box.x, y: box.y, w: box.w, h: h.value, corner }
+  grabbing.value = true
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); (e.currentTarget as HTMLElement).focus?.()
 }
 function onMove(e: PointerEvent) {
-  if (!last || !frame.value) return
-  const r = frame.value.getBoundingClientRect()
-  // 그림은 틀보다 1/w 배 크게 그려져 있다. 끈 만큼 그림이 따라오게 한다
-  moveBy(-(e.clientX - last.x) / r.width * w.value, -(e.clientY - last.y) / r.height * h.value)
-  last = { x: e.clientX, y: e.clientY }
+  if (!from || !pic.value) return
+  const r = pic.value.getBoundingClientRect()
+  const dx = (e.clientX - from.px) / r.width, dy = (e.clientY - from.py) / r.height
+  const c = from.corner
+  if (!c) { moveTo(from.x + dx, from.y + dy); return }
+  // 가로와 세로 가운데 더 많이 끈 쪽을 따른다
+  const byX = from.w + (c.includes('e') ? dx : -dx), byY = (from.h + (c.includes('s') ? dy : -dy)) * FRAME / ratio.value
+  const w = Math.abs(byX - from.w) >= Math.abs(byY - from.w) ? byX : byY
+  sizeFrom(c, c.includes('e') ? from.x : from.x + from.w, c.includes('s') ? from.y : from.y + from.h, w)
 }
-function onUp() { last = null; dragging.value = false }
+function onUp() { from = null; grabbing.value = false }
 function onKey(e: KeyboardEvent) {
   const step = e.shiftKey ? 0.1 : 0.02
   const move: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
   const m = move[e.key]
-  if (m) { e.preventDefault(); moveBy(m[0] * step * w.value, m[1] * step * h.value) }
-  else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomTo(view.zoom + 0.1) }
-  else if (e.key === '-') { e.preventDefault(); zoomTo(view.zoom - 0.1) }
+  if (m) { e.preventDefault(); moveTo(box.x + m[0] * step, box.y + m[1] * step) }
+  else if (e.key === '+' || e.key === '=') { e.preventDefault(); sizeBy(step) }
+  else if (e.key === '-') { e.preventDefault(); sizeBy(-step) }
 }
-const style = computed(() => ({
-  width: `${100 / w.value}%`, height: `${100 / h.value}%`,
-  left: `${-view.x / w.value * 100}%`, top: `${-view.y / h.value * 100}%`,
-}))
+const pct = (n: number) => `${Math.round(n * 1e5) / 1e3}%`
+const style = computed(() => ({ left: pct(box.x), top: pct(box.y), width: pct(box.w), height: pct(h.value) }))
 </script>
 
 <template>
   <div class="ad-crop">
-    <div
-      ref="frame" class="ad-crop__frame" :class="{ 'is-drag': dragging }" tabindex="0" role="group"
-      aria-label="썸네일에서 보일 영역. 끌거나 화살표 키로 옮기고, + 와 - 로 확대해요"
-      @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onKey"
-    >
-      <img :src="src" alt="썸네일 미리보기" draggable="false" :style="style" :class="{ 'is-ready': ready }" @load="onLoad">
+    <div ref="pic" class="ad-crop__pic" :class="{ 'is-ready': ready }">
+      <img :src="src" alt="올린 그림 전체" draggable="false" @load="onLoad">
+      <div
+        v-if="ready" class="ad-crop__box" :class="{ 'is-drag': grabbing }" :style="style" tabindex="0" role="group"
+        aria-label="썸네일에 보일 영역. 끌거나 화살표 키로 옮기고, 모서리를 끌거나 + 와 - 로 크기를 바꿔요"
+        @pointerdown="onDown($event, null)" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @keydown="onKey"
+      >
+        <i v-for="c in CORNERS" :key="c" class="ad-crop__handle" :class="`is-${c}`" @pointerdown="onDown($event, c)" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" />
+      </div>
     </div>
-    <label class="ad-crop__zoom">
-      <span>확대</span>
-      <input type="range" min="1" :max="MAX_ZOOM" step="0.01" :value="view.zoom" :disabled="!ready" @input="zoomTo(Number(($event.target as HTMLInputElement).value))">
-      <output>{{ Math.round(view.zoom * 100) }}%</output>
-    </label>
   </div>
 </template>
 
 <style scoped>
-.ad-crop { display: grid; gap: 8px; }
-.ad-crop__frame { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border-radius: var(--r-md); background: var(--gray-100); cursor: grab; touch-action: none; user-select: none; }
-.ad-crop__frame.is-drag { cursor: grabbing; }
-.ad-crop__frame:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ad-crop__frame img { position: absolute; max-width: none; opacity: 0; pointer-events: none; }
-.ad-crop__frame img.is-ready { opacity: 1; }
-.ad-crop__zoom { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 0.8125rem; }
-.ad-crop__zoom input { flex: 1; min-width: 0; height: 20px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--blue-500); cursor: pointer; }
-.ad-crop__zoom output { flex: none; width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.ad-crop { display: grid; place-items: center; padding: 12px; border-radius: var(--r-md); background: var(--gray-100); }
+.ad-crop__pic { position: relative; overflow: hidden; max-width: 100%; line-height: 0; user-select: none; -webkit-user-select: none; opacity: 0; }
+.ad-crop__pic.is-ready { opacity: 1; }
+.ad-crop__pic img { display: block; max-width: 100%; max-height: 420px; pointer-events: none; }
+/* 네모 밖은 어둡게 덮는다 */
+.ad-crop__box { position: absolute; box-sizing: border-box; border: 2px solid var(--surface); box-shadow: 0 0 0 9999px rgb(15 23 42 / 0.55); cursor: move; touch-action: none; }
+.ad-crop__box.is-drag { cursor: grabbing; }
+.ad-crop__box:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* 모서리 손잡이는 네모 안쪽에 둔다 (그림 끝에 닿아도 잘리지 않게). 누르는 자리는 28px */
+.ad-crop__handle { position: absolute; width: 28px; height: 28px; touch-action: none; }
+.ad-crop__handle::after { content: ''; position: absolute; width: 12px; height: 12px; border: 2px solid var(--blue-500); border-radius: 3px; background: var(--surface); }
+.ad-crop__handle.is-nw { left: 0; top: 0; cursor: nwse-resize; }
+.ad-crop__handle.is-nw::after { left: 2px; top: 2px; }
+.ad-crop__handle.is-se { right: 0; bottom: 0; cursor: nwse-resize; }
+.ad-crop__handle.is-se::after { right: 2px; bottom: 2px; }
+.ad-crop__handle.is-ne { right: 0; top: 0; cursor: nesw-resize; }
+.ad-crop__handle.is-ne::after { right: 2px; top: 2px; }
+.ad-crop__handle.is-sw { left: 0; bottom: 0; cursor: nesw-resize; }
+.ad-crop__handle.is-sw::after { left: 2px; bottom: 2px; }
 </style>
