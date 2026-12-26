@@ -5,7 +5,7 @@
 import { gsap } from 'gsap'
 import type { Lang } from '~~/shared/types'
 
-const COPIES = 12 // 문구를 이만큼 이어 붙인 것 두 벌이 돈다. 한 벌이 4K 화면보다 길어야 빈틈이 없다
+const COPIES = LANGS.length * 2 // 문구와 국기를 이만큼 이어 붙인 것 두 벌이 돈다. 한 벌이 4K 화면보다 길어야 빈틈이 없고, 언어 수의 배수여야 이음매에서 국기 순서가 이어진다
 const FOLD_MS = 500 // 띠가 접히는 시간. main.css 의 --bar-h 전환과 같다
 const FLY = 0.85 // 국기가 날아가는 시간(초)
 
@@ -83,7 +83,7 @@ function pick(l: Lang, e: MouseEvent) {
       <Transition name="pf-langbar-call">
         <button v-if="!open" type="button" class="pf-langbar__call" lang="en" @click="toggle(true)">
           <span class="pf-langbar__track">
-            <span v-for="n in COPIES * 2" :key="n" :aria-hidden="n > 1 || undefined">Click here to choose your language</span>
+            <span v-for="n in COPIES * 2" :key="n" :aria-hidden="n > 1 || undefined">Click here to choose your language<img :src="FLAGS[LANGS[(n - 1) % LANGS.length]!.value].src" alt="" width="32" height="24"></span>
           </span>
         </button>
       </Transition>
