@@ -20,9 +20,14 @@ const projects = computed(() => data.value?.projects ?? [])
 // 방문자 수: 화면이 열리면 한 번 알리고, 돌아온 숫자를 이메일 위에 보여 준다. 백엔드가 없는 정적 사이트에는 없다
 // 인스타그램에 붙인 주소(/<닉네임>/insta)로 왔으면 함께 알린다. 주소는 곧 메인 주소로 바뀌므로 먼저 적어 둔다 (pages/[user]/index.vue)
 const source = /\/insta\/?$/i.test(route.path) ? 'insta' : undefined
+/** 앞 화면의 도메인. 경로와 검색어는 보내지 않고, 이 사이트 안에서 옮겨 온 것은 뺀다 */
+function referrerHost() {
+  const host = document.referrer.match(/^[a-z][\w+.-]*:\/\/([^/?#:]+)/i)?.[1]
+  return host === window.location.hostname ? undefined : host
+}
 const visits = ref<{ today: number; total: number } | null>(null)
 onMounted(async () => {
-  if (!fixed && data.value) visits.value = await $fetch<{ today: number; total: number }>(`/api/users/${encodeURIComponent(props.user)}/visits`, { method: 'POST', query: { from: source } }).catch(() => null)
+  if (!fixed && data.value) visits.value = await $fetch<{ today: number; total: number }>(`/api/users/${encodeURIComponent(props.user)}/visits`, { method: 'POST', query: { from: source, ref: referrerHost() } }).catch(() => null)
 })
 const profile = computed(() => data.value?.profile)
 const reactions = provideReactions(props.user, () => data.value?.site.show)

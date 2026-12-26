@@ -103,9 +103,9 @@ export interface Site { user: string; site: SiteTitles; profile: Profile; projec
 /** 첫 주소(/)의 목록 한 줄. user 는 닉네임(주소) */
 export interface UserLink { user: string; email: string }
 
-/** 관리 화면의 방문자. days 는 오늘부터 거꾸로, daily 는 그 순서의 수 */
+/** 관리 화면의 방문자. days 는 오늘부터 거꾸로, daily 는 그 순서의 수. referrers 는 유입처 도메인별(많은 순서, host 가 비면 알 수 없음), others 는 나머지를 더한 것 */
 export interface VisitCount { total: number; daily: number[] }
-export interface VisitStats { days: string[]; all: VisitCount; insta: VisitCount }
+export interface VisitStats { days: string[]; all: VisitCount; insta: VisitCount; referrers: (VisitCount & { host: string })[]; others: (VisitCount & { hosts: number }) | null }
 
 /** 등록한 Claude API 키에서 화면에 보여 줄 것. 키 자체는 서버 밖으로 나오지 않는다 */
 export interface ApiKeyInfo { hint: string; created_at: string }

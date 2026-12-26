@@ -14,6 +14,18 @@ export const today = (ago = 0) => new Date(Date.now() + 9 * 3600_000 - ago * 864
 export type Source = 'insta'
 export const toSource = (v: unknown): Source | null => (v === 'insta' ? v : null)
 
+/**
+ * 앞 화면의 도메인을 유입처 이름으로 정리한다. 같은 곳의 중계 주소는 하나로 모은다 (www.google.co.kr → google.com, l.instagram.com → instagram.com).
+ * 모르거나 도메인이 아니면 빈 글자
+ */
+export function toReferrer(v: unknown, source: Source | null = null): string {
+  const raw = typeof v === 'string' ? v.trim().toLowerCase().replace(/\.$/, '') : ''
+  const host = raw.length <= 100 && /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(raw) ? raw.replace(/^((www|m|l|lm|out)\.)+(?=[^.]+\.)/, '') : ''
+  if (!host) return source === 'insta' ? 'instagram.com' : '' // 인스타그램 앱은 앞 화면을 알려 주지 않을 때가 많다. 전용 주소로 왔으면 안다
+  if (/^google\.(com?\.)?[a-z]{2,3}$/.test(host) || host === 'com.google.android.googlequicksearchbox') return 'google.com' // 뒤는 안드로이드의 구글 앱
+  return host === 't.co' ? 'x.com' : host
+}
+
 /** 날마다 바뀌는 비밀값과 섞은 해시. 원래 값은 되찾을 수 없다 */
 async function dailyHash(day: string, v: string) {
   await redis.set(`visit:salt:${day}`, randomBytes(16).toString('hex'), { NX: true, EX: KEEP })
@@ -38,11 +50,12 @@ export async function isNew(scope: string, day: string, ip: string, agent: strin
   return withinDailyLimit(scope, day, ip, MAX_PER_IP)
 }
 
-/** 방문을 세고(count 일 때) 오늘과 전체 방문자 수를 돌려준다. 출처가 있으면 그 출처로도 하루에 한 번 센다 (이미 다른 길로 온 사람이라도). Redis 가 없으면 세지 않는다 */
-export async function visit(userId: string, count: boolean, ip: string, agent: string, source: Source | null = null): Promise<{ today: number; total: number }> {
+/** 방문을 세고(count 일 때) 오늘과 전체 방문자 수를 돌려준다. 유입처(referrer)는 그날 처음 온 곳 하나만 남긴다. 출처가 있으면 그 출처로도 하루에 한 번 센다 (이미 다른 길로 온 사람이라도). Redis 가 없으면 세지 않는다 */
+export async function visit(userId: string, count: boolean, ip: string, agent: string, source: Source | null = null, referrer = ''): Promise<{ today: number; total: number }> {
   const day = today()
   if (count && await isNew(userId, day, ip, agent).catch(() => false)) {
     await pool.query('INSERT INTO site_visits (user_id, day, visitors) VALUES ($1, $2, 1) ON CONFLICT (user_id, day) DO UPDATE SET visitors = site_visits.visitors + 1', [userId, day])
+    await pool.query('INSERT INTO site_visit_referrers (user_id, day, host, visitors) VALUES ($1, $2, $3, 1) ON CONFLICT (user_id, host, day) DO UPDATE SET visitors = site_visit_referrers.visitors + 1', [userId, day, referrer])
   }
   if (count && source && await isNew(`${userId}:${source}`, day, ip, agent).catch(() => false)) {
     await pool.query('INSERT INTO site_visit_sources (user_id, day, source, visitors) VALUES ($1, $2, $3, 1) ON CONFLICT (user_id, source, day) DO UPDATE SET visitors = site_visit_sources.visitors + 1', [userId, day, source])
@@ -52,15 +65,25 @@ export async function visit(userId: string, count: boolean, ip: string, agent: s
   return rows[0]!
 }
 
-/** 관리 화면: 누적과 최근 7일 */
+const MAX_REFERRERS = 20 // 관리 화면에 이름을 보여 주는 유입처 수. 나머지는 하나로 더한다
+
+/** 관리 화면: 누적과 최근 7일, 유입처별 수(많은 순서) */
 export async function visitStats(userId: number): Promise<VisitStats> {
   const days = Array.from({ length: 7 }, (_, i) => today(i))
   const count = (rows: { day: string; visitors: number }[]): VisitCount => ({
     total: rows.reduce((n, r) => n + r.visitors, 0), daily: days.map((d) => rows.find((r) => r.day === d)?.visitors ?? 0),
   })
-  const [all, insta] = await Promise.all([
+  const [all, insta, refs] = await Promise.all([
     pool.query<{ day: string; visitors: number }>('SELECT day::text, visitors FROM site_visits WHERE user_id = $1', [userId]),
     pool.query<{ day: string; visitors: number }>("SELECT day::text, visitors FROM site_visit_sources WHERE user_id = $1 AND source = 'insta'", [userId]),
+    pool.query<{ host: string; day: string; visitors: number }>('SELECT host, day::text, visitors FROM site_visit_referrers WHERE user_id = $1', [userId]),
   ])
-  return { days, all: count(all.rows), insta: count(insta.rows) }
+  const hosts = new Map<string, typeof refs.rows>()
+  for (const r of refs.rows) hosts.set(r.host, [...(hosts.get(r.host) ?? []), r])
+  const byHost = [...hosts].map(([host, rows]) => ({ host, ...count(rows) })).sort((a, b) => b.total - a.total || a.host.localeCompare(b.host))
+  const rest = byHost.slice(MAX_REFERRERS)
+  return {
+    days, all: count(all.rows), insta: count(insta.rows), referrers: byHost.slice(0, MAX_REFERRERS),
+    others: rest.length ? { hosts: rest.length, total: rest.reduce((n, r) => n + r.total, 0), daily: days.map((_, i) => rest.reduce((n, r) => n + r.daily[i]!, 0)) } : null,
+  }
 }

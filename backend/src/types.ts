@@ -96,7 +96,7 @@ export interface Profile {
 
 /** 관리 화면의 방문자. days 는 오늘부터 거꾸로, daily 는 그 순서의 수 */
 export interface VisitCount { total: number; daily: number[] }
-export interface VisitStats { days: string[]; all: VisitCount; insta: VisitCount }
+export interface VisitStats { days: string[]; all: VisitCount; insta: VisitCount; referrers: (VisitCount & { host: string })[]; others: (VisitCount & { hosts: number }) | null }
 
 /** 공개 화면에 보여 줄 것 (users.show_views, show_likes, show_comments) */
 export interface ReactionShow { views: boolean; likes: boolean; comments: boolean }
