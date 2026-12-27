@@ -395,4 +395,17 @@ export default { key: 'D', name: '상세 화면', tests: [
     ok(b.x >= s.x && b.y >= s.y && b.x + b.w <= s.x + s.w && b.y + b.h <= s.y + s.h, `무대 밖으로 나감 ${JSON.stringify([b, s])}`)
     await tip.locator('button').click(); await until(async () => !await tip.count(), '안내가 사라짐')
   } },
+  { id: 'D40', title: '글 속의 유튜브 영상과 부품 목록', expect: '유튜브 영상만 16:9 로 남고 다른 iframe 은 걸러진다. 부품 목록에서 이번 글에 쓰는 것만 파란 테두리로 강조된다', async run(t) {
+    const x = t.projects.find((v) => v.title === '영상 글')
+    for (const o of [{ w: 1440, h: 900 }, { w: 375, h: 800, touch: true }]) {
+      const p = await open(t, x, o), b = p.locator('.pf-rd-body'), f = b.locator('iframe')
+      eq(await f.evaluateAll((l) => l.map((e) => e.getAttribute('src'))), ['https://www.youtube-nocookie.com/embed/3q3IPjiJyz0'], '남은 iframe')
+      eq(await f.getAttribute('referrerpolicy'), 'strict-origin-when-cross-origin', '리퍼러')
+      const v = await box(f), w = await box(b); near(v.w / v.h, 16 / 9, 0.02, '영상 비율'); near(v.w, w.w, 1, '영상 너비')
+      eq(await b.locator('ul').getAttribute('class'), 'parts', '남은 class')
+      eq(await css(b.locator('.parts li.on'), 'backgroundColor'), 'rgb(232, 243, 255)', '강조한 부품의 바탕')
+      eq([await css(b.locator('.parts li.on img'), 'opacity'), await css(b.locator('.parts li:not(.on) img'), 'opacity')], ['1', '0.4'], '그림의 진하기')
+      await noSideScroll(p, `${o.w}px`); await t.shot(p, `${o.w}px`)
+    }
+  } },
 ] }

@@ -28,22 +28,31 @@ md.renderer.rules.fence = (tokens, idx, opts, env, self) => {
   return baseFence(tokens, idx, opts, env, self)
 }
 
-// html 로 넣은 README 는 스크립트, 이벤트 속성, iframe 같은 것을 걸러내고 보여준다
+// html 로 넣은 README 는 스크립트, 이벤트 속성, iframe 같은 것을 걸러내고 보여준다.
+// iframe 은 유튜브 재생 주소만 남기고, 속성은 적힌 것을 믿지 않고 여기서 정한 것만 쓴다
+const YOUTUBE = /^https:\/\/www\.youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})(?:\?[^#]*)?$/
+const youtube = (src = '', title = '') => {
+  const id = YOUTUBE.exec(src.trim())?.[1]
+  // referrerpolicy 가 없으면 유튜브가 재생을 거절할 수 있다 (오류 153)
+  return id ? { src: `https://www.youtube-nocookie.com/embed/${id}`, title: title || 'YouTube', loading: 'lazy', referrerpolicy: 'strict-origin-when-cross-origin', allow: 'fullscreen; encrypted-media; picture-in-picture', allowfullscreen: 'true' } : null
+}
 const LINK_RELS = ['sponsored', 'nofollow', 'ugc'] // 글쓴이가 적은 것 중 남겨 두는 rel (제휴 링크 표시 등)
 const CLEAN: sanitizeHtml.IOptions = {
   allowedTags: [
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'blockquote', 'pre', 'code', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
     'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ins', 'mark', 'small', 'sub', 'sup', 'kbd', 'span', 'div', 'a', 'img',
-    'figure', 'figcaption', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'details', 'summary',
+    'figure', 'figcaption', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'details', 'summary', 'iframe',
   ],
   allowedAttributes: {
     a: ['href', 'title', 'target', 'rel'],
     img: ['src', 'alt', 'title', 'width', 'height', 'loading'],
     th: ['colspan', 'rowspan', 'scope'], td: ['colspan', 'rowspan'],
-    pre: ['class'], code: ['class'],
+    pre: ['class'], code: ['class'], ul: ['class'], li: ['class'],
+    iframe: ['src', 'title', 'loading', 'referrerpolicy', 'allow', 'allowfullscreen'],
   },
   nonTextTags: ['script', 'style', 'textarea', 'option', 'title'],
-  allowedClasses: { pre: ['mermaid'], code: [/^language-[\w-]+$/] },
+  // 부품 목록: <ul class="parts"> 의 <li class="on"> 이 강조된다
+  allowedClasses: { pre: ['mermaid'], code: [/^language-[\w-]+$/], ul: ['parts'], li: ['on'] },
   allowedSchemes: ['http', 'https', 'mailto'],
   allowedSchemesByTag: { img: ['http', 'https', 'data'] },
   transformTags: {
@@ -52,7 +61,9 @@ const CLEAN: sanitizeHtml.IOptions = {
       const kept = (attribs.rel ?? '').toLowerCase().split(/\s+/).filter((r) => LINK_RELS.includes(r))
       return { tagName, attribs: { ...attribs, target: '_blank', rel: ['noopener', 'noreferrer', ...kept].join(' ') } }
     },
+    iframe: (tagName, attribs) => ({ tagName, attribs: youtube(attribs.src, attribs.title) ?? {} }),
   },
+  exclusiveFilter: (f) => f.tag === 'iframe' && !f.attribs.src,
 }
 // 자기 스타일(<style> 태그나 style 속성)이 있는 html 은 스타일, class, id 까지 살린다. 그 스타일이 사이트에 번지지 않도록 화면에서는
 // 스크립트를 막은 iframe 안에 따로 그린다 (frontend 의 HtmlBody). 그래서 여기서 style 태그를 허용해도 된다.
@@ -60,7 +71,8 @@ const { allowedClasses: _classes, ...BASE } = CLEAN
 const CLEAN_STYLED: sanitizeHtml.IOptions = {
   ...BASE,
   allowVulnerableTags: true, // style 태그를 허용한다는 뜻 (script 는 allowedTags 에 없으므로 계속 걸러진다)
-  allowedTags: [...(CLEAN.allowedTags as string[]), 'style', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'picture'],
+  // 스크립트를 막은 iframe 안에서는 유튜브도 돌지 않으므로 여기서는 iframe 을 모두 뺀다
+  allowedTags: [...(CLEAN.allowedTags as string[]).filter((v) => v !== 'iframe'), 'style', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'picture'],
   allowedAttributes: { ...(CLEAN.allowedAttributes as Record<string, sanitizeHtml.AllowedAttribute[]>), '*': ['class', 'id', 'style'], style: ['media'] },
   // body 태그는 걸러지므로, body 에 적은 style 속성은 본문을 감싼 div 로 옮겨 살린다
   transformTags: { ...CLEAN.transformTags, body: (tagName, attribs) => (attribs.style ? { tagName: 'div', attribs: { style: attribs.style } } : { tagName, attribs }) },

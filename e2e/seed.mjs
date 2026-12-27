@@ -33,6 +33,10 @@ const r=[];for(const [n,f] of [['cookie',()=>document.cookie],['parent',()=>pare
 document.getElementById('probe').textContent=r.join(', ')
 </script>`
 
+export const VIDEO = `<h2>필요한 부품</h2><ul class="parts etc"><li class="on"><img alt="" src="${`data:image/svg+xml,${encodeURIComponent(px('#3182f6'))}`}"><strong>버튼</strong>6개</li><li><img alt="" src="${`data:image/svg+xml,${encodeURIComponent(px('#8b95a1'))}`}"><strong>배터리</strong>1개</li></ul>
+<h2>1. 버튼</h2>IFRAMES<p>* <a href="https://www.youtube.com/watch?v=3q3IPjiJyz0">https://www.youtube.com/watch?v=3q3IPjiJyz0</a></p>`
+  .replace('IFRAMES', ['https://www.youtube.com/embed/3q3IPjiJyz0?si=x', 'https://example.com/', 'https://www.youtube.com.example.com/embed/3q3IPjiJyz0', 'https://www.youtube.com/redirect?q=1'].map((s) => `<iframe src="${s}" width="1"></iframe>`).join(''))
+
 /** "사이트" 화면에 띄울 다른 웹사이트 역할 */
 export const startEmbed = () => new Promise((done) => {
   const s = createServer((_q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end('<!doctype html><title>embed</title><body style="margin:0;background:#dff6e4;font:700 40px sans-serif;display:grid;place-items:center;height:100vh">EMBEDDED SITE</body>') })
@@ -56,6 +60,7 @@ export async function seed() {
   ids.part2 = await add('연재 2부', '#1b64da', { readme: '2부 본문' })
   ids.part1 = await add('연재 1부', '#2272eb', { readme: '1부 본문' })
   ids.script = await add('토글 글', '#4e5968', { readme: TOGGLE, readme_type: 'html' })
+  ids.video = await add('영상 글', '#2272eb', { readme: VIDEO, readme_type: 'html' })
   ids.styled = await add('꾸민 글', '#333d4b', { readme: STYLED, readme_type: 'html' })
   ids.site = await add('사이트 글', '#0b8a5f', { readme: '# 사이트가 있는 글', site_url: LOCAL.embed, repository_url: 'https://github.com/example/site' })
   ids.md = await add('마크다운 글', '#3182f6', { readme: MARK, repository_url: 'https://github.com/example/md', options: { category: [o.sw, o.hw], dev: [o.vue, o.node], design: [o.figma], infra: [o.docker] },

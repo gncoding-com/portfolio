@@ -611,6 +611,16 @@ button.pf-badge { padding: 0; border: 0; font-family: inherit; }
 .pf-rd-body li.pf-task.is-done::before { background: var(--blue-500); box-shadow: none; -webkit-mask: none; }
 .pf-rd-body li.pf-task.is-done::after { content: ''; position: absolute; left: 0.34em; top: 0.42em; width: 0.28em; height: 0.52em; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .pf-rd-body summary { cursor: pointer; font-weight: 600; }
+/* 글에 넣은 유튜브 영상 */
+.pf-rd-body iframe { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 0 0 12px; border: 0; border-radius: var(--r-md); background: var(--gray-100); }
+/* 부품 목록. 이번 글에서 쓰는 것(.on)만 파란 면으로 강조하고 나머지는 흐리게 둔다 */
+.pf-rd-body ul.parts { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.pf-rd-body .parts li { margin: 0; padding: 12px 8px; border-radius: var(--r-md); text-align: center; font-size: 0.8125rem; line-height: 1.4; color: var(--ink-3); }
+.pf-rd-body .parts img { display: block; width: 72px; height: 72px; margin: 0 auto 8px; border: 0; border-radius: 0; object-fit: contain; opacity: 0.4; }
+.pf-rd-body .parts strong { display: block; font-weight: 600; }
+.pf-rd-body .parts li.on { background: var(--blue-50); box-shadow: inset 0 0 0 2px var(--blue-500); color: var(--ink-2); }
+.pf-rd-body .parts li.on img { opacity: 1; }
+.pf-rd-body .parts li.on strong { color: var(--blue-700); font-weight: 700; }
 .pf-arch pre.mermaid, .pf-rd-body pre.mermaid { background: var(--gray-50); box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--r-md); padding: 20px; margin: 0 0 12px; display: flex; justify-content: center; overflow-x: auto; color: transparent; }
 .pf-arch pre.mermaid[data-processed], .pf-rd-body pre.mermaid[data-processed] { color: inherit; }
 
