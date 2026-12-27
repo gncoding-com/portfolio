@@ -1,4 +1,4 @@
-import { client, eq, ok, skip, LOCAL } from '../lib.mjs'
+import { client, eq, noSideScroll, ok, skip, LOCAL } from '../lib.mjs'
 
 export default { key: 'A', name: '주소와 첫 화면', tests: [
   { id: 'A01', prod: true, title: '첫 주소(/)의 가입자 목록', expect: '이메일만 심플하게 나오고, 누르면 그 사람의 사이트(/닉네임)로 간다', async run(t) {
@@ -72,5 +72,18 @@ export default { key: 'A', name: '주소와 첫 화면', tests: [
   { id: 'A12', prod: true, title: '그림 주소', expect: '썸네일이 모두 webp 로 열리고, 없는 그림은 404 다', async run(t) {
     for (const x of t.projects) { const r = await fetch(t.origin + x.thumbnail); eq([r.status, r.headers.get('content-type')], [200, 'image/webp'], x.title) }
     eq((await fetch(`${t.origin}/media/img/${'0'.repeat(32)}.png`)).status, 404, '없는 그림')
+  } },
+  { id: 'A13', prod: true, title: '카메라 조립 가이드 주소', expect: '/sample/guide 가 사이트 메뉴 없이 조립 가이드만 화면 가득 연다. 언어는 주소의 lang, 고른 언어, 브라우저 언어 순서로 정한다. 부품 목록을 닫고 단계를 넘길 수 있고, 휴대폰에서도 옆으로 넘치지 않는다', async run(t) {
+    const url = `${t.origin}/sample/guide`, TITLE = { ko: '나만의 디카 만들기', en: 'Build Your Own Digital Camera' }
+    const read = async (q, headers = {}) => { const r = await fetch(url + q, { headers }), html = await r.text(); eq([r.status, r.headers.get('content-type')], [200, 'text/html; charset=utf-8'], q || '주소'); return html.match(/<html lang="(\w+)"/)?.[1] }
+    for (const l of ['ko', 'en', 'de', 'ja', 'zh']) eq(await read(`?lang=${l}`, { 'accept-language': 'ko' }), l, '주소의 언어')
+    eq(await read('', { 'accept-language': 'en-US,en;q=0.9', cookie: 'pf_lang=ja' }), 'ja', '고른 언어'); eq(await read('?lang=xx', { 'accept-language': 'de-DE' }), 'de', '브라우저 언어'); eq(await read('', { 'accept-language': 'fr' }), 'en', '없는 언어')
+    for (const [name, o] of [['컴퓨터', { lang: null, locale: 'en-US' }], ['휴대폰', { lang: 'ko', w: 390, h: 844, touch: true }]]) {
+      const p = await t.page(o); await p.goto(url); await p.waitForFunction(() => window.__ready, null, { timeout: 30000 }); eq(await p.title(), TITLE[o.lang ?? 'en'], `${name} 제목`)
+      await p.locator('#pt_box').waitFor(); await p.waitForTimeout(400); await t.shot(p, `${name} 부품 목록`); await p.locator('#pt_x').click(); await p.locator('#parts').waitFor({ state: 'hidden' })
+      eq(await p.evaluate(() => Math.round(document.querySelector('#app').getBoundingClientRect().height) - innerHeight), 0, `${name} 화면 높이`); await noSideScroll(p, name); await p.waitForTimeout(900); await t.shot(p, `${name} 첫 화면`)
+      await p.evaluate(() => window.__g.go(8)); await p.waitForFunction(() => location.hash.length > 1); await p.waitForTimeout(1500); await noSideScroll(p, `${name} 단계`); await t.shot(p, `${name} 조립 단계`)
+      const hash = await p.evaluate(() => location.hash); await p.reload(); await p.waitForFunction(() => window.__ready, null, { timeout: 30000 }); eq(await p.evaluate(() => location.hash), hash, `${name} 새로 고친 뒤 단계`)
+    }
   } },
 ] }
