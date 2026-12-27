@@ -91,7 +91,7 @@ http://localhost:3000/admin 에서 가입하고, 사이트는 http://localhost:3
 - 태그는 따로 저장하지 않아요. 내용에 적힌 `@ID` 가 같은 층에 있는 작성자면 화면이 태그로 보여 줘요. 댓글 좋아요는 '좋아요' 를 끄면 함께 사라져요.
 - 댓글을 삭제하면 다른 표와 달리 ID, 비밀번호, 내용까지 비워요. 답글이 남아 있으면 "지운 댓글이에요." 자리만 보여요.
 - 상세 주소는 `/<닉네임>/<id>` 예요.
-- `/sample/guide` 는 카메라 40단계 조립 가이드예요. 사이트 화면과 따로 도는 HTML 이고, 내용은 `frontend/server/assets/sample-guide/<언어>.html` 다섯 개를 직접 고쳐요. 언어는 공개 화면과 같은 순서로 정하고, 정적 사이트(Netlify)에는 없어요.
+- `/camera/guide` 는 카메라 40단계 조립 가이드예요. 사이트 화면과 따로 도는 HTML 이고, 내용은 `frontend/server/assets/camera-guide/<언어>.html` 다섯 개를 직접 고쳐요. 언어는 공개 화면과 같은 순서로 정하고, 정적 사이트(Netlify)에는 없어요.
 - 예전 표는 `legacy_users`, `legacy_projects`, `legacy_project_assets` 로 남아 있고, 예전 프로젝트는 처음 시작할 때 `portfolios` 로 옮겨요.
 
 ## 개발

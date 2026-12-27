@@ -73,8 +73,8 @@ export default { key: 'A', name: '주소와 첫 화면', tests: [
     for (const x of t.projects) { const r = await fetch(t.origin + x.thumbnail); eq([r.status, r.headers.get('content-type')], [200, 'image/webp'], x.title) }
     eq((await fetch(`${t.origin}/media/img/${'0'.repeat(32)}.png`)).status, 404, '없는 그림')
   } },
-  { id: 'A13', prod: true, title: '카메라 조립 가이드 주소', expect: '/sample/guide 가 사이트 메뉴 없이 조립 가이드만 화면 가득 연다. 언어는 주소의 lang, 고른 언어, 브라우저 언어 순서로 정한다. 부품 목록을 닫고 단계를 넘길 수 있고, 휴대폰에서도 옆으로 넘치지 않는다', async run(t) {
-    const url = `${t.origin}/sample/guide`, TITLE = { ko: '나만의 디카 만들기', en: 'Build Your Own Digital Camera' }
+  { id: 'A13', prod: true, title: '카메라 조립 가이드 주소', expect: '/camera/guide 가 사이트 메뉴 없이 조립 가이드만 화면 가득 연다. 언어는 주소의 lang, 고른 언어, 브라우저 언어 순서로 정한다. 부품 목록을 닫고 단계를 넘길 수 있고, 휴대폰에서도 옆으로 넘치지 않는다', async run(t) {
+    const url = `${t.origin}/camera/guide`, TITLE = { ko: '나만의 디카 만들기', en: 'Build Your Own Digital Camera' }
     const read = async (q, headers = {}) => { const r = await fetch(url + q, { headers }), html = await r.text(); eq([r.status, r.headers.get('content-type')], [200, 'text/html; charset=utf-8'], q || '주소'); return html.match(/<html lang="(\w+)"/)?.[1] }
     for (const l of ['ko', 'en', 'de', 'ja', 'zh']) eq(await read(`?lang=${l}`, { 'accept-language': 'ko' }), l, '주소의 언어')
     eq(await read('', { 'accept-language': 'en-US,en;q=0.9', cookie: 'pf_lang=ja' }), 'ja', '고른 언어'); eq(await read('?lang=xx', { 'accept-language': 'de-DE' }), 'de', '브라우저 언어'); eq(await read('', { 'accept-language': 'fr' }), 'en', '없는 언어')
